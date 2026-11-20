@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: 无
 - **实现分支 / PR**: `feature/physical-device-input`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -134,6 +134,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/CoreDevice.tbd` | 新增 | `tapi stubify` 生成，targets 补上 `arm64-macos` | 链接时提供符号与绝对 install name | 1 |
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Info.plist` | 新增 | 最小框架 Info.plist | XCFramework 结构要求 | 1 |
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Modules/CoreDevice.swiftmodule/arm64-apple-macos.swiftinterface` | 新增 | 手写接口：`DeviceManager`、`RemoteDevice`、`CapabilityStaticMember`、`DeviceCapability`、`DeviceCapabilityProtocol`、三种能力标记与协议、参数类型 | 让 Swift 能 `import CoreDevice` | 1，3，4 |
+| `Frameworks/CoreDeviceRequiredSymbols.txt` | 新增 | 本包引用的 CoreDevice 修饰名清单（42 个） | 核对脚本的输入 | 1 |
 | `Scripts/GenerateCoreDeviceStub.sh` | 新增 | 重新生成 `.tbd` 并核对接口用到的每个符号在本机 CoreDevice 中存在；输出当前 CoreDevice 版本 | Xcode 升级后一条命令重核 | 1 |
 | `Sources/DeviceInput/InputSession.swift` · `InputSession` | 新增 | 入口 actor：`init(device:configuration:)`、触摸 / 按键 / 键盘 / 粘贴方法、`Configuration` | 对外唯一入口 | 3，4，5，6 |
 | `Sources/DeviceInput/ScreenLocation.swift` · `ScreenLocation` | 新增 | `.normalized` / `.pixels` / `.points` 三种静态工厂，内部 enum 存储 | 调用方用哪种坐标都行 | 3 |
@@ -141,7 +142,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 | `Sources/DeviceInput/DeviceDescription.swift` · `DeviceDescription` | 新增 | 名字、UDID、CoreDevice 标识、系统版本、型号 | 告诉调用方连上的是哪台 | 2 |
 | `Sources/DeviceInput/HardwareButton.swift` · `HardwareButton` | 新增 | struct 加静态成员 `.home`、`.lock`、`.siri`、`.playPause`、`.volumeUp`、`.volumeDown`，以及 `init(consumerUsage:)` | 按键会增加，用 struct 留演进余地 | 4 |
 | `Sources/DeviceInput/KeyboardKey.swift` · `KeyboardKey`、`KeyModifierFlags` | 新增 | 具名键（照 `XCUIKeyboardKey` 命名）、`init?(character:)`、`init(usage:)`；修饰键 OptionSet（照 `XCUIElement.KeyModifierFlags`） | `typeKey` 与组合键 | 4 |
-| `Sources/DeviceInput/TextKeystrokes.swift` · `TextKeystrokes` | 新增 | 美式键盘布局下字符到“用法码 + 是否按 Shift”的映射 | `typeText` 的核心，可单测 | 4 |
+| `Sources/DeviceInput/Keyboard/TextKeystrokes.swift` · `TextKeystrokes`、`KeystrokePlanner` | 新增 | 美式键盘布局下字符到“用法码 + 是否按 Shift”的映射 | `typeText` 的核心，可单测 | 4 |
 | `Sources/DeviceInput/DeviceInputError.swift` · `DeviceInputError` | 新增 | struct 加嵌套 `Code`，实现 `~=` | 错误种类会增加 | 2–6 |
 | `Sources/DeviceInput/Devicectl/DevicectlClient.swift` · `DevicectlClient` | 新增 | 直接运行框架内的 `devicectl`，`--json-output -`；`listDevices()`、`displays(of:)`、`copyToPasteboard(_:of:)` | 设备解析、屏幕尺寸、剪贴板 | 2，5 |
 | `Sources/DeviceInput/Devicectl/DevicectlModels.swift` | 新增 | 只解码用到的 JSON 字段 | 与 devicectl 输出解耦 | 2 |
@@ -149,11 +150,10 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 | `Sources/DeviceInput/Transport/InputTransport.swift` · `InputTransport`、`TouchContact`、`TouchPhase` | 新增 | 内部协议：触摸、键盘、按键、barrier | 隔离私有 API，测试注入假实现 | 3 |
 | `Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift` · `CoreDeviceInputTransport` | 新增 | 唯一 `import CoreDevice` 的文件：按 CoreDevice 标识取 `RemoteDevice`，懒加载三种能力实现，转发事件 | 私有 API 只出现在一处 | 3，4 |
 | `Sources/DeviceInput/Gestures/GesturePlanner.swift` · `GesturePlanner` | 新增 | 把点击、长按、滑动、捏合、旋转展开成带时间的触点序列 | 纯计算，可单测 | 3，6 |
-| `Sources/DeviceInputCommand/DeviceInputCommand.swift` | 新增 | `@main` 根命令与公共选项（`--device`、`--json`） | 命令行入口 | 7 |
-| `Sources/DeviceInputCommand/Commands/*.swift` | 新增 | `devices`、`tap`、`long-press`、`swipe`、`pinch`、`rotate`、`button`、`type`、`key`、`paste` | 子命令 | 7 |
-| `Sources/DeviceInputCommand/CoordinateOptions.swift` | 新增 | `<x> <y>` 加 `--space pixels\|points\|normalized`（默认 pixels） | 坐标参数统一解析 | 7 |
+| `Sources/DeviceInputCommand/DeviceInputCommandLine.swift`、`Options.swift`、`CommandOutput.swift` | 新增 | `@main` 根命令；公共选项（`--device`、`--json`）与坐标参数；输出信封与统一的出错处理 | 命令行入口 | 7 |
+| `Sources/DeviceInputCommand/Commands/{TouchCommands,KeyboardCommands,ButtonCommand,DevicesCommand}.swift` | 新增 | `devices`、`tap`、`long-press`、`swipe`、`pinch`、`rotate`、`button`、`type`、`key`、`paste`；坐标 `<x> <y>` 加 `--space pixels\|points\|normalized`（默认 pixels） | 子命令 | 7 |
 | `Tests/TestingSupport/RecordingInputTransport.swift` | 新增 | 记录收到的事件与时间的假传输 | 不连设备测会话逻辑 | 3 |
-| `Tests/TestingSupport/Fixtures/*.json` | 新增 | 从这台 iPhone 抓的 `list devices`、`info displays` 输出 | 解析测试的真实样本 | 2 |
+| `Tests/TestingSupport/Fixtures/*.swift`、`Clocks/ImmediateClock.swift` | 新增 | 按 devicectl 689.2 真实输出整理、换掉识别信息的 JSON 样本与带默认值的样本构造器；立即返回的时钟 | 解析测试的真实样本；时间可控 | 1，2 |
 | `Tests/DeviceInputTests/*.swift` | 新增 | Swift Testing：坐标换算、设备匹配、手势展开、按键映射、命令行参数解析 | 回归测试 | 2–7 |
 | `Tests/DeviceInputTests/OnDeviceTests.swift` | 新增 | 环境变量 `DEVICE_INPUT_TEST_DEVICE` 存在才运行的真机测试 | 真机冒烟，默认不跑 | 3–5 |
 | `Install device-input.command` | 新增 | 双击：release 构建并把 `device-input` 链接进 `~/.local/bin` | 按用户习惯提供安装入口 | 8 |
@@ -274,7 +274,7 @@ public struct ScreenGeometry: Hashable, Sendable {
   public var pixelWidth: Int
   public var pixelHeight: Int
   public var pointScale: Double
-  public var orientation: ScreenOrientation
+  public var rotationFromNativeOrientation: Int
 }
 
 public struct HardwareButton: Hashable, Sendable {
@@ -307,7 +307,6 @@ public struct KeyboardKey: Hashable, Sendable {
 public struct KeyModifierFlags: OptionSet, Hashable, Sendable {
   public let rawValue: Int
   public init(rawValue: Int)
-  public static let capsLock: KeyModifierFlags
   public static let shift: KeyModifierFlags
   public static let control: KeyModifierFlags
   public static let option: KeyModifierFlags
@@ -385,7 +384,7 @@ device-input pinch <x> <y> --scale <factor> [--duration <seconds>] …
 device-input rotate <x> <y> --radians <angle> [--duration <seconds>] …
 device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>] …
 device-input type <text> | --stdin …
-device-input key <key> [--modifiers command,shift,option,control,caps-lock] …
+device-input key <key> [--modifiers command,shift,option,control] …
 device-input paste <text> | --stdin …
 ```
 
@@ -468,7 +467,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：rejectsUnknownButtonNamesWithExitCode64
    - 行为：jsonFlagWrapsResultsInTheOkEnvelope
    - 行为：devicesListsInputAvailabilityPerDevice
-8. **文档与安装** —— `README.md`、`Install device-input.command`、使用指南与实现说明（按判据）、`Documentations/README.md` 更新
+8. **文档与安装**（已完成，安装文件待用户双击验证） —— `README.md`、`Install device-input.command`、使用指南与实现说明（按判据）、`Documentations/README.md` 更新
    - 行为：双击安装后 `device-input --help` 在新终端可用
    - 行为：README 的每条示例命令都能照抄运行
 
@@ -496,3 +495,5 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 5 步完成 | `paste(_:)` 先等 `devicectl device pasteboard copy` 返回再发 Command-V；devicectl 失败或报告非 success 时不发任何按键 |
 | 2026-11-20 | 第 6 步完成 | 捏合时两指在过中心的水平线上，外侧半径最多为屏宽的 0.3；旋转半径最多 0.2，并按屏幕宽高比换算纵向偏移，让手指在像素空间走圆周；离边缘太近（半径不足 0.02）时直接报 `locationOutOfBounds`，不发任何触摸 |
 | 2026-11-20 | 第 7 步完成 | 子命令文件按类别分为 `TouchCommands`、`KeyboardCommands`、`ButtonCommand`、`DevicesCommand`；`--modifiers` 取逗号分隔的列表；`DeviceDescription` 加 `Codable` 以输出 `devices --json`；Caps Lock 不提供（见第 4 步）。实测 `device-input devices` 能列出本机全部真机并标出可输入的那台 |
+| 2026-11-20 | 第 8 步完成；文档判断 | 写了使用指南（坐标空间、`type` / `paste` 取舍、送达保证、设备前提都是签名里看不出的契约）与实现说明（桩 XCFramework 等维护者会踩的决策）；新术语远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework 登记进 `Documentations/Glossary.md`。`Install device-input.command` 与 `Scripts/GenerateCoreDeviceStub.sh` 按用户规则写好未运行，等用户审阅后自己运行 |
+| 2026-11-20 | 实现完成，待用户看过后收尾 | 8 步全部提交；会发输入的真机冒烟与 `settleDuration` 下限实测待用户批准 |

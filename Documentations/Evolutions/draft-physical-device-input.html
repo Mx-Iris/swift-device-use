@@ -171,8 +171,8 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
     <div><dt>关联提案</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>配套文档</dt><dd>待定 —— 落地时登记实现说明 / 使用指南的链接</dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/physical-device-input</code></dd></div>
+    <div><dt>配套文档</dt><dd><a href="../Guides/CommandLineUsage.md">使用指南</a>、<a href="../Internal/CoreDeviceBinding.md">实现说明</a>、<a href="../Glossary.md">术语表</a></dd></div>
     <div><dt>原文</dt><dd><code>draft-physical-device-input.md</code></dd></div>
   </dl>
 </header>
@@ -421,6 +421,7 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
       <tr><td><code>Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/CoreDevice.tbd</code></td><td><span class="tag tag-added">新增</span></td><td><code>tapi stubify</code> 生成，targets 补上 <code>arm64-macos</code></td><td>链接时提供符号与绝对 install name</td><td class="numeric">1</td></tr>
       <tr><td><code>Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Info.plist</code></td><td><span class="tag tag-added">新增</span></td><td>最小框架 Info.plist</td><td>XCFramework 结构要求</td><td class="numeric">1</td></tr>
       <tr><td><code>Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Modules/CoreDevice.swiftmodule/arm64-apple-macos.swiftinterface</code></td><td><span class="tag tag-added">新增</span></td><td>手写接口：<code>DeviceManager</code>、<code>RemoteDevice</code>、<code>CapabilityStaticMember</code>、<code>DeviceCapability</code>、<code>DeviceCapabilityProtocol</code>、三种能力标记与协议、参数类型</td><td>让 Swift 能 <code>import CoreDevice</code></td><td class="numeric">1，3，4</td></tr>
+      <tr><td><code>Frameworks/CoreDeviceRequiredSymbols.txt</code></td><td><span class="tag tag-added">新增</span></td><td>本包引用的 CoreDevice 修饰名清单（42 个）</td><td>核对脚本的输入</td><td class="numeric">1</td></tr>
       <tr><td><code>Scripts/GenerateCoreDeviceStub.sh</code></td><td><span class="tag tag-added">新增</span></td><td>重新生成 <code>.tbd</code> 并核对接口用到的每个符号在本机 CoreDevice 中存在；输出当前 CoreDevice 版本</td><td>Xcode 升级后一条命令重核</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceInput/InputSession.swift</code> · <code>InputSession</code></td><td><span class="tag tag-added">新增</span></td><td>入口 actor：<code>init(device:configuration:)</code>、触摸 / 按键 / 键盘 / 粘贴方法、<code>Configuration</code></td><td>对外唯一入口</td><td class="numeric">3，4，5，6</td></tr>
       <tr><td><code>Sources/DeviceInput/ScreenLocation.swift</code> · <code>ScreenLocation</code></td><td><span class="tag tag-added">新增</span></td><td><code>.normalized</code> / <code>.pixels</code> / <code>.points</code> 三种静态工厂，内部 enum 存储</td><td>调用方用哪种坐标都行</td><td class="numeric">3</td></tr>
@@ -428,7 +429,7 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
       <tr><td><code>Sources/DeviceInput/DeviceDescription.swift</code> · <code>DeviceDescription</code></td><td><span class="tag tag-added">新增</span></td><td>名字、UDID、CoreDevice 标识、系统版本、型号</td><td>告诉调用方连上的是哪台</td><td class="numeric">2</td></tr>
       <tr><td><code>Sources/DeviceInput/HardwareButton.swift</code> · <code>HardwareButton</code></td><td><span class="tag tag-added">新增</span></td><td>struct 加静态成员 <code>.home</code>、<code>.lock</code>、<code>.siri</code>、<code>.playPause</code>、<code>.volumeUp</code>、<code>.volumeDown</code>，以及 <code>init(consumerUsage:)</code></td><td>按键会增加，用 struct 留演进余地</td><td class="numeric">4</td></tr>
       <tr><td><code>Sources/DeviceInput/KeyboardKey.swift</code> · <code>KeyboardKey</code>、<code>KeyModifierFlags</code></td><td><span class="tag tag-added">新增</span></td><td>具名键（照 <code>XCUIKeyboardKey</code> 命名）、<code>init?(character:)</code>、<code>init(usage:)</code>；修饰键 OptionSet（照 <code>XCUIElement.KeyModifierFlags</code>）</td><td><code>typeKey</code> 与组合键</td><td class="numeric">4</td></tr>
-      <tr><td><code>Sources/DeviceInput/TextKeystrokes.swift</code> · <code>TextKeystrokes</code></td><td><span class="tag tag-added">新增</span></td><td>美式键盘布局下字符到“用法码 + 是否按 Shift”的映射</td><td><code>typeText</code> 的核心，可单测</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceInput/Keyboard/TextKeystrokes.swift</code> · <code>TextKeystrokes</code>、<code>KeystrokePlanner</code></td><td><span class="tag tag-added">新增</span></td><td>美式键盘布局下字符到“用法码 + 是否按 Shift”的映射</td><td><code>typeText</code> 的核心，可单测</td><td class="numeric">4</td></tr>
       <tr><td><code>Sources/DeviceInput/DeviceInputError.swift</code> · <code>DeviceInputError</code></td><td><span class="tag tag-added">新增</span></td><td>struct 加嵌套 <code>Code</code>，实现 <code>~=</code></td><td>错误种类会增加</td><td class="numeric">2–6</td></tr>
       <tr><td><code>Sources/DeviceInput/Devicectl/DevicectlClient.swift</code> · <code>DevicectlClient</code></td><td><span class="tag tag-added">新增</span></td><td>直接运行框架内的 <code>devicectl</code>，<code>--json-output -</code>；<code>listDevices()</code>、<code>displays(of:)</code>、<code>copyToPasteboard(_:of:)</code></td><td>设备解析、屏幕尺寸、剪贴板</td><td class="numeric">2，5</td></tr>
       <tr><td><code>Sources/DeviceInput/Devicectl/DevicectlModels.swift</code></td><td><span class="tag tag-added">新增</span></td><td>只解码用到的 JSON 字段</td><td>与 devicectl 输出解耦</td><td class="numeric">2</td></tr>
@@ -436,11 +437,10 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
       <tr><td><code>Sources/DeviceInput/Transport/InputTransport.swift</code> · <code>InputTransport</code>、<code>TouchContact</code>、<code>TouchPhase</code></td><td><span class="tag tag-added">新增</span></td><td>内部协议：触摸、键盘、按键、barrier</td><td>隔离私有 API，测试注入假实现</td><td class="numeric">3</td></tr>
       <tr><td><code>Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift</code> · <code>CoreDeviceInputTransport</code></td><td><span class="tag tag-added">新增</span></td><td>唯一 <code>import CoreDevice</code> 的文件：按 CoreDevice 标识取 <code>RemoteDevice</code>，懒加载三种能力实现，转发事件</td><td>私有 API 只出现在一处</td><td class="numeric">3，4</td></tr>
       <tr><td><code>Sources/DeviceInput/Gestures/GesturePlanner.swift</code> · <code>GesturePlanner</code></td><td><span class="tag tag-added">新增</span></td><td>把点击、长按、滑动、捏合、旋转展开成带时间的触点序列</td><td>纯计算，可单测</td><td class="numeric">3，6</td></tr>
-      <tr><td><code>Sources/DeviceInputCommand/DeviceInputCommand.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>@main</code> 根命令与公共选项（<code>--device</code>、<code>--json</code>）</td><td>命令行入口</td><td class="numeric">7</td></tr>
-      <tr><td><code>Sources/DeviceInputCommand/Commands/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>devices</code>、<code>tap</code>、<code>long-press</code>、<code>swipe</code>、<code>pinch</code>、<code>rotate</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code></td><td>子命令</td><td class="numeric">7</td></tr>
-      <tr><td><code>Sources/DeviceInputCommand/CoordinateOptions.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>&lt;x&gt; &lt;y&gt;</code> 加 <code>--space pixels|points|normalized</code>（默认 pixels）</td><td>坐标参数统一解析</td><td class="numeric">7</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/DeviceInputCommandLine.swift</code>、<code>Options.swift</code>、<code>CommandOutput.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>@main</code> 根命令；公共选项（<code>--device</code>、<code>--json</code>）与坐标参数；输出信封与统一的出错处理</td><td>命令行入口</td><td class="numeric">7</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/{TouchCommands,KeyboardCommands,ButtonCommand,DevicesCommand}.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>devices</code>、<code>tap</code>、<code>long-press</code>、<code>swipe</code>、<code>pinch</code>、<code>rotate</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code>；坐标 <code>&lt;x&gt; &lt;y&gt;</code> 加 <code>--space pixels|points|normalized</code>（默认 pixels）</td><td>子命令</td><td class="numeric">7</td></tr>
       <tr><td><code>Tests/TestingSupport/RecordingInputTransport.swift</code></td><td><span class="tag tag-added">新增</span></td><td>记录收到的事件与时间的假传输</td><td>不连设备测会话逻辑</td><td class="numeric">3</td></tr>
-      <tr><td><code>Tests/TestingSupport/Fixtures/*.json</code></td><td><span class="tag tag-added">新增</span></td><td>从这台 iPhone 抓的 <code>list devices</code>、<code>info displays</code> 输出</td><td>解析测试的真实样本</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fixtures/*.swift</code>、<code>Clocks/ImmediateClock.swift</code></td><td><span class="tag tag-added">新增</span></td><td>按 devicectl 689.2 真实输出整理、换掉识别信息的 JSON 样本与带默认值的样本构造器；立即返回的时钟</td><td>解析测试的真实样本；时间可控</td><td class="numeric">1，2</td></tr>
       <tr><td><code>Tests/DeviceInputTests/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td>Swift Testing：坐标换算、设备匹配、手势展开、按键映射、命令行参数解析</td><td>回归测试</td><td class="numeric">2–7</td></tr>
       <tr><td><code>Tests/DeviceInputTests/OnDeviceTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>环境变量 <code>DEVICE_INPUT_TEST_DEVICE</code> 存在才运行的真机测试</td><td>真机冒烟，默认不跑</td><td class="numeric">3–5</td></tr>
       <tr><td><code>Install device-input.command</code></td><td><span class="tag tag-added">新增</span></td><td>双击：release 构建并把 <code>device-input</code> 链接进 <code>~/.local/bin</code></td><td>按用户习惯提供安装入口</td><td class="numeric">8</td></tr>
@@ -563,7 +563,7 @@ public struct ScreenGeometry: Hashable, Sendable {
   public var pixelWidth: Int
   public var pixelHeight: Int
   public var pointScale: Double
-  public var orientation: ScreenOrientation
+  public var rotationFromNativeOrientation: Int
 }
 
 public struct HardwareButton: Hashable, Sendable {
@@ -596,7 +596,6 @@ public struct KeyboardKey: Hashable, Sendable {
 public struct KeyModifierFlags: OptionSet, Hashable, Sendable {
   public let rawValue: Int
   public init(rawValue: Int)
-  public static let capsLock: KeyModifierFlags
   public static let shift: KeyModifierFlags
   public static let control: KeyModifierFlags
   public static let option: KeyModifierFlags
@@ -670,7 +669,7 @@ device-input pinch &lt;x&gt; &lt;y&gt; --scale &lt;factor&gt; [--duration &lt;se
 device-input rotate &lt;x&gt; &lt;y&gt; --radians &lt;angle&gt; [--duration &lt;seconds&gt;] …
 device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration &lt;seconds&gt;] …
 device-input type &lt;text&gt; | --stdin …
-device-input key &lt;key&gt; [--modifiers command,shift,option,control,caps-lock] …
+device-input key &lt;key&gt; [--modifiers command,shift,option,control] …
 device-input paste &lt;text&gt; | --stdin …</code></pre>
   <ul>
     <li>坐标默认按像素解释，与 <code>sim-use ios-device screenshot</code> 得到的 PNG 同一坐标系。</li>
@@ -705,7 +704,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
 <section id="steps">
   <h2>落地步骤</h2>
   <ol>
-    <li><strong>建仓库与包骨架</strong> —— 改动地图：<code>Package.swift</code>、<code>.gitignore</code>、<code>Frameworks/…</code>、<code>Scripts/GenerateCoreDeviceStub.sh</code>，以及空的 <code>DeviceInput</code>、<code>DeviceInputCommand</code>、<code>TestingSupport</code>、<code>DeviceInputTests</code>
+    <li><strong>建仓库与包骨架</strong>（已完成） —— 改动地图：<code>Package.swift</code>、<code>.gitignore</code>、<code>Frameworks/…</code>、<code>Scripts/GenerateCoreDeviceStub.sh</code>，以及空的 <code>DeviceInput</code>、<code>DeviceInputCommand</code>、<code>TestingSupport</code>、<code>DeviceInputTests</code>
       <ul>
         <li>行为：<code>swift build</code> 在没有任何 <code>unsafeFlags</code> 的情况下成功</li>
         <li>行为：<code>DeviceInput</code> 能 <code>import CoreDevice</code> 并引用 <code>DeviceManager.shared</code></li>
@@ -713,7 +712,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：<code>GenerateCoreDeviceStub.sh</code> 在本机 CoreDevice 689.2 上核对通过，删掉一个符号时以非零状态退出</li>
       </ul>
     </li>
-    <li><strong>设备解析与屏幕尺寸</strong> —— <code>DevicectlClient</code>、<code>DevicectlModels</code>、<code>DeviceResolver</code>、<code>DeviceDescription</code>、<code>ScreenGeometry</code>、<code>DeviceInputError</code>、fixtures
+    <li><strong>设备解析与屏幕尺寸</strong>（已完成） —— <code>DevicectlClient</code>、<code>DevicectlModels</code>、<code>DeviceResolver</code>、<code>DeviceDescription</code>、<code>ScreenGeometry</code>、<code>DeviceInputError</code>、fixtures
       <ul>
         <li>行为：<code>resolvesDeviceByCoreDeviceIdentifierUDIDECIDSerialNumberOrName</code></li>
         <li>行为：<code>picksTheOnlyConnectedPhysicalDeviceWhenNoIdentifierIsGiven</code></li>
@@ -722,7 +721,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：<code>decodesPrimaryDisplayPixelSizeAndPointScale</code></li>
       </ul>
     </li>
-    <li><strong>会话与触摸</strong> —— <code>InputSession</code>（init、<code>tap</code>、<code>press(at:forDuration:)</code>、<code>swipe</code>）、<code>ScreenLocation</code>、<code>InputTransport</code>、<code>CoreDeviceInputTransport</code>（digitizer）、<code>GesturePlanner</code>、<code>RecordingInputTransport</code>、接口补全
+    <li><strong>会话与触摸</strong>（已完成，真机点击冒烟待批准） —— <code>InputSession</code>（init、<code>tap</code>、<code>press(at:forDuration:)</code>、<code>swipe</code>）、<code>ScreenLocation</code>、<code>InputTransport</code>、<code>CoreDeviceInputTransport</code>（digitizer）、<code>GesturePlanner</code>、<code>RecordingInputTransport</code>、接口补全
       <ul>
         <li>行为：<code>convertsPixelsAndPointsToNormalizedCoordinates</code></li>
         <li>行为：<code>rejectsLocationsOutsideTheScreen</code></li>
@@ -732,7 +731,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：真机冒烟（需用户另行批准运行）：点击打开 App、滑动翻页；并用最短的 <code>settleDuration</code> 实测找出不丢事件的下限</li>
       </ul>
     </li>
-    <li><strong>硬件按键与键盘</strong> —— <code>HardwareButton</code>、<code>KeyboardKey</code>、<code>KeyModifierFlags</code>、<code>TextKeystrokes</code>、<code>press(_:forDuration:)</code>、<code>typeText</code>、<code>typeKey</code>，transport 的键盘与按键部分
+    <li><strong>硬件按键与键盘</strong>（已完成，真机冒烟待批准） —— <code>HardwareButton</code>、<code>KeyboardKey</code>、<code>KeyModifierFlags</code>、<code>TextKeystrokes</code>、<code>press(_:forDuration:)</code>、<code>typeText</code>、<code>typeKey</code>，transport 的键盘与按键部分
       <ul>
         <li>行为：<code>homeButtonSendsConsumerUsage0x40DownThenUp</code></li>
         <li>行为：<code>typeTextWrapsUppercaseLettersAndShiftedSymbolsInShift</code></li>
@@ -741,21 +740,21 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：真机冒烟：Home 回桌面、搜索框输入英文</li>
       </ul>
     </li>
-    <li><strong>粘贴</strong> —— <code>DevicectlClient.copyToPasteboard</code>、<code>InputSession.paste</code>
+    <li><strong>粘贴</strong>（已完成，真机冒烟待批准） —— <code>DevicectlClient.copyToPasteboard</code>、<code>InputSession.paste</code>
       <ul>
         <li>行为：<code>pasteWritesThePasteboardThenSendsCommandV</code></li>
         <li>行为：<code>pasteSurfacesDevicectlFailuresAsDevicectlFailed</code></li>
         <li>行为：真机冒烟：搜索框粘贴中日文原样上屏</li>
       </ul>
     </li>
-    <li><strong>双指手势</strong> —— <code>pinch</code>、<code>rotate</code>，<code>GesturePlanner</code> 双触点
+    <li><strong>双指手势</strong>（已完成，真机冒烟待批准） —— <code>pinch</code>、<code>rotate</code>，<code>GesturePlanner</code> 双触点
       <ul>
         <li>行为：<code>pinchMovesTwoContactsSymmetricallyAroundTheCenter</code></li>
         <li>行为：<code>rotateKeepsBothContactsAtTheSameRadius</code></li>
         <li>行为：真机冒烟：照片或地图里缩放</li>
       </ul>
     </li>
-    <li><strong>命令行</strong> —— <code>DeviceInputCommand</code> 及全部子命令、<code>CoordinateOptions</code>
+    <li><strong>命令行</strong>（已完成） —— <code>DeviceInputCommand</code> 及全部子命令、<code>CoordinateOptions</code>
       <ul>
         <li>行为：<code>parsesCoordinatesInPixelsByDefault</code></li>
         <li>行为：<code>rejectsUnknownButtonNamesWithExitCode64</code></li>
@@ -763,7 +762,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：<code>devicesListsInputAvailabilityPerDevice</code></li>
       </ul>
     </li>
-    <li><strong>文档与安装</strong> —— <code>README.md</code>、<code>Install device-input.command</code>、使用指南与实现说明（按判据）、<code>Documentations/README.md</code> 更新
+    <li><strong>文档与安装</strong>（已完成，安装文件待用户双击验证） —— <code>README.md</code>、<code>Install device-input.command</code>、使用指南与实现说明（按判据）、<code>Documentations/README.md</code> 更新
       <ul>
         <li>行为：双击安装后 <code>device-input --help</code> 在新终端可用</li>
         <li>行为：README 的每条示例命令都能照抄运行</li>
@@ -910,7 +909,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>5 条，最近一条：用桩 XCFramework 引用 CoreDevice</summary>
+    <summary>16 条，最近一条：实现完成，待用户看过后收尾</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -921,6 +920,18 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
           <tr><td class="numeric">2026-11-20</td><td>形态定为库加命令行</td><td>库供其他工具嵌入，命令行供 agent 直接调用</td></tr>
           <tr><td class="numeric">2026-11-20</td><td>包名定为 <code>swift-device-input</code></td><td>起初暂定 <code>swift-device-hid</code>；全局编码规则不允许首字母缩写，改用完整单词</td></tr>
           <tr><td class="numeric">2026-11-20</td><td>用桩 XCFramework 引用 CoreDevice</td><td>原型验证 <code>swift build</code> 无需 <code>unsafeFlags</code> 即可编译链接，库可以被按版本依赖</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>Accepted</td><td>用户批准，开始实现；实现分支 <code>feature/physical-device-input</code></td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 1 步完成；传输层提前到第 1 步</td><td>骨架需要一个真实引用 CoreDevice 的文件来验证编译、链接与运行时加载，所以 <code>InputTransport</code>、<code>CoreDeviceInputTransport</code>、<code>DeviceInputError</code> 随第 1 步落地；命令行入口文件名改为 <code>DeviceInputCommandLine.swift</code>，避免类型与模块同名</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>所需符号单独成表</td><td>核对脚本读 <code>Frameworks/CoreDeviceRequiredSymbols.txt</code>（42 个修饰名，取自探针与 <code>devices</code> getter），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>能力查找不用泛型</td><td>手写接口里的 <code>DeviceCapability</code> 未声明 <code>SendableMetatype</code>，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 2 步完成；屏幕方向改为旋转角度</td><td><code>ScreenGeometry</code> 不另设 <code>ScreenOrientation</code> 类型，改为 <code>rotationFromNativeOrientation</code>（度数，取自 devicectl 的 <code>rot0</code>…<code>rot270</code>）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。<code>DevicectlClient</code> 的替换点是一个闭包 <code>runJSONCommand</code>，测试传入样本 JSON；解码只读非废弃的 <code>properties</code> 字典</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 3 步完成</td><td>手势中途发送失败时补发一次 <code>end</code> 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（<code>precondition</code>，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 <code>settleDuration</code> 下限实测要用户另行批准</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 4 步完成；<code>KeyModifierFlags</code> 去掉 <code>capsLock</code></td><td>Caps Lock 是切换键而不是按住生效的修饰键，按组合键的方式按下再抬起只会切换大小写锁定，语义与另外四个修饰键不同。按键时序：每键按住 30 ms、键间隔 30 ms（与探针一致）；中途失败时抬起所有已按下的键</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 5 步完成</td><td><code>paste(_:)</code> 先等 <code>devicectl device pasteboard copy</code> 返回再发 Command-V；devicectl 失败或报告非 success 时不发任何按键</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 6 步完成</td><td>捏合时两指在过中心的水平线上，外侧半径最多为屏宽的 0.3；旋转半径最多 0.2，并按屏幕宽高比换算纵向偏移，让手指在像素空间走圆周；离边缘太近（半径不足 0.02）时直接报 <code>locationOutOfBounds</code>，不发任何触摸</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 7 步完成</td><td>子命令文件按类别分为 <code>TouchCommands</code>、<code>KeyboardCommands</code>、<code>ButtonCommand</code>、<code>DevicesCommand</code>；<code>--modifiers</code> 取逗号分隔的列表；<code>DeviceDescription</code> 加 <code>Codable</code> 以输出 <code>devices --json</code>；Caps Lock 不提供（见第 4 步）。实测 <code>device-input devices</code> 能列出本机全部真机并标出可输入的那台</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>第 8 步完成；文档判断</td><td>写了使用指南（坐标空间、<code>type</code> / <code>paste</code> 取舍、送达保证、设备前提都是签名里看不出的契约）与实现说明（桩 XCFramework 等维护者会踩的决策）；新术语远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework 登记进 <code>Documentations/Glossary.md</code>。<code>Install device-input.command</code> 与 <code>Scripts/GenerateCoreDeviceStub.sh</code> 按用户规则写好未运行，等用户审阅后自己运行</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>实现完成，待用户看过后收尾</td><td>8 步全部提交；会发输入的真机冒烟与 <code>settleDuration</code> 下限实测待用户批准</td></tr>
         </tbody>
       </table>
       </div>

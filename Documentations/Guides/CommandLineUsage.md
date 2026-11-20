@@ -1,0 +1,74 @@
+# device-input 与 DeviceInput 的使用
+
+> 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/draft-physical-device-input.md)。
+
+面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
+
+## 快速上手
+
+```sh
+device-input devices                      # 看哪台是 ready
+device-input tap 509 818                  # 截图像素坐标
+device-input button home
+device-input paste "你好"
+```
+
+```swift
+import DeviceInput
+
+let session = try await InputSession(device: "JH's Test iPhone")
+try await session.tap(at: .pixels(x: 509, y: 818))
+```
+
+## 核心概念
+
+- **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
+- **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话。
+- **只管输入**：截图用 `xcrun devicectl device capture screenshot` 或 `sim-use ios-device screenshot`，读界面用 `sim-use ios-device ui`。
+
+## 调用方必须遵守的契约
+
+**坐标按设备的原生竖屏方向计算。**
+`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在竖屏左上角。设备横屏时第一版不做换算：横屏截图里的坐标直接传进来会点错位置。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
+
+**`type` 经过设备当前的输入法，`paste` 不经过。**
+`type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
+
+**调用返回时事件已经送达，但 App 的反应未必完成。**
+每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认。
+
+**设备必须真正可用。**
+有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。不满足时会话建立就失败：`deviceNotConnected`（配对了但没连上）、`inputUnavailable`（连上了但没有远程 HID 能力，通常是锁屏或镜像没挂载）。`device-input devices` 会标出 `ready` / `connected, no remote input` / `not connected`。
+
+**手势中途出错也会抬起手指与按键。**
+某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。
+
+## 深入
+
+- `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
+- 时长：点击按住 80 ms；长按、滑动、按键、双指手势的时长都可传；时长为零或负数是编程错误（`precondition`）。命令行里非正的 `--duration`、`--scale` 是用法错误，退出码 64。
+- 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
+- 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
+- 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
+- `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
+
+## 已知限制
+
+- 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
+- 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
+- 横屏坐标不换算，见上文契约。
+- 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
+- 依赖 Xcode 安装的私有框架 CoreDevice，Xcode 升级可能让它失效，见[实现说明](../Internal/CoreDeviceBinding.md)。
+
+## 如何验证的
+
+- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势与按键的事件序列和时间、粘贴顺序、命令行解析与输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
+- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，目前只建会话与列设备，不发输入。
+- 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
+
+## 延伸阅读
+
+- [配套提案](../Evolutions/draft-physical-device-input.md)：为什么做、否掉了哪些方案
+- [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
+- [术语表](../Glossary.md)

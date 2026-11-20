@@ -1,0 +1,95 @@
+# swift-device-input
+
+Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac — from Swift with the `DeviceInput` library, or from a shell with the `device-input` command.
+
+Input travels over CoreDevice's remote HID channel, the same one Xcode 27's Device Hub uses when you drive a connected device with the mouse and keyboard. Nothing is installed on the device and no entitlements are needed.
+
+```sh
+device-input tap 509 818                         # pixel coordinates from a screenshot
+device-input swipe 700 900 100 900               # page sideways
+device-input button home
+device-input paste "こんにちは"                    # exact text, whatever the input method
+device-input key v --modifiers command           # a keyboard shortcut
+```
+
+It only sends input. To see the screen, take screenshots with `xcrun devicectl device capture screenshot` or `sim-use ios-device screenshot`.
+
+## Requirements
+
+- An Apple silicon Mac with Xcode 27 installed and launched once. Xcode installs the private CoreDevice framework this package uses at `/Library/Developer/PrivateFrameworks/CoreDevice.framework`.
+- An iPhone or iPad connected by cable, paired with the Mac, unlocked, with Developer Mode on and the developer disk image mounted (Xcode or Device Hub mounts it when the device connects). Tested with iOS 27.2.1.
+
+`device-input devices` shows whether each device is ready.
+
+## Install
+
+Double-click `Install device-input.command`. It builds a release binary and links it into `~/.local/bin`. To do the same by hand:
+
+```sh
+swift build -c release
+ln -sf "$PWD/.build/release/device-input" ~/.local/bin/device-input
+```
+
+## Command line
+
+```text
+device-input devices [--json]
+device-input tap <x> <y> [--space pixels|points|normalized]
+device-input long-press <x> <y> [--duration <seconds>]
+device-input swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
+device-input pinch <x> <y> --scale <factor> [--duration <seconds>]
+device-input rotate <x> <y> --radians <angle> [--duration <seconds>]
+device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>]
+device-input type <text> | --stdin
+device-input key <key> [--modifiers command,shift,option,control]
+device-input paste <text> | --stdin
+```
+
+Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
+
+- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1.
+- **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
+- **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
+- With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
+
+## Library
+
+```swift
+import DeviceInput
+
+let session = try await InputSession(device: "My iPhone")
+try await session.press(.home)
+try await session.tap(at: .pixels(x: 509, y: 818))
+try await session.swipe(from: .normalized(x: 0.85, y: 0.5), to: .normalized(x: 0.15, y: 0.5))
+try await session.typeKey(.return)
+
+do {
+    try await session.typeText("naïve")
+} catch DeviceInputError.Code.unsupportedCharacter {
+    try await session.paste("naïve")
+}
+```
+
+Add the package to `Package.swift`:
+
+```swift
+.package(url: "https://github.com/Mx-Iris/swift-device-input", branch: "main"),
+```
+
+## How it works and what can break
+
+CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size and the pasteboard go through `devicectl`'s versioned JSON output instead of private API.
+
+Because the API is private, an Xcode update can rename or remove what the stub declares; a binary built against a missing symbol then fails at launch with a dyld error rather than misbehaving. After updating Xcode, run:
+
+```sh
+Scripts/GenerateCoreDeviceStub.sh verify     # every symbol the package needs is still exported
+Scripts/GenerateCoreDeviceStub.sh generate   # regenerate the stub from the installed framework, then verify
+```
+
+## Tests
+
+```sh
+swift test
+DEVICE_INPUT_TEST_DEVICE="My iPhone" swift test --filter OnDeviceTests   # against a real device
+```

@@ -1,0 +1,45 @@
+# 术语表
+
+本项目专有名词与约定用法。跨项目通用的术语（ABI 与源码兼容性之别、library evolution、Mach-O、metadata、demangle 等）收录在 iCloud Global 镜像的 `Documentations/Glossary.md`，本表不重复登记。
+
+提案或专题文章引入新术语时，同批次登记进本表。
+
+## 术语
+
+### barrier
+
+发给设备的一个“先处理完之前所有事件”的请求，对应 CoreDevice 各 HID 协议的 `sendBarrier()`。本库每个动作都以 barrier 加 `settleDuration` 等待结束，保证调用返回时事件已送达。
+
+- **主要出现在**：`Sources/DeviceInput/InputSession.swift`、`Sources/DeviceInput/Transport/InputTransport.swift`
+
+### CoreDevice identifier（CoreDevice 标识）
+
+CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F-55B3-BF7B-4BC67D32627B`。它**不是** UDID：同一台设备的 UDID 形如 `00008030-001658391A9B402E`。本库用它在 `DeviceManager.devices` 里找设备；`--device` 两者都接受。
+
+- **主要出现在**：`Sources/DeviceInput/DeviceDescription.swift`、`Sources/DeviceInput/Devicectl/DeviceResolver.swift`
+
+### normalized coordinates（归一化坐标）
+
+屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。
+
+- **主要出现在**：`Sources/DeviceInput/ScreenLocation.swift`
+
+### remote HID（远程 HID）
+
+CoreDevice 经设备隧道把 HID 事件（触摸、键盘、按键、滚动）注入设备的能力，功能标识为 `com.apple.coredevice.feature.remote.hid.*`，设备端服务为 `com.apple.coredevice.hid.indigo`、`com.apple.coredevice.hid.universalhid` 等。Xcode 27 的 Device Hub 用它实现鼠标键盘操控；本库发的所有输入都走它。
+
+- **主要出现在**：`Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift`
+- **延伸阅读**：[配套提案的前期调研](Evolutions/draft-physical-device-input.md#前期调研)
+
+### settle duration（稳定时间）
+
+每个动作发完 barrier 之后的等待时间，`InputSession.Configuration.settleDuration`，默认 100 ms。它只保证事件送达，不包括 App 处理事件、播放动画的时间。
+
+- **主要出现在**：`Sources/DeviceInput/InputSession.swift`
+
+### stub XCFramework（桩 XCFramework）
+
+`Frameworks/CoreDevice.xcframework`：不含可执行代码，只有手写的 `.swiftinterface` 与 `tapi` 生成的 `.tbd` 符号桩，让 SwiftPM 能在不用 `unsafeFlags` 的情况下 `import CoreDevice` 并链接；运行时加载的是 Xcode 安装的真框架。
+
+- **主要出现在**：`Frameworks/`、`Scripts/GenerateCoreDeviceStub.sh`
+- **延伸阅读**：[实现说明](Internal/CoreDeviceBinding.md)

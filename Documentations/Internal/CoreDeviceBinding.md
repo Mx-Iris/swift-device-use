@@ -1,0 +1,90 @@
+# DeviceInput：实现说明
+
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/draft-physical-device-input.md)。
+> 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
+
+## 背景与目标
+
+把 Xcode 27 Device Hub 操控真机用的 CoreDevice 远程 HID 能力包成库和命令行。私有 API 只用于发输入；设备解析、屏幕尺寸、剪贴板走 `devicectl` 的公开 JSON。
+
+## 关键设计决策
+
+**用桩 XCFramework 引用 CoreDevice，而不是编译参数。**
+CoreDevice 是 Swift 写的私有框架，开启了 library evolution，但不带 `.swiftmodule`。探针阶段用 `swiftc -I <手写接口> -F /Library/Developer/PrivateFrameworks` 能编，但放进包里就得写 `unsafeFlags`，而 SwiftPM 不允许按版本依赖的包含有 `unsafeFlags`，库就没法被别人正常依赖。改为 `Frameworks/CoreDevice.xcframework`：一个只有 `macos-arm64` 切片的 XCFramework，里面的 `CoreDevice.framework` 只放 `.tbd` 符号桩和手写的 `Modules/CoreDevice.swiftmodule/arm64-apple-macos.swiftinterface`，以 `.binaryTarget(path:)` 接入。`.tbd` 里的 install name 是绝对路径，所以产物运行时加载的是 Xcode 装的真框架；SwiftPM 会把桩框架复制进构建目录，但它没有可加载的二进制，不影响运行。
+
+**`.tbd` 的 targets 要补上 `arm64-macos`。**
+`tapi stubify` 只记录 CoreDevice 唯一的 `arm64e` 切片，arm64 客户端按它链接会被链接器拒绝。生成后把 `[ arm64e-macos ]` 改成 `[ arm64-macos, arm64e-macos ]`。arm64 进程加载只有 arm64e 的 Apple 框架在运行时没问题（sim-use 也这样加载 CoreSimulator）。
+
+**手写接口只声明用到的东西，且只要名字和签名对上。**
+library evolution 下，客户端通过 dispatch thunk 调方法、通过 metadata accessor 拿类型、通过导出的 `enum case for …` 符号构造枚举值，不依赖布局与声明顺序。所以协议里只写用到的要求，枚举 case 顺序随意。需要核对的是协议是否类约束：三个 HID 协议描述符的标志位都是 `0x00030043`（resilient、非类约束），`any HIDDigitizer` 因而是不透明存在类型；若写错成类约束，存在类型的内存布局不同，运行时会崩。
+
+**参数类型在 CoreDeviceUtilities 里，模块名却是 CoreDevice。**
+`DigitizerPoint`、`DigitizerEventType`、`HIDButtonState`、`HIDKeyboardUsageCode` 等的符号在 CoreDevice 重导出的 `CoreDeviceUtilities` 二进制里，修饰名里的模块仍是 `CoreDevice`，所以照样声明在同一份接口里；链接器顺着 `.tbd` 记录的重导出找到它们。
+
+**能力查找用具体类型调用，不写成泛型。**
+`RemoteDevice.implementation(for:)` 是非隔离的 async 方法。写成以能力类型为泛型参数的辅助函数时，Swift 6.2 会警告泛型参数的一致性“可能带隔离”；手写接口里的 `DeviceCapability` 没有声明 `SendableMetatype`，加约束也消不掉。三处各以 `DigitizerHIDCapability`、`KeyboardHIDCapability`、`ButtonHIDCapability` 具体调用即可。
+
+**`CoreDeviceInputTransport` 是唯一 `import CoreDevice` 的文件，用 `@preconcurrency internal import`。**
+CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压掉这些诊断，`internal import` 不让 CoreDevice 进入公开 API。能力实现按需取得并缓存在 actor 里。
+
+**`devicectl` 直接调框架里的那份，结果写文件。**
+`xcrun devicectl` 是 Xcode 的 zsh 包装脚本，写死了期望的 CoreDevice 版本（Xcode 27.2 是 651.32），与已装版本不符（装过 27.3 beta 后是 689.2）时每次都先跑 `xcodebuild -runFirstLaunch`。直接运行 `CoreDevice.framework/Versions/A/Resources/bin/devicectl` 可避开，且与链接的框架同一版本。JSON 用 `--json-output <临时文件>` 而不是管道：设备列表超过管道缓冲区，devicectl 会卡在写满的管道上。解码只读 `properties` 字典，devicectl 689.2 已把 `hardwareProperties`、`deviceProperties`、`connectionProperties` 标为废弃。
+
+**每个动作都以 barrier 加等待结束。**
+模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
+
+## 模块结构
+
+```
+Frameworks/
+├── CoreDevice.xcframework/              # 桩：.tbd + 手写 .swiftinterface
+└── CoreDeviceRequiredSymbols.txt        # 本包引用的 42 个 CoreDevice 修饰名，供脚本核对
+Scripts/GenerateCoreDeviceStub.sh        # verify：核对符号；generate：重新生成 .tbd 后核对
+Sources/DeviceInput/
+├── InputSession.swift                   # 公开入口 actor：手势、按键、键盘、粘贴，送达与失败时的收尾
+├── ScreenLocation.swift                 # 三种坐标与换算成 0–1 比例
+├── ScreenGeometry.swift / DeviceDescription.swift / HardwareButton.swift / KeyboardKey.swift / DeviceInputError.swift
+├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算）
+├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
+├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配
+└── Transport/                           # InputTransport 协议与 CoreDevice 实现
+Sources/DeviceInputCommand/              # device-input 命令行
+Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、devicectl 样本
+```
+
+## 核心算法与数据流
+
+`InputSession` 把每个动作交给纯计算的规划器（`GesturePlanner`、`KeystrokePlanner`）得到带偏移时间的事件表，再按偏移依次 sleep 和发送，最后 barrier 加等待。时钟可注入，测试用 `ImmediateClock` 让 sleep 立即返回并记录时间。触摸坐标统一为原生竖屏方向的 0–1 比例，与 CoreDevice / `dtuhidd` 的约定一致；旋转按屏幕宽高比换算纵向偏移，让两指在像素空间里走圆周。
+
+## 与提案的差异
+
+- `InputTransport`、`CoreDeviceInputTransport`、`DeviceInputError` 提前到第 1 步落地：骨架需要一个真正引用 CoreDevice 的文件来验证编译、链接与运行时加载。
+- `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）：角度与界面方向的对应尚未在真机上核实。
+- `KeyModifierFlags` 去掉了 `capsLock`：它是切换键，不是按住生效的修饰键。
+- 核对脚本读独立的符号清单 `Frameworks/CoreDeviceRequiredSymbols.txt`，而不是接口里逐条注释。
+- 命令行入口文件叫 `DeviceInputCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
+- `DeviceDescription` 多了 `Codable`，用于 `devices --json`。
+
+## 验证
+
+- 53 个单元测试（`swift test`），覆盖坐标、设备匹配、devicectl 解码（含按真实输出整理的样本）、各手势与按键的事件序列与时间、失败收尾、粘贴顺序、命令行解析与 JSON 输出，以及 `precondition` 的退出测试。
+- 真机测试（`DEVICE_INPUT_TEST_DEVICE`）在 iOS 27.2.1 的 iPhone 11 上通过：建会话约 0.7 秒、列设备。会发输入的真机冒烟尚未在库上跑过；同样的调用链在探针里验证过点击、滑动、Home 键、键盘。
+- `device-input devices` 实测列出本机全部真机并标出可输入的一台。
+
+## 已知降级
+
+- 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。
+- `settleDuration` 的默认 100 ms 是保守取值，真机上能缩到多少未实测。
+- CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
+
+## 后续工作
+
+- 真机冒烟：点击、滑动、按键、打字、粘贴、双指，以及 `settleDuration` 下限。
+- 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）。
+- Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
+
+## 延伸阅读
+
+- [配套提案](../Evolutions/draft-physical-device-input.md)
+- [使用指南](../Guides/CommandLineUsage.md)
+- [术语表](../Glossary.md)
