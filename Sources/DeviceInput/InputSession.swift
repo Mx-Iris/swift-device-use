@@ -115,7 +115,75 @@ public actor InputSession {
         #log(.info, "Swiped from \(start.description, privacy: .public) to \(end.description, privacy: .public)")
     }
 
+    // MARK: - Hardware buttons
+
+    /// Presses a physical button and releases it after `duration`.
+    public func press(_ button: HardwareButton, forDuration duration: Duration = .milliseconds(100)) async throws {
+        precondition(duration > .zero, "A button press must last longer than zero.")
+        do {
+            try await transport.sendButton(consumerUsage: button.consumerUsage, isDown: true)
+            do {
+                try await clock.sleep(for: duration)
+            } catch {
+                try? await transport.sendButton(consumerUsage: button.consumerUsage, isDown: false)
+                throw error
+            }
+            try await transport.sendButton(consumerUsage: button.consumerUsage, isDown: false)
+        } catch {
+            await settle()
+            throw error
+        }
+        await settle()
+        #log(.info, "Pressed the \(button.description, privacy: .public) button")
+    }
+
+    // MARK: - Keyboard
+
+    /// Types text by pressing the keys a US keyboard layout would use, holding Shift where needed.
+    ///
+    /// The device feeds the keys to its active input method, so the text appears as typed only while a
+    /// US English keyboard is active. Characters a US keyboard cannot type throw
+    /// ``DeviceInputError/Code/unsupportedCharacter`` before any key is sent; use ``paste(_:)`` for them.
+    public func typeText(_ text: String) async throws {
+        let keystrokes = try TextKeystrokes.keystrokes(for: text)
+        try await perform(KeystrokePlanner.text(keystrokes))
+        #log(.info, "Typed \(text.count) characters")
+    }
+
+    /// Presses one key while holding the modifiers, as for a keyboard shortcut.
+    public func typeKey(_ key: KeyboardKey, modifierFlags: KeyModifierFlags = []) async throws {
+        try await perform(KeystrokePlanner.keystroke(key.usage, modifiers: modifierFlags.usages))
+        #log(.info, "Typed key usage 0x\(String(key.usage, radix: 16), privacy: .public) with modifiers \(modifierFlags.rawValue)")
+    }
+
     // MARK: - Delivery
+
+    private func perform(_ keyEvents: [TimedKeyEvent]) async throws {
+        var elapsed = Duration.zero
+        var heldUsages: [UInt16] = []
+        do {
+            for event in keyEvents {
+                if event.offset > elapsed {
+                    try await clock.sleep(for: event.offset - elapsed)
+                    elapsed = event.offset
+                }
+                try await transport.sendKey(usage: event.usage, isDown: event.isDown)
+                if event.isDown {
+                    heldUsages.append(event.usage)
+                } else {
+                    heldUsages.removeAll { $0 == event.usage }
+                }
+            }
+        } catch {
+            // Never leave a key held down: release whatever went down, last first.
+            for usage in heldUsages.reversed() {
+                try? await transport.sendKey(usage: usage, isDown: false)
+            }
+            await settle()
+            throw error
+        }
+        await settle()
+    }
 
     private func perform(_ touches: [TimedTouch]) async throws {
         var elapsed = Duration.zero

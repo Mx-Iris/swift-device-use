@@ -449,7 +449,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：swipeInterpolatesPositionsAtTheFrameInterval
    - 行为：longPressHoldsForTheRequestedDuration
    - 行为：真机冒烟（需用户另行批准运行）：点击打开 App、滑动翻页；并用最短的 `settleDuration` 实测找出不丢事件的下限
-4. **硬件按键与键盘** —— `HardwareButton`、`KeyboardKey`、`KeyModifierFlags`、`TextKeystrokes`、`press(_:forDuration:)`、`typeText`、`typeKey`，transport 的键盘与按键部分
+4. **硬件按键与键盘**（已完成，真机冒烟待批准） —— `HardwareButton`、`KeyboardKey`、`KeyModifierFlags`、`TextKeystrokes`、`press(_:forDuration:)`、`typeText`、`typeKey`，transport 的键盘与按键部分
    - 行为：homeButtonSendsConsumerUsage0x40DownThenUp
    - 行为：typeTextWrapsUppercaseLettersAndShiftedSymbolsInShift
    - 行为：typeTextThrowsUnsupportedCharacterForNonUSLayoutCharacters
@@ -492,3 +492,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 能力查找不用泛型 | 手写接口里的 `DeviceCapability` 未声明 `SendableMetatype`，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可 |
 | 2026-11-20 | 第 2 步完成；屏幕方向改为旋转角度 | `ScreenGeometry` 不另设 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数，取自 devicectl 的 `rot0`…`rot270`）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。`DevicectlClient` 的替换点是一个闭包 `runJSONCommand`，测试传入样本 JSON；解码只读非废弃的 `properties` 字典 |
 | 2026-11-20 | 第 3 步完成 | 手势中途发送失败时补发一次 `end` 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（`precondition`，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 `settleDuration` 下限实测要用户另行批准 |
+| 2026-11-20 | 第 4 步完成；`KeyModifierFlags` 去掉 `capsLock` | Caps Lock 是切换键而不是按住生效的修饰键，按组合键的方式按下再抬起只会切换大小写锁定，语义与另外四个修饰键不同。按键时序：每键按住 30 ms、键间隔 30 ms（与探针一致）；中途失败时抬起所有已按下的键 |
