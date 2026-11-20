@@ -45,5 +45,9 @@ let package = Package(
             name: "TestingSupportTests",
             dependencies: ["TestingSupport"]
         ),
+        .testTarget(
+            name: "DeviceInputTests",
+            dependencies: ["DeviceInput", "TestingSupport"]
+        ),
     ]
 )

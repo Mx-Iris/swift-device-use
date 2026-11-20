@@ -1,0 +1,67 @@
+import Foundation
+import Synchronization
+import Testing
+import DeviceInput
+import TestingSupport
+
+@Suite("Reading devicectl output")
+struct DevicectlClientTests {
+    @Test("the captured device list decodes from the non-deprecated properties")
+    func decodesTheCapturedDeviceList() async throws {
+        let client = DevicectlClient { _, _ in DevicectlFixtures.capturedDeviceListDocument }
+        let devices = try await client.listDevices()
+        let physicalDevice = try #require(devices.first)
+        let description = try #require(DeviceDescription(physicalDevice))
+        #expect(description == DeviceDescription(
+            name: "Fixture iPhone",
+            coreDeviceIdentifier: try #require(UUID(uuidString: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44")),
+            udid: "00008030-0000AAAABBBB001E",
+            model: "iPhone 11",
+            osVersion: "27.2.1",
+            isConnected: true,
+            offersRemoteInput: true))
+    }
+
+    @Test("a device without the remote HID capabilities does not offer remote input")
+    func reportsMissingRemoteInput() async throws {
+        let document = DevicectlFixtures.deviceListDocument([
+            DevicectlDeviceFixture(featureIdentifiers: ["com.apple.coredevice.feature.capturescreenshot"]),
+        ])
+        let devices = try await DevicectlClient { _, _ in document }.listDevices()
+        let description = try #require(devices.first.flatMap(DeviceDescription.init))
+        #expect(description.offersRemoteInput == false)
+    }
+
+    @Test("the captured display list gives the primary display's pixel size and point scale")
+    func decodesPrimaryDisplayPixelSizeAndPointScale() async throws {
+        let client = DevicectlClient { _, _ in DevicectlFixtures.capturedDisplayListDocument }
+        let geometry = try await client.primaryDisplayGeometry(ofDevice: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44")
+        #expect(geometry == ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: 0))
+    }
+
+    @Test("the display's current orientation is read as a rotation in degrees")
+    func readsTheRotation() async throws {
+        let document = DevicectlFixtures.displayListDocument(currentOrientation: "rot90")
+        let geometry = try await DevicectlClient { _, _ in document }.primaryDisplayGeometry(ofDevice: "any")
+        #expect(geometry.rotationFromNativeOrientation == 90)
+    }
+
+    @Test("devicectl is asked for the displays of the chosen device")
+    func asksForTheChosenDevice() async throws {
+        let receivedArguments = Mutex<[String]>([])
+        let client = DevicectlClient { arguments, _ in
+            receivedArguments.withLock { $0 = arguments }
+            return DevicectlFixtures.capturedDisplayListDocument
+        }
+        _ = try await client.primaryDisplayGeometry(ofDevice: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44")
+        #expect(receivedArguments.withLock { $0 } == ["device", "info", "displays", "--device", "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44"])
+    }
+
+    @Test("output that is not devicectl JSON is reported as a devicectl failure")
+    func reportsUnreadableOutput() async throws {
+        let client = DevicectlClient { _, _ in Data("not json".utf8) }
+        await #expect {
+            try await client.listDevices()
+        } throws: { DeviceInputError.Code.devicectlFailed ~= $0 }
+    }
+}

@@ -436,7 +436,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：`DeviceInput` 能 `import CoreDevice` 并引用 `DeviceManager.shared`
    - 行为：构建出的 `device-input` 以绝对路径链接真实 CoreDevice，运行 `device-input --help` 正常退出
    - 行为：`GenerateCoreDeviceStub.sh` 在本机 CoreDevice 689.2 上核对通过，删掉一个符号时以非零状态退出
-2. **设备解析与屏幕尺寸** —— `DevicectlClient`、`DevicectlModels`、`DeviceResolver`、`DeviceDescription`、`ScreenGeometry`、`DeviceInputError`、fixtures
+2. **设备解析与屏幕尺寸**（已完成） —— `DevicectlClient`、`DevicectlModels`、`DeviceResolver`、`DeviceDescription`、`ScreenGeometry`、`DeviceInputError`、fixtures
    - 行为：resolvesDeviceByCoreDeviceIdentifierUDIDECIDSerialNumberOrName
    - 行为：picksTheOnlyConnectedPhysicalDeviceWhenNoIdentifierIsGiven
    - 行为：reportsMultipleDevicesMatchedWhenANameIsShared
@@ -490,3 +490,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 1 步完成；传输层提前到第 1 步 | 骨架需要一个真实引用 CoreDevice 的文件来验证编译、链接与运行时加载，所以 `InputTransport`、`CoreDeviceInputTransport`、`DeviceInputError` 随第 1 步落地；命令行入口文件名改为 `DeviceInputCommandLine.swift`，避免类型与模块同名 |
 | 2026-11-20 | 所需符号单独成表 | 核对脚本读 `Frameworks/CoreDeviceRequiredSymbols.txt`（42 个修饰名，取自探针与 `devices` getter），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅 |
 | 2026-11-20 | 能力查找不用泛型 | 手写接口里的 `DeviceCapability` 未声明 `SendableMetatype`，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可 |
+| 2026-11-20 | 第 2 步完成；屏幕方向改为旋转角度 | `ScreenGeometry` 不另设 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数，取自 devicectl 的 `rot0`…`rot270`）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。`DevicectlClient` 的替换点是一个闭包 `runJSONCommand`，测试传入样本 JSON；解码只读非废弃的 `properties` 字典 |
