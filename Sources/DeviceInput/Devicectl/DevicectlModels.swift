@@ -71,8 +71,10 @@ package struct DevicectlDevice: Decodable, Sendable {
     /// Whether CoreDevice has a tunnel to the device right now. CoreDevice opens the tunnel on demand and
     /// closes it when idle, so a device that is plugged in but idle reports `false`.
     package var isConnected: Bool { properties?.connection?.state == "connected" }
-    /// Whether the device was last reached over a cable (transport `wired`) rather than the local network.
-    package var isAttachedByCable: Bool { properties?.connection?.transportType == "wired" }
+    /// Whether CoreDevice's last tunnel to the device went over a cable (transport `wired`). It describes the
+    /// last connection, not the cable: CoreDevice may tunnel over the local network to a device that is
+    /// plugged in, and keeps `wired` after a device is unplugged.
+    package var wasLastConnectedByCable: Bool { properties?.connection?.transportType == "wired" }
 
     /// The remote HID features an input session needs. CoreDevice lists them only while the device is
     /// connected with its developer disk image services available.

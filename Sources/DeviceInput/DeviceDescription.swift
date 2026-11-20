@@ -14,8 +14,10 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
     /// it when the device is idle, so a device that is plugged in is often not connected; starting an input
     /// session connects it.
     public var isConnected: Bool
-    /// Whether the device was last reached over a cable rather than the local network.
-    public var isAttachedByCable: Bool
+    /// Whether CoreDevice's last connection to the device went over a cable rather than the local network.
+    /// This is a hint, not a cable sensor: CoreDevice may connect over the network to a device that is
+    /// plugged in, and keeps the value after the device is unplugged.
+    public var wasLastConnectedByCable: Bool
     /// Whether CoreDevice currently reports remote touch, keyboard and hardware-button input for the device.
     /// CoreDevice reports this only while connected, with Developer Mode on and the developer disk image
     /// services available.
@@ -28,7 +30,7 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
         model: String? = nil,
         osVersion: String? = nil,
         isConnected: Bool,
-        isAttachedByCable: Bool = false,
+        wasLastConnectedByCable: Bool = false,
         offersRemoteInput: Bool
     ) {
         self.name = name
@@ -37,7 +39,7 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
         self.model = model
         self.osVersion = osVersion
         self.isConnected = isConnected
-        self.isAttachedByCable = isAttachedByCable
+        self.wasLastConnectedByCable = wasLastConnectedByCable
         self.offersRemoteInput = offersRemoteInput
     }
 }
@@ -55,7 +57,7 @@ extension DeviceDescription {
             model: device.properties?.hardware?.marketingName,
             osVersion: device.properties?.software?.osVersionNumber?.stringValue,
             isConnected: device.isConnected,
-            isAttachedByCable: device.isAttachedByCable,
+            wasLastConnectedByCable: device.wasLastConnectedByCable,
             offersRemoteInput: device.offersRemoteInput)
     }
 }

@@ -6,18 +6,22 @@
 ///
 /// Whether CoreDevice has a tunnel to the device does not matter here: CoreDevice opens the tunnel on demand
 /// and closes it when idle, so a device that is plugged in is often reported as disconnected. The session
-/// connects to the chosen device afterwards and reports a device it cannot reach then.
+/// connects to the chosen device afterwards and reports a device it cannot reach then. Without an identifier,
+/// the candidates are the devices connected now plus those CoreDevice last reached by cable; that last
+/// transport is only a hint, so callers that know the device should name it.
 package enum DeviceResolver {
     package static func resolve(_ identifier: String?, among devices: [DevicectlDevice]) throws -> DevicectlDevice {
         let physicalDevices = devices.filter(\.isPhysical)
 
         guard let identifier else {
-            let reachableDevices = physicalDevices.filter { $0.isConnected || $0.isAttachedByCable }
+            let reachableDevices = physicalDevices.filter { $0.isConnected || $0.wasLastConnectedByCable }
             switch reachableDevices.count {
             case 1:
                 return reachableDevices[0]
             case 0:
-                throw DeviceInputError(.deviceNotFound, "No physical device is connected. Connect an iPhone or iPad with a cable and unlock it.")
+                throw DeviceInputError(
+                    .deviceNotFound,
+                    "No physical device is connected or was last connected by cable. Connect an iPhone or iPad with a cable and unlock it, or choose it by name, UDID or CoreDevice identifier.")
             default:
                 throw DeviceInputError(
                     .multipleDevicesMatched,
