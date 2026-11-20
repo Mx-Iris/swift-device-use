@@ -6,4 +6,4 @@
 
 | # | 标题 | 状态 |
 |---|------|------|
-| draft | [经 CoreDevice 远程 HID 控制真机输入的库与命令行](draft-physical-device-input.md) | Accepted |
+| draft | [经 CoreDevice 远程 HID 控制真机输入的库与命令行](draft-physical-device-input.md) | In Progress |

@@ -1,0 +1,126 @@
+// swift-interface-format-version: 1.0
+// swift-module-flags: -target arm64-apple-macos15.0 -enable-library-evolution -swift-version 5 -module-name CoreDevice
+//
+// Hand-written subset of the private CoreDevice framework that Xcode installs at
+// /Library/Developer/PrivateFrameworks/CoreDevice.framework (written against CoreDevice 689.2).
+// The framework ships without a Swift module, so this file declares only what swift-device-input calls.
+// CoreDevice is built with library evolution: calls go through dispatch thunks, resilient metadata and
+// exported enum-case symbols, so only names and signatures have to match the binary, not layouts.
+// Every symbol these declarations make the compiler reference is listed in
+// Frameworks/CoreDeviceRequiredSymbols.txt; Scripts/GenerateCoreDeviceStub.sh verifies the list against
+// the installed framework.
+import Swift
+import Foundation
+
+public class DeviceManager {
+  public static var shared: CoreDevice.DeviceManager { get }
+  public var devices: [Foundation.UUID : CoreDevice.RemoteDevice] { get }
+  public func awaitFullInitialization() async
+  deinit
+}
+
+public class RemoteDevice {
+  public var deviceIdentifier: Foundation.UUID { get }
+  public func implementation<RequestedCapability>(for capability: CoreDevice.CapabilityStaticMember<RequestedCapability>) async throws -> RequestedCapability.ImplType where RequestedCapability : CoreDevice.DeviceCapability
+  deinit
+}
+
+public struct CapabilityStaticMember<CapabilityKind> {
+  public init()
+}
+
+// The real protocol also requires `static var capability: Capability`; nothing here calls it.
+public protocol DeviceCapability {
+  associatedtype ProtocolType
+  associatedtype ImplType
+}
+
+// The real protocol has static requirements only; nothing here calls them.
+public protocol DeviceCapabilityProtocol {
+}
+
+public struct DigitizerHIDCapability {
+}
+
+extension CoreDevice.DigitizerHIDCapability : CoreDevice.DeviceCapability {
+  public typealias ProtocolType = any CoreDevice.HIDDigitizer
+  public typealias ImplType = any CoreDevice.HIDDigitizer
+}
+
+public struct KeyboardHIDCapability {
+}
+
+extension CoreDevice.KeyboardHIDCapability : CoreDevice.DeviceCapability {
+  public typealias ProtocolType = any CoreDevice.HIDKeyboard
+  public typealias ImplType = any CoreDevice.HIDKeyboard
+}
+
+public struct ButtonHIDCapability {
+}
+
+extension CoreDevice.ButtonHIDCapability : CoreDevice.DeviceCapability {
+  public typealias ProtocolType = any CoreDevice.HIDButton
+  public typealias ImplType = any CoreDevice.HIDButton
+}
+
+// The three HID protocol descriptors carry flags 0x00030043: resilient and not class-constrained, so the
+// existentials are opaque. Requirements not called here are left out.
+public protocol HIDDigitizer : CoreDevice.DeviceCapabilityProtocol {
+  func send(pointOne: CoreDevice.DigitizerPoint, pointTwo: CoreDevice.DigitizerPoint?, eventType: CoreDevice.DigitizerEventType, edge: CoreDevice.DigitizerEdge, target: CoreDevice.DigitizerTarget) throws
+  func sendBarrier()
+}
+
+public protocol HIDKeyboard : CoreDevice.DeviceCapabilityProtocol {
+  func send(key: CoreDevice.HIDKeyboardUsageCode, state: CoreDevice.HIDButtonState) throws
+  func sendBarrier()
+}
+
+public protocol HIDButton : CoreDevice.DeviceCapabilityProtocol {
+  func sendCustomButton(usagePage: Swift.Int, usageCode: Swift.Int, state: CoreDevice.HIDButtonState) throws
+  func sendBarrier()
+}
+
+// The types below live in CoreDeviceUtilities, which CoreDevice re-exports, under the CoreDevice
+// module name.
+public struct DigitizerPoint {
+  public init(x: Swift.Double, y: Swift.Double)
+}
+
+// Resilient enums: clients build cases through the exported `enum case for …` symbols, so the
+// declaration order here does not have to match the framework's.
+public enum DigitizerEventType {
+  case start
+  case position
+  case end
+}
+
+public enum DigitizerEdge {
+  case none
+  case top
+  case left
+  case bottom
+  case right
+}
+
+public enum DigitizerTarget {
+  case mainScreen
+  case display1
+  case display2
+  case display3
+  case display4
+  case display5
+  case display6
+  case display7
+  case display8
+  case display9
+  case display10
+}
+
+public struct HIDKeyboardUsageCode {
+  public init(rawValue: Swift.UInt16)
+}
+
+public enum HIDButtonState {
+  case down
+  case up
+}

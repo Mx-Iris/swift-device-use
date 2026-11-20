@@ -1,6 +1,6 @@
 # Draft - 经 CoreDevice 远程 HID 控制真机输入的库与命令行
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-11-20
 - **最后更新**: 2026-11-20
@@ -431,7 +431,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 
 ## 落地步骤
 
-1. **建仓库与包骨架** —— 改动地图：`Package.swift`、`.gitignore`、`Frameworks/…`、`Scripts/GenerateCoreDeviceStub.sh`，以及空的 `DeviceInput`、`DeviceInputCommand`、`TestingSupport`、`DeviceInputTests`
+1. **建仓库与包骨架**（已完成） —— 改动地图：`Package.swift`、`.gitignore`、`Frameworks/…`、`Scripts/GenerateCoreDeviceStub.sh`，以及空的 `DeviceInput`、`DeviceInputCommand`、`TestingSupport`、`DeviceInputTests`
    - 行为：`swift build` 在没有任何 `unsafeFlags` 的情况下成功
    - 行为：`DeviceInput` 能 `import CoreDevice` 并引用 `DeviceManager.shared`
    - 行为：构建出的 `device-input` 以绝对路径链接真实 CoreDevice，运行 `device-input --help` 正常退出
@@ -487,3 +487,6 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 包名定为 `swift-device-input` | 起初暂定 `swift-device-hid`；全局编码规则不允许首字母缩写，改用完整单词 |
 | 2026-11-20 | 用桩 XCFramework 引用 CoreDevice | 原型验证 `swift build` 无需 `unsafeFlags` 即可编译链接，库可以被按版本依赖 |
 | 2026-11-20 | Accepted | 用户批准，开始实现；实现分支 `feature/physical-device-input` |
+| 2026-11-20 | 第 1 步完成；传输层提前到第 1 步 | 骨架需要一个真实引用 CoreDevice 的文件来验证编译、链接与运行时加载，所以 `InputTransport`、`CoreDeviceInputTransport`、`DeviceInputError` 随第 1 步落地；命令行入口文件名改为 `DeviceInputCommandLine.swift`，避免类型与模块同名 |
+| 2026-11-20 | 所需符号单独成表 | 核对脚本读 `Frameworks/CoreDeviceRequiredSymbols.txt`（42 个修饰名，取自探针与 `devices` getter），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅 |
+| 2026-11-20 | 能力查找不用泛型 | 手写接口里的 `DeviceCapability` 未声明 `SendableMetatype`，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可 |
