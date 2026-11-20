@@ -45,6 +45,20 @@ package struct DevicectlClient: Sendable {
         return geometry
     }
 
+    /// Replaces the device's general pasteboard with `text`, written as UTF-8 plain text.
+    package func copyToPasteboard(_ text: String, ofDevice coreDeviceIdentifier: String) async throws {
+        let arguments = ["device", "pasteboard", "copy", "--device", coreDeviceIdentifier]
+        let output = try await runJSONCommand(arguments, Data(text.utf8))
+        let document = try? JSONDecoder().decode(DevicectlDocument<IgnoredResult>.self, from: output)
+        if let outcome = document?.info?.outcome, outcome != "success" {
+            throw DeviceInputError(.devicectlFailed, "devicectl \(arguments.joined(separator: " ")) finished with outcome \(outcome).")
+        }
+    }
+
+    private struct IgnoredResult: Decodable {
+        init(from decoder: any Decoder) throws {}
+    }
+
     private func decodedResult<Result: Decodable>(of resultType: Result.Type, arguments: [String]) async throws -> Result {
         let output = try await runJSONCommand(arguments, nil)
         let document: DevicectlDocument<Result>

@@ -32,6 +32,12 @@ package final class RecordingInputTransport: InputTransport {
         }
     }
 
+    /// How many events are recorded and not yet taken, without taking them; for checking what had been sent
+    /// at the moment some other dependency was called.
+    package var pendingEventCount: Int {
+        recordedEvents.withLock { $0.count }
+    }
+
     /// Returns the events recorded so far and forgets them.
     package func takeEvents() -> [Event] {
         recordedEvents.withLock { events in

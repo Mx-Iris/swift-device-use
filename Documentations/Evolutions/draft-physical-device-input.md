@@ -455,7 +455,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：typeTextThrowsUnsupportedCharacterForNonUSLayoutCharacters
    - 行为：typeKeyPressesModifiersBeforeTheKeyAndReleasesThemAfter
    - 行为：真机冒烟：Home 回桌面、搜索框输入英文
-5. **粘贴** —— `DevicectlClient.copyToPasteboard`、`InputSession.paste`
+5. **粘贴**（已完成，真机冒烟待批准） —— `DevicectlClient.copyToPasteboard`、`InputSession.paste`
    - 行为：pasteWritesThePasteboardThenSendsCommandV
    - 行为：pasteSurfacesDevicectlFailuresAsDevicectlFailed
    - 行为：真机冒烟：搜索框粘贴中日文原样上屏
@@ -493,3 +493,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 2 步完成；屏幕方向改为旋转角度 | `ScreenGeometry` 不另设 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数，取自 devicectl 的 `rot0`…`rot270`）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。`DevicectlClient` 的替换点是一个闭包 `runJSONCommand`，测试传入样本 JSON；解码只读非废弃的 `properties` 字典 |
 | 2026-11-20 | 第 3 步完成 | 手势中途发送失败时补发一次 `end` 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（`precondition`，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 `settleDuration` 下限实测要用户另行批准 |
 | 2026-11-20 | 第 4 步完成；`KeyModifierFlags` 去掉 `capsLock` | Caps Lock 是切换键而不是按住生效的修饰键，按组合键的方式按下再抬起只会切换大小写锁定，语义与另外四个修饰键不同。按键时序：每键按住 30 ms、键间隔 30 ms（与探针一致）；中途失败时抬起所有已按下的键 |
+| 2026-11-20 | 第 5 步完成 | `paste(_:)` 先等 `devicectl device pasteboard copy` 返回再发 Command-V；devicectl 失败或报告非 success 时不发任何按键 |

@@ -150,6 +150,20 @@ public actor InputSession {
         #log(.info, "Typed \(text.count) characters")
     }
 
+    /// Enters text exactly as given, whatever the device's input method, by writing it to the device's
+    /// pasteboard and pressing Command-V.
+    ///
+    /// This replaces the contents of the device's general pasteboard. A text field must have the keyboard
+    /// focus for the paste to land.
+    public func paste(_ text: String) async throws {
+        try await devicectl.copyToPasteboard(text, ofDevice: device.coreDeviceIdentifier.uuidString)
+        try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
+        #log(.info, "Pasted \(text.count) characters")
+    }
+
+    /// The V key, for Command-V.
+    private static let pasteKeyUsage: UInt16 = 0x19
+
     /// Presses one key while holding the modifiers, as for a keyboard shortcut.
     public func typeKey(_ key: KeyboardKey, modifierFlags: KeyModifierFlags = []) async throws {
         try await perform(KeystrokePlanner.keystroke(key.usage, modifiers: modifierFlags.usages))
