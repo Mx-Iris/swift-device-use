@@ -68,7 +68,11 @@ package struct DevicectlDevice: Decodable, Sendable {
 
     package var name: String? { properties?.state?.name }
     package var isPhysical: Bool { properties?.hardware?.fidelity == "physical" }
+    /// Whether CoreDevice has a tunnel to the device right now. CoreDevice opens the tunnel on demand and
+    /// closes it when idle, so a device that is plugged in but idle reports `false`.
     package var isConnected: Bool { properties?.connection?.state == "connected" }
+    /// Whether the device was last reached over a cable (transport `wired`) rather than the local network.
+    package var isAttachedByCable: Bool { properties?.connection?.transportType == "wired" }
 
     /// The remote HID features an input session needs. CoreDevice lists them only while the device is
     /// connected with its developer disk image services available.

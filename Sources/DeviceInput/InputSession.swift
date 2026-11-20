@@ -48,11 +48,9 @@ public actor InputSession {
         guard let description = DeviceDescription(resolvedDevice) else {
             throw DeviceInputError(.devicectlFailed, "devicectl reported a device identifier that is not a UUID: \(resolvedDevice.identifier).")
         }
-        guard description.offersRemoteInput else {
-            throw DeviceInputError(
-                .inputUnavailable,
-                "\(description.name) does not offer remote input. Unlock it, turn on Developer Mode and let Xcode mount the developer disk image.")
-        }
+        // The capability list cannot be checked here: CoreDevice lists remote HID only while it has a tunnel
+        // to the device, and the tunnel is often idle. A device without remote input fails on the first
+        // action with `.inputUnavailable`.
         let screen = try await devicectl.primaryDisplayGeometry(ofDevice: resolvedDevice.identifier)
         let transport = try await CoreDeviceInputTransport(coreDeviceIdentifier: description.coreDeviceIdentifier)
         self.init(

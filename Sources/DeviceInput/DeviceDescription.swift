@@ -10,10 +10,15 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
     /// The marketing name of the model, such as "iPhone 11".
     public var model: String?
     public var osVersion: String?
-    /// Whether the device is connected right now.
+    /// Whether CoreDevice has a connection to the device right now. CoreDevice opens it on demand and closes
+    /// it when the device is idle, so a device that is plugged in is often not connected; starting an input
+    /// session connects it.
     public var isConnected: Bool
-    /// Whether the device currently offers remote touch, keyboard and hardware-button input. This requires a
-    /// connection, Developer Mode and the developer disk image services.
+    /// Whether the device was last reached over a cable rather than the local network.
+    public var isAttachedByCable: Bool
+    /// Whether CoreDevice currently reports remote touch, keyboard and hardware-button input for the device.
+    /// CoreDevice reports this only while connected, with Developer Mode on and the developer disk image
+    /// services available.
     public var offersRemoteInput: Bool
 
     public init(
@@ -23,6 +28,7 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
         model: String? = nil,
         osVersion: String? = nil,
         isConnected: Bool,
+        isAttachedByCable: Bool = false,
         offersRemoteInput: Bool
     ) {
         self.name = name
@@ -31,6 +37,7 @@ public struct DeviceDescription: Hashable, Sendable, Codable {
         self.model = model
         self.osVersion = osVersion
         self.isConnected = isConnected
+        self.isAttachedByCable = isAttachedByCable
         self.offersRemoteInput = offersRemoteInput
     }
 }
@@ -48,6 +55,7 @@ extension DeviceDescription {
             model: device.properties?.hardware?.marketingName,
             osVersion: device.properties?.software?.osVersionNumber?.stringValue,
             isConnected: device.isConnected,
+            isAttachedByCable: device.isAttachedByCable,
             offersRemoteInput: device.offersRemoteInput)
     }
 }

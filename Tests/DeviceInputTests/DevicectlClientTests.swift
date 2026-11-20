@@ -19,6 +19,7 @@ struct DevicectlClientTests {
             model: "iPhone 11",
             osVersion: "27.2.1",
             isConnected: true,
+            isAttachedByCable: true,
             offersRemoteInput: true))
     }
 

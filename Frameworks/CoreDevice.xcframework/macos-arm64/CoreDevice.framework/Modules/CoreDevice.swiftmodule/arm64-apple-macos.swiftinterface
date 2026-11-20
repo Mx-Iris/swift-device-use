@@ -21,6 +21,7 @@ public class DeviceManager {
 
 public class RemoteDevice {
   public var deviceIdentifier: Foundation.UUID { get }
+  public func connect() async throws
   public func implementation<RequestedCapability>(for capability: CoreDevice.CapabilityStaticMember<RequestedCapability>) async throws -> RequestedCapability.ImplType where RequestedCapability : CoreDevice.DeviceCapability
   deinit
 }

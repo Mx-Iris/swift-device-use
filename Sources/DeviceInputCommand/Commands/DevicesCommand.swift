@@ -25,7 +25,9 @@ struct DevicesCommand: AsyncParsableCommand {
         }
     }
 
-    /// One line per device: whether it accepts input, its name, model, system version and UDID.
+    /// One line per device: whether it accepts input, its name, model, system version and UDID. "cable, idle"
+    /// means CoreDevice has closed its idle connection to a device last seen on a cable; an input command
+    /// reconnects it.
     static func table(_ devices: [DeviceDescription]) -> String {
         guard !devices.isEmpty else {
             return "No physical devices are known to CoreDevice."
@@ -35,6 +37,8 @@ struct DevicesCommand: AsyncParsableCommand {
                 "ready"
             } else if device.isConnected {
                 "connected, no remote input"
+            } else if device.isAttachedByCable {
+                "cable, idle"
             } else {
                 "not connected"
             }

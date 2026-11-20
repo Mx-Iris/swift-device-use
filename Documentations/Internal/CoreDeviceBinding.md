@@ -30,6 +30,9 @@ CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压�
 **`devicectl` 直接调框架里的那份，结果写文件。**
 `xcrun devicectl` 是 Xcode 的 zsh 包装脚本，写死了期望的 CoreDevice 版本（Xcode 27.2 是 651.32），与已装版本不符（装过 27.3 beta 后是 689.2）时每次都先跑 `xcodebuild -runFirstLaunch`。直接运行 `CoreDevice.framework/Versions/A/Resources/bin/devicectl` 可避开，且与链接的框架同一版本。JSON 用 `--json-output <临时文件>` 而不是管道：设备列表超过管道缓冲区，devicectl 会卡在写满的管道上。解码只读 `properties` 字典，devicectl 689.2 已把 `hardwareProperties`、`deviceProperties`、`connectionProperties` 标为废弃。
 
+**“已连接”指隧道，不指数据线；会话自己连接设备。**
+CoreDevice 报告的 `connected` 只表示它此刻有一条到设备的隧道。隧道在 devicectl 或 CoreDevice 客户端需要时建立，空闲一段时间后关闭；插着线的 iPhone 空闲时报 `disconnected`，`transportType` 仍是 `wired`（`devicectl list devices` 的文本输出把它显示为 “available (paired)”）。所以 `DeviceResolver` 不要求 `connected`：给了标识就按标识匹配；没给时在“已连接或经数据线连接过”的真机里挑唯一一台。`CoreDeviceInputTransport` 拿到 `RemoteDevice` 后先调 `connect()` 建立隧道。会话建立时也不再检查能力清单，因为 CoreDevice 只在隧道建立时才列出远程 HID 能力；真的不可用时，第一个动作报 `inputUnavailable`。这个问题是真机冒烟时发现的：不带 `--device` 的命令在设备空闲时报“没有已连接的真机”。
+
 **每个动作都以 barrier 加等待结束。**
 模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
 
@@ -38,7 +41,7 @@ CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压�
 ```
 Frameworks/
 ├── CoreDevice.xcframework/              # 桩：.tbd + 手写 .swiftinterface
-└── CoreDeviceRequiredSymbols.txt        # 本包引用的 42 个 CoreDevice 修饰名，供脚本核对
+└── CoreDeviceRequiredSymbols.txt        # 本包引用的 44 个 CoreDevice 修饰名，供脚本核对
 Scripts/GenerateCoreDeviceStub.sh        # verify：核对符号；generate：重新生成 .tbd 后核对
 Sources/DeviceInput/
 ├── InputSession.swift                   # 公开入口 actor：手势、按键、键盘、粘贴，送达与失败时的收尾

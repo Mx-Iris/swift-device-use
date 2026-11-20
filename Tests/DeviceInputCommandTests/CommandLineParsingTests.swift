@@ -103,16 +103,21 @@ struct CommandLineOutputTests {
     func devicesListsInputAvailabilityPerDevice() {
         var connectedWithoutInput = DeviceDescription.fixture(name: "Locked iPhone")
         connectedWithoutInput.offersRemoteInput = false
+        var idleOnCable = DeviceDescription.fixture(name: "Idle iPhone")
+        idleOnCable.isConnected = false
+        idleOnCable.isAttachedByCable = true
+        idleOnCable.offersRemoteInput = false
         var absent = DeviceDescription.fixture(name: "Away iPad")
         absent.isConnected = false
         absent.offersRemoteInput = false
 
-        let lines = DevicesCommand.table([.fixture(name: "Desk iPhone"), connectedWithoutInput, absent])
+        let lines = DevicesCommand.table([.fixture(name: "Desk iPhone"), connectedWithoutInput, idleOnCable, absent])
             .split(separator: "\n")
 
-        #expect(lines.count == 3)
+        #expect(lines.count == 4)
         #expect(lines[0].hasPrefix("ready") && lines[0].contains("Desk iPhone"))
         #expect(lines[1].hasPrefix("connected, no remote input") && lines[1].contains("Locked iPhone"))
-        #expect(lines[2].hasPrefix("not connected") && lines[2].contains("Away iPad"))
+        #expect(lines[2].hasPrefix("cable, idle") && lines[2].contains("Idle iPhone"))
+        #expect(lines[3].hasPrefix("not connected") && lines[3].contains("Away iPad"))
     }
 }

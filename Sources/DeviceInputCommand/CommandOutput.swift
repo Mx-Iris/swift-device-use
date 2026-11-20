@@ -57,7 +57,7 @@ func performInput(
     _ body: (InputSession) async throws -> String
 ) async throws {
     do {
-        let session = try await InputSession(device: options.device)
+        let session = try await InputSession(device: options.device, configuration: options.configuration)
         let detail = try await body(session)
         let result = ActionResult(action: action, device: session.device.name, detail: detail)
         print(CommandOutput.render(success: result, humanReadable: "\(detail) on \(session.device.name).", json: options.json))

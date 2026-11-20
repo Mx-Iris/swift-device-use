@@ -26,6 +26,14 @@ actor CoreDeviceInputTransport: InputTransport {
                 .deviceNotConnected,
                 "CoreDevice has no device with identifier \(coreDeviceIdentifier). Connect the device with a cable and unlock it.")
         }
+        // CoreDevice closes the tunnel to an idle device; open it now so the first event does not wait or fail.
+        do {
+            try await remoteDevice.connect()
+        } catch {
+            throw DeviceInputError(
+                .deviceNotConnected,
+                "CoreDevice could not connect to the device (\(error)). Connect it with a cable, unlock it and trust this Mac.")
+        }
         self.remoteDevice = remoteDevice
         #log(.info, "Connected to CoreDevice device \(coreDeviceIdentifier.uuidString, privacy: .public)")
     }

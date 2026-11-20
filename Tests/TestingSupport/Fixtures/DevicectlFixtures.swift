@@ -16,8 +16,11 @@ package struct DevicectlDeviceFixture: Sendable {
     package var serialNumber: String
     /// `physical`, `simulated` or `virtual`.
     package var fidelity: String
-    /// `connected`, `disconnected` or `unavailable`.
+    /// `connected`, `disconnected` or `unavailable`. CoreDevice reports `connected` only while it has a
+    /// tunnel to the device; an idle device still plugged in is `disconnected`.
     package var connectionState: String
+    /// `wired` for a device attached by cable, `localNetwork` for one known over Wi-Fi.
+    package var transportType: String
     package var featureIdentifiers: [String]
 
     package init(
@@ -28,6 +31,7 @@ package struct DevicectlDeviceFixture: Sendable {
         serialNumber: String = "TESTSERIAL01",
         fidelity: String = "physical",
         connectionState: String = "connected",
+        transportType: String = "wired",
         featureIdentifiers: [String] = DevicectlDeviceFixture.remoteInputFeatureIdentifiers
             + ["com.apple.coredevice.feature.capturescreenshot"]
     ) {
@@ -38,6 +42,7 @@ package struct DevicectlDeviceFixture: Sendable {
         self.serialNumber = serialNumber
         self.fidelity = fidelity
         self.connectionState = connectionState
+        self.transportType = transportType
         self.featureIdentifiers = featureIdentifiers
     }
 
@@ -56,7 +61,7 @@ package struct DevicectlDeviceFixture: Sendable {
                 ],
                 "software": ["osVersionNumber": ["stringValue": "27.2.1"]],
                 "state": ["name": name, "bootState": "booted"],
-                "connection": ["state": connectionState, "transportType": "wired"],
+                "connection": ["state": connectionState, "transportType": transportType],
             ],
         ]
     }

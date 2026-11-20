@@ -9,6 +9,25 @@ struct SessionOptions: ParsableArguments {
 
     @Flag(help: "Print the result as a JSON object.")
     var json = false
+
+    @Option(
+        name: .customLong("settle-duration"),
+        help: ArgumentHelp("Seconds to wait after the final barrier before exiting (default 0.1). For measuring delivery.", visibility: .hidden))
+    var settleDuration: Double?
+
+    func validate() throws {
+        if let settleDuration, !(settleDuration >= 0 && settleDuration.isFinite) {
+            throw ValidationError("--settle-duration must be zero or a positive number of seconds.")
+        }
+    }
+
+    var configuration: InputSession.Configuration {
+        var configuration = InputSession.Configuration()
+        if let settleDuration {
+            configuration.settleDuration = .seconds(settleDuration)
+        }
+        return configuration
+    }
 }
 
 /// The unit of the coordinates on the command line.

@@ -41,11 +41,25 @@ struct DeviceResolverTests {
         let devices = try await devices([
             DevicectlDeviceFixture(
                 name: "Away iPad", coreDeviceIdentifier: "11111111-2222-3333-4444-555555555555",
-                connectionState: "disconnected"),
+                connectionState: "disconnected", transportType: "localNetwork"),
             DevicectlDeviceFixture(
                 name: "Booted Simulator", coreDeviceIdentifier: "22222222-2222-3333-4444-555555555555",
                 fidelity: "simulated"),
             DevicectlDeviceFixture(name: "Desk iPhone"),
+        ])
+        let resolved = try DeviceResolver.resolve(nil, among: devices)
+        #expect(resolved.name == "Desk iPhone")
+    }
+
+    // CoreDevice reports a device as connected only while it has a tunnel to it, which it opens on demand
+    // and closes when idle; a device plugged in but idle shows `disconnected` with transport `wired`.
+    @Test("without an identifier an idle device attached by cable is chosen")
+    func picksAnIdleDeviceAttachedByCable() async throws {
+        let devices = try await devices([
+            DevicectlDeviceFixture(
+                name: "Away iPad", coreDeviceIdentifier: "11111111-2222-3333-4444-555555555555",
+                connectionState: "disconnected", transportType: "localNetwork"),
+            DevicectlDeviceFixture(name: "Desk iPhone", connectionState: "disconnected", transportType: "wired"),
         ])
         let resolved = try DeviceResolver.resolve(nil, among: devices)
         #expect(resolved.name == "Desk iPhone")
@@ -62,9 +76,11 @@ struct DeviceResolverTests {
         } throws: { DeviceInputError.Code.multipleDevicesMatched ~= $0 }
     }
 
-    @Test("without an identifier and nothing connected no device is found")
+    @Test("without an identifier and nothing connected or attached by cable no device is found")
     func reportsNothingConnected() async throws {
-        let devices = try await devices([DevicectlDeviceFixture(connectionState: "disconnected")])
+        let devices = try await devices([
+            DevicectlDeviceFixture(connectionState: "disconnected", transportType: "localNetwork"),
+        ])
         #expect {
             try DeviceResolver.resolve(nil, among: devices)
         } throws: { DeviceInputError.Code.deviceNotFound ~= $0 }
@@ -83,12 +99,16 @@ struct DeviceResolverTests {
         } throws: { DeviceInputError.Code.multipleDevicesMatched ~= $0 }
     }
 
-    @Test("a paired device that is not connected is reported as not connected")
-    func reportsDeviceNotConnected() async throws {
-        let devices = try await devices([DevicectlDeviceFixture(connectionState: "disconnected")])
-        #expect {
-            try DeviceResolver.resolve("Test iPhone", among: devices)
-        } throws: { DeviceInputError.Code.deviceNotConnected ~= $0 }
+    @Test(
+        "a named device is chosen even while CoreDevice has no tunnel to it",
+        arguments: ["wired", "localNetwork"]
+    )
+    func picksANamedDeviceWithoutATunnel(transportType: String) async throws {
+        let devices = try await devices([
+            DevicectlDeviceFixture(connectionState: "disconnected", transportType: transportType),
+        ])
+        let resolved = try DeviceResolver.resolve("Test iPhone", among: devices)
+        #expect(resolved.name == "Test iPhone")
     }
 
     @Test("simulators never match, even by name")

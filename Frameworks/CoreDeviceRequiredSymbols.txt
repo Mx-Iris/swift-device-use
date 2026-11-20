@@ -1,14 +1,18 @@
-# CoreDevice symbols swift-device-input links against, one mangled name per line.
-# Checked by Scripts/GenerateCoreDeviceStub.sh against the CoreDevice framework installed by Xcode.
-# Text after "#" is the demangled name, for reading only.
+# CoreDevice symbols swift-device-input links against, one mangled name per line, taken from
+# `nm -u` of the built device-input executable. Checked by Scripts/GenerateCoreDeviceStub.sh against the
+# CoreDevice framework installed by Xcode. Text after "#" is the demangled name, for reading only.
 _$s10CoreDevice06RemoteB0C14implementation3for8ImplTypeQzAA22CapabilityStaticMemberVyxG_tYaKAA0bH0RzlFTjTu  # async function pointer to dispatch thunk of RemoteDevice.implementation<A>(for:)
-_$s10CoreDevice06RemoteB0C16deviceIdentifier10Foundation4UUIDVvgTj  # dispatch thunk of RemoteDevice.deviceIdentifier.getter
+_$s10CoreDevice06RemoteB0C7connectyyYaKFTjTu  # async function pointer to dispatch thunk of RemoteDevice.connect()
+_$s10CoreDevice06RemoteB0CMa  # type metadata accessor for RemoteDevice
+_$s10CoreDevice06RemoteB0CMn  # nominal type descriptor for RemoteDevice
 _$s10CoreDevice0B7ManagerC23awaitFullInitializationyyYaFTjTu  # async function pointer to dispatch thunk of DeviceManager.awaitFullInitialization()
 _$s10CoreDevice0B7ManagerC6sharedACvgZ  # static DeviceManager.shared.getter
 _$s10CoreDevice0B7ManagerC7devicesSDy10Foundation4UUIDVAA06RemoteB0CGvgTj  # dispatch thunk of DeviceManager.devices.getter
 _$s10CoreDevice0B7ManagerCMa  # type metadata accessor for DeviceManager
+_$s10CoreDevice11HIDKeyboardMp  # protocol descriptor for HIDKeyboard
 _$s10CoreDevice11HIDKeyboardP11sendBarrieryyFTj  # dispatch thunk of HIDKeyboard.sendBarrier()
 _$s10CoreDevice11HIDKeyboardP4send3key5stateyAA0C9UsageCodeV_AA14HIDButtonStateOtKFTj  # dispatch thunk of HIDKeyboard.send(key:state:)
+_$s10CoreDevice12HIDDigitizerMp  # protocol descriptor for HIDDigitizer
 _$s10CoreDevice12HIDDigitizerP11sendBarrieryyFTj  # dispatch thunk of HIDDigitizer.sendBarrier()
 _$s10CoreDevice12HIDDigitizerP4send8pointOne0E3Two9eventType4edge6targetyAA14DigitizerPointV_AKSgAA0l5EventI0OAA0L4EdgeOAA0L6TargetOtKFTj  # dispatch thunk of HIDDigitizer.send(pointOne:pointTwo:eventType:edge:target:)
 _$s10CoreDevice13DigitizerEdgeO4noneyA2CmFWC  # enum case for DigitizerEdge.none(_:)
@@ -38,5 +42,6 @@ _$s10CoreDevice22CapabilityStaticMemberVMn  # nominal type descriptor for Capabi
 _$s10CoreDevice22DigitizerHIDCapabilityVAA0B10CapabilityAAWP  # protocol witness table for DigitizerHIDCapability
 _$s10CoreDevice22DigitizerHIDCapabilityVMa  # type metadata accessor for DigitizerHIDCapability
 _$s10CoreDevice22DigitizerHIDCapabilityVMn  # nominal type descriptor for DigitizerHIDCapability
+_$s10CoreDevice9HIDButtonMp  # protocol descriptor for HIDButton
 _$s10CoreDevice9HIDButtonP11sendBarrieryyFTj  # dispatch thunk of HIDButton.sendBarrier()
 _$s10CoreDevice9HIDButtonP16sendCustomButton9usagePage0G4Code5stateySi_SiAA0C5StateOtKFTj  # dispatch thunk of HIDButton.sendCustomButton(usagePage:usageCode:state:)

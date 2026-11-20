@@ -3,21 +3,25 @@
 /// An identifier matches a physical device by its CoreDevice identifier, UDID, ECID (decimal or `0x`
 /// hexadecimal), serial number or name, the same identifiers `devicectl --device` accepts. Simulators and
 /// virtual machines never match.
+///
+/// Whether CoreDevice has a tunnel to the device does not matter here: CoreDevice opens the tunnel on demand
+/// and closes it when idle, so a device that is plugged in is often reported as disconnected. The session
+/// connects to the chosen device afterwards and reports a device it cannot reach then.
 package enum DeviceResolver {
     package static func resolve(_ identifier: String?, among devices: [DevicectlDevice]) throws -> DevicectlDevice {
         let physicalDevices = devices.filter(\.isPhysical)
 
         guard let identifier else {
-            let connectedDevices = physicalDevices.filter(\.isConnected)
-            switch connectedDevices.count {
+            let reachableDevices = physicalDevices.filter { $0.isConnected || $0.isAttachedByCable }
+            switch reachableDevices.count {
             case 1:
-                return connectedDevices[0]
+                return reachableDevices[0]
             case 0:
                 throw DeviceInputError(.deviceNotFound, "No physical device is connected. Connect an iPhone or iPad with a cable and unlock it.")
             default:
                 throw DeviceInputError(
                     .multipleDevicesMatched,
-                    "Several physical devices are connected: \(describe(connectedDevices)). Choose one by name, UDID or CoreDevice identifier.")
+                    "Several physical devices are connected: \(describe(reachableDevices)). Choose one by name, UDID or CoreDevice identifier.")
             }
         }
 
@@ -26,13 +30,7 @@ package enum DeviceResolver {
         case 0:
             throw DeviceInputError(.deviceNotFound, "No physical device matches \"\(identifier)\".")
         case 1:
-            let device = matchingDevices[0]
-            guard device.isConnected else {
-                throw DeviceInputError(
-                    .deviceNotConnected,
-                    "\(device.name ?? identifier) is paired but not connected. Connect it with a cable and unlock it.")
-            }
-            return device
+            return matchingDevices[0]
         default:
             throw DeviceInputError(
                 .multipleDevicesMatched,

@@ -39,7 +39,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认。
 
 **设备必须真正可用。**
-有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。不满足时会话建立就失败：`deviceNotConnected`（配对了但没连上）、`inputUnavailable`（连上了但没有远程 HID 能力，通常是锁屏或镜像没挂载）。`device-input devices` 会标出 `ready` / `connected, no remote input` / `not connected`。
+有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。连不上时会话建立就失败（`deviceNotConnected`）；连上了但没有远程 HID 能力（通常是锁屏或镜像没挂载）时，第一个动作报 `inputUnavailable`。`device-input devices` 标出 `ready`、`connected, no remote input`、`cable, idle`（插着线但 CoreDevice 已关闭空闲连接，输入命令会自动重连）、`not connected`。不带 `--device` 时，在已连接或插着线的真机里挑唯一一台。
 
 **手势中途出错也会抬起手指与按键。**
 某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。

@@ -134,7 +134,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/CoreDevice.tbd` | 新增 | `tapi stubify` 生成，targets 补上 `arm64-macos` | 链接时提供符号与绝对 install name | 1 |
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Info.plist` | 新增 | 最小框架 Info.plist | XCFramework 结构要求 | 1 |
 | `Frameworks/CoreDevice.xcframework/macos-arm64/CoreDevice.framework/Modules/CoreDevice.swiftmodule/arm64-apple-macos.swiftinterface` | 新增 | 手写接口：`DeviceManager`、`RemoteDevice`、`CapabilityStaticMember`、`DeviceCapability`、`DeviceCapabilityProtocol`、三种能力标记与协议、参数类型 | 让 Swift 能 `import CoreDevice` | 1，3，4 |
-| `Frameworks/CoreDeviceRequiredSymbols.txt` | 新增 | 本包引用的 CoreDevice 修饰名清单（42 个） | 核对脚本的输入 | 1 |
+| `Frameworks/CoreDeviceRequiredSymbols.txt` | 新增 | 本包引用的 CoreDevice 修饰名清单（44 个） | 核对脚本的输入 | 1 |
 | `Scripts/GenerateCoreDeviceStub.sh` | 新增 | 重新生成 `.tbd` 并核对接口用到的每个符号在本机 CoreDevice 中存在；输出当前 CoreDevice 版本 | Xcode 升级后一条命令重核 | 1 |
 | `Sources/DeviceInput/InputSession.swift` · `InputSession` | 新增 | 入口 actor：`init(device:configuration:)`、触摸 / 按键 / 键盘 / 粘贴方法、`Configuration` | 对外唯一入口 | 3，4，5，6 |
 | `Sources/DeviceInput/ScreenLocation.swift` · `ScreenLocation` | 新增 | `.normalized` / `.pixels` / `.points` 三种静态工厂，内部 enum 存储 | 调用方用哪种坐标都行 | 3 |
@@ -487,7 +487,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 用桩 XCFramework 引用 CoreDevice | 原型验证 `swift build` 无需 `unsafeFlags` 即可编译链接，库可以被按版本依赖 |
 | 2026-11-20 | Accepted | 用户批准，开始实现；实现分支 `feature/physical-device-input` |
 | 2026-11-20 | 第 1 步完成；传输层提前到第 1 步 | 骨架需要一个真实引用 CoreDevice 的文件来验证编译、链接与运行时加载，所以 `InputTransport`、`CoreDeviceInputTransport`、`DeviceInputError` 随第 1 步落地；命令行入口文件名改为 `DeviceInputCommandLine.swift`，避免类型与模块同名 |
-| 2026-11-20 | 所需符号单独成表 | 核对脚本读 `Frameworks/CoreDeviceRequiredSymbols.txt`（42 个修饰名，取自探针与 `devices` getter），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅 |
+| 2026-11-20 | 所需符号单独成表 | 核对脚本读 `Frameworks/CoreDeviceRequiredSymbols.txt`（44 个修饰名，取自构建产物的 `nm -u`），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅 |
 | 2026-11-20 | 能力查找不用泛型 | 手写接口里的 `DeviceCapability` 未声明 `SendableMetatype`，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可 |
 | 2026-11-20 | 第 2 步完成；屏幕方向改为旋转角度 | `ScreenGeometry` 不另设 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数，取自 devicectl 的 `rot0`…`rot270`）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。`DevicectlClient` 的替换点是一个闭包 `runJSONCommand`，测试传入样本 JSON；解码只读非废弃的 `properties` 字典 |
 | 2026-11-20 | 第 3 步完成 | 手势中途发送失败时补发一次 `end` 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（`precondition`，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 `settleDuration` 下限实测要用户另行批准 |
@@ -497,3 +497,5 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 7 步完成 | 子命令文件按类别分为 `TouchCommands`、`KeyboardCommands`、`ButtonCommand`、`DevicesCommand`；`--modifiers` 取逗号分隔的列表；`DeviceDescription` 加 `Codable` 以输出 `devices --json`；Caps Lock 不提供（见第 4 步）。实测 `device-input devices` 能列出本机全部真机并标出可输入的那台 |
 | 2026-11-20 | 第 8 步完成；文档判断 | 写了使用指南（坐标空间、`type` / `paste` 取舍、送达保证、设备前提都是签名里看不出的契约）与实现说明（桩 XCFramework 等维护者会踩的决策）；新术语远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework 登记进 `Documentations/Glossary.md`。`Install device-input.command` 与 `Scripts/GenerateCoreDeviceStub.sh` 按用户规则写好未运行，等用户审阅后自己运行 |
 | 2026-11-20 | 实现完成，待用户看过后收尾 | 8 步全部提交；会发输入的真机冒烟与 `settleDuration` 下限实测待用户批准 |
+| 2026-11-20 | 真机冒烟发现并修复：把“隧道已连接”误当成“插着线” | CoreDevice 的 `connected` 只表示此刻有隧道，隧道按需建立、空闲关闭，插着线的设备空闲时报 `disconnected` + `wired`。原实现在选设备时要求 `connected`，导致不带 `--device` 的命令在设备空闲时失败。改为：选设备不看隧道（不带标识时取“已连接或 `wired`”的唯一一台），传输层先调 `RemoteDevice.connect()`，会话建立时不再预查能力清单；`DeviceDescription` 新增 `isAttachedByCable`，`devices` 新增 `cable, idle`。先写了三个复现用例并确认失败，修复后通过 |
+| 2026-11-20 | 符号清单改为取自构建产物 | 原清单取自探针，与库实际引用差 6 个；改为 `nm -u` 构建出的 `device-input` 得到的 44 个，verify 通过。命令行新增隐藏选项 `--settle-duration`，用于实测稳定时间下限 |
