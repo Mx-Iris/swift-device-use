@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 经 CoreDevice 远程 HID 控制真机输入的库与命令行</title>
+<title>0001 - 经 CoreDevice 远程 HID 控制真机输入的库与命令行</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -161,10 +161,10 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft -</span> 经 CoreDevice 远程 HID 控制真机输入的库与命令行</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">0001</span></p>
+  <h1><span class="proposal-number">0001 -</span> 经 CoreDevice 远程 HID 控制真机输入的库与命令行</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-11-20</dd></div>
     <div><dt>创建日期</dt><dd>2026-11-20</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
@@ -173,7 +173,7 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
     <div><dt>关联提案</dt><dd>无</dd></div>
     <div><dt>实现分支 / PR</dt><dd><code>feature/physical-device-input</code></dd></div>
     <div><dt>配套文档</dt><dd><a href="../Guides/CommandLineUsage.md">使用指南</a>、<a href="../Internal/CoreDeviceBinding.md">实现说明</a>、<a href="../Glossary.md">术语表</a></dd></div>
-    <div><dt>原文</dt><dd><code>draft-physical-device-input.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0001-physical-device-input.md</code></dd></div>
   </dl>
 </header>
 
@@ -447,7 +447,7 @@ svg .tree-line { fill: none; stroke: var(--separator); stroke-width: 1.4; }
       <tr><td><code>README.md</code></td><td><span class="tag tag-added">新增</span></td><td>英文：用途、前提（Xcode 27、开发者模式、有线连接）、安装、命令行示例、私有 API 风险</td><td>对外说明</td><td class="numeric">8</td></tr>
       <tr><td><code>Documentations/README.md</code></td><td><span class="tag tag-added">新增</span></td><td>文档索引</td><td>文档规范</td><td class="numeric">0（随提案）</td></tr>
       <tr><td><code>Documentations/Evolutions/README.md</code></td><td><span class="tag tag-added">新增</span></td><td>提案状态表，<code>项目类型: library</code></td><td>提案规范</td><td class="numeric">0（随提案）</td></tr>
-      <tr><td><code>Documentations/Evolutions/draft-physical-device-input.md</code> 与 <code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>—</td><td class="numeric">0（随提案）</td></tr>
+      <tr><td><code>Documentations/Evolutions/0001-physical-device-input.md</code> 与 <code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>—</td><td class="numeric">0（随提案）</td></tr>
       <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-added">新增（待收尾判断）</span></td><td>坐标空间、<code>type</code> 与 <code>paste</code> 的取舍、送达等待、设备前提</td><td>签名里看不出来的契约</td><td class="numeric">8</td></tr>
       <tr><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-added">新增（待收尾判断）</span></td><td>桩 XCFramework 的原理、重新生成与核对流程、为什么不用 <code>unsafeFlags</code></td><td>下一任维护者会踩的决策</td><td class="numeric">8</td></tr>
     </tbody>
@@ -721,7 +721,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：<code>decodesPrimaryDisplayPixelSizeAndPointScale</code></li>
       </ul>
     </li>
-    <li><strong>会话与触摸</strong>（已完成，真机点击冒烟待批准） —— <code>InputSession</code>（init、<code>tap</code>、<code>press(at:forDuration:)</code>、<code>swipe</code>）、<code>ScreenLocation</code>、<code>InputTransport</code>、<code>CoreDeviceInputTransport</code>（digitizer）、<code>GesturePlanner</code>、<code>RecordingInputTransport</code>、接口补全
+    <li><strong>会话与触摸</strong>（已完成，真机冒烟通过） —— <code>InputSession</code>（init、<code>tap</code>、<code>press(at:forDuration:)</code>、<code>swipe</code>）、<code>ScreenLocation</code>、<code>InputTransport</code>、<code>CoreDeviceInputTransport</code>（digitizer）、<code>GesturePlanner</code>、<code>RecordingInputTransport</code>、接口补全
       <ul>
         <li>行为：<code>convertsPixelsAndPointsToNormalizedCoordinates</code></li>
         <li>行为：<code>rejectsLocationsOutsideTheScreen</code></li>
@@ -731,7 +731,7 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：真机冒烟（需用户另行批准运行）：点击打开 App、滑动翻页；并用最短的 <code>settleDuration</code> 实测找出不丢事件的下限</li>
       </ul>
     </li>
-    <li><strong>硬件按键与键盘</strong>（已完成，真机冒烟待批准） —— <code>HardwareButton</code>、<code>KeyboardKey</code>、<code>KeyModifierFlags</code>、<code>TextKeystrokes</code>、<code>press(_:forDuration:)</code>、<code>typeText</code>、<code>typeKey</code>，transport 的键盘与按键部分
+    <li><strong>硬件按键与键盘</strong>（已完成，真机冒烟通过） —— <code>HardwareButton</code>、<code>KeyboardKey</code>、<code>KeyModifierFlags</code>、<code>TextKeystrokes</code>、<code>press(_:forDuration:)</code>、<code>typeText</code>、<code>typeKey</code>，transport 的键盘与按键部分
       <ul>
         <li>行为：<code>homeButtonSendsConsumerUsage0x40DownThenUp</code></li>
         <li>行为：<code>typeTextWrapsUppercaseLettersAndShiftedSymbolsInShift</code></li>
@@ -740,14 +740,14 @@ device-input paste &lt;text&gt; | --stdin …</code></pre>
         <li>行为：真机冒烟：Home 回桌面、搜索框输入英文</li>
       </ul>
     </li>
-    <li><strong>粘贴</strong>（已完成，真机冒烟待批准） —— <code>DevicectlClient.copyToPasteboard</code>、<code>InputSession.paste</code>
+    <li><strong>粘贴</strong>（已完成，真机冒烟通过） —— <code>DevicectlClient.copyToPasteboard</code>、<code>InputSession.paste</code>
       <ul>
         <li>行为：<code>pasteWritesThePasteboardThenSendsCommandV</code></li>
         <li>行为：<code>pasteSurfacesDevicectlFailuresAsDevicectlFailed</code></li>
         <li>行为：真机冒烟：搜索框粘贴中日文原样上屏</li>
       </ul>
     </li>
-    <li><strong>双指手势</strong>（已完成，真机冒烟待批准） —— <code>pinch</code>、<code>rotate</code>，<code>GesturePlanner</code> 双触点
+    <li><strong>双指手势</strong>（已完成，真机冒烟通过） —— <code>pinch</code>、<code>rotate</code>，<code>GesturePlanner</code> 双触点
       <ul>
         <li>行为：<code>pinchMovesTwoContactsSymmetricallyAroundTheCenter</code></li>
         <li>行为：<code>rotateKeepsBothContactsAtTheSameRadius</code></li>
@@ -909,7 +909,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>16 条，最近一条：实现完成，待用户看过后收尾</summary>
+    <summary>23 条，最近一条：Implemented，编号 0001</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -932,6 +932,12 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
           <tr><td class="numeric">2026-11-20</td><td>第 7 步完成</td><td>子命令文件按类别分为 <code>TouchCommands</code>、<code>KeyboardCommands</code>、<code>ButtonCommand</code>、<code>DevicesCommand</code>；<code>--modifiers</code> 取逗号分隔的列表；<code>DeviceDescription</code> 加 <code>Codable</code> 以输出 <code>devices --json</code>；Caps Lock 不提供（见第 4 步）。实测 <code>device-input devices</code> 能列出本机全部真机并标出可输入的那台</td></tr>
           <tr><td class="numeric">2026-11-20</td><td>第 8 步完成；文档判断</td><td>写了使用指南（坐标空间、<code>type</code> / <code>paste</code> 取舍、送达保证、设备前提都是签名里看不出的契约）与实现说明（桩 XCFramework 等维护者会踩的决策）；新术语远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework 登记进 <code>Documentations/Glossary.md</code>。<code>Install device-input.command</code> 与 <code>Scripts/GenerateCoreDeviceStub.sh</code> 按用户规则写好未运行，等用户审阅后自己运行</td></tr>
           <tr><td class="numeric">2026-11-20</td><td>实现完成，待用户看过后收尾</td><td>8 步全部提交；会发输入的真机冒烟与 <code>settleDuration</code> 下限实测待用户批准</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>真机冒烟发现并修复：把“隧道已连接”误当成“插着线”</td><td>CoreDevice 的 <code>connected</code> 只表示此刻有隧道，隧道按需建立、空闲关闭，插着线的设备空闲时报 <code>disconnected</code> + <code>wired</code>。原实现在选设备时要求 <code>connected</code>，导致不带 <code>--device</code> 的命令在设备空闲时失败。改为：选设备不看隧道（不带标识时取“已连接或 <code>wired</code>”的唯一一台），传输层先调 <code>RemoteDevice.connect()</code>，会话建立时不再预查能力清单；<code>DeviceDescription</code> 新增 <code>isAttachedByCable</code>，<code>devices</code> 新增 <code>cable, idle</code>。先写了三个复现用例并确认失败，修复后通过</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>符号清单改为取自构建产物</td><td>原清单取自探针，与库实际引用差 6 个；改为 <code>nm -u</code> 构建出的 <code>device-input</code> 得到的 44 个，verify 通过。命令行新增隐藏选项 <code>--settle-duration</code>，用于实测稳定时间下限</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>真机冒烟通过（用户批准）</td><td>在 iOS 27.2.1 的 iPhone 11 上逐步截图确认：点击、Home、左右滑动、打字、粘贴中文与 emoji、Command-A 加删除、地图双指放大与旋转都生效。两个新发现写进使用指南：粘贴会先弹出“想从 dtpasteboardd 粘贴”的系统确认框，需点允许；输入法组字时组合键只确认组字。<code>--settle-duration 0</code> 下 5 个进程共 25 个按键无一丢失，barrier 已足以保证送达，默认值仍保留 100 ms（每条命令约 0.95 s 花在建会话上）</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td><code>isAttachedByCable</code> 改名为 <code>wasLastConnectedByCable</code>（用户批准）</td><td>收尾验证时同一台插着线的 iPhone 报 <code>transportType: localNetwork</code>：这个字段是上一条隧道走的方式，不是插线状态。改名并在文档里写明只是线索；<code>devices</code> 标签改为 <code>not connected (last via cable / network)</code>；真机测试去掉依赖它的断言</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>偶发的隧道建立失败记为已知问题（用户决定）</td><td>收尾验证时 9 次建会话有 2 次在 devicectl 里失败（tunnel connection failed / disconnected immediately after connecting），原始 devicectl 复现不出；不加重试，写进使用指南的已知限制与实现说明的后续工作</td></tr>
+          <tr><td class="numeric">2026-11-20</td><td>Implemented，编号 0001</td><td>实现合进 <code>main</code>。文档判断：使用指南（<code>Guides/CommandLineUsage.md</code>）、实现说明（<code>Internal/CoreDeviceBinding.md</code>）、术语表（<code>Glossary.md</code>）已随实现提交并登记在头部；本轮没有新增术语。后续项：横屏坐标换算、查清偶发的隧道建立失败、模拟器与 Wi‑Fi 设备、iPad 指针</td></tr>
         </tbody>
       </table>
       </div>

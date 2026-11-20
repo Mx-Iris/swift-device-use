@@ -1,7 +1,7 @@
 # device-input 与 DeviceInput 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/draft-physical-device-input.md)。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -78,6 +78,6 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 ## 延伸阅读
 
-- [配套提案](../Evolutions/draft-physical-device-input.md)：为什么做、否掉了哪些方案
+- [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

@@ -1,6 +1,6 @@
-# Draft - 经 CoreDevice 远程 HID 控制真机输入的库与命令行
+# 0001 - 经 CoreDevice 远程 HID 控制真机输入的库与命令行
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-11-20
 - **最后更新**: 2026-11-20
@@ -160,7 +160,7 @@ try digitizer.send(pointOne: DigitizerPoint(x: 0.615, y: 0.456), pointTwo: nil, 
 | `README.md` | 新增 | 英文：用途、前提（Xcode 27、开发者模式、有线连接）、安装、命令行示例、私有 API 风险 | 对外说明 | 8 |
 | `Documentations/README.md` | 新增 | 文档索引 | 文档规范 | 0（随提案） |
 | `Documentations/Evolutions/README.md` | 新增 | 提案状态表，`项目类型: library` | 提案规范 | 0（随提案） |
-| `Documentations/Evolutions/draft-physical-device-input.md` 与 `.html` | 新增 | 本提案与网页版 | — | 0（随提案） |
+| `Documentations/Evolutions/0001-physical-device-input.md` 与 `.html` | 新增 | 本提案与网页版 | — | 0（随提案） |
 | `Documentations/Guides/CommandLineUsage.md` | 新增（待收尾判断） | 坐标空间、`type` 与 `paste` 的取舍、送达等待、设备前提 | 签名里看不出来的契约 | 8 |
 | `Documentations/Internal/CoreDeviceBinding.md` | 新增（待收尾判断） | 桩 XCFramework 的原理、重新生成与核对流程、为什么不用 `unsafeFlags` | 下一任维护者会踩的决策 | 8 |
 
@@ -502,3 +502,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 真机冒烟通过（用户批准） | 在 iOS 27.2.1 的 iPhone 11 上逐步截图确认：点击、Home、左右滑动、打字、粘贴中文与 emoji、Command-A 加删除、地图双指放大与旋转都生效。两个新发现写进使用指南：粘贴会先弹出“想从 dtpasteboardd 粘贴”的系统确认框，需点允许；输入法组字时组合键只确认组字。`--settle-duration 0` 下 5 个进程共 25 个按键无一丢失，barrier 已足以保证送达，默认值仍保留 100 ms（每条命令约 0.95 s 花在建会话上） |
 | 2026-11-20 | `isAttachedByCable` 改名为 `wasLastConnectedByCable`（用户批准） | 收尾验证时同一台插着线的 iPhone 报 `transportType: localNetwork`：这个字段是上一条隧道走的方式，不是插线状态。改名并在文档里写明只是线索；`devices` 标签改为 `not connected (last via cable / network)`；真机测试去掉依赖它的断言 |
 | 2026-11-20 | 偶发的隧道建立失败记为已知问题（用户决定） | 收尾验证时 9 次建会话有 2 次在 devicectl 里失败（tunnel connection failed / disconnected immediately after connecting），原始 devicectl 复现不出；不加重试，写进使用指南的已知限制与实现说明的后续工作 |
+| 2026-11-20 | Implemented，编号 0001 | 实现合进 `main`。文档判断：使用指南（`Guides/CommandLineUsage.md`）、实现说明（`Internal/CoreDeviceBinding.md`）、术语表（`Glossary.md`）已随实现提交并登记在头部；本轮没有新增术语。后续项：横屏坐标换算、查清偶发的隧道建立失败、模拟器与 Wi‑Fi 设备、iPad 指针 |

@@ -29,7 +29,7 @@ CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F
 CoreDevice 经设备隧道把 HID 事件（触摸、键盘、按键、滚动）注入设备的能力，功能标识为 `com.apple.coredevice.feature.remote.hid.*`，设备端服务为 `com.apple.coredevice.hid.indigo`、`com.apple.coredevice.hid.universalhid` 等。Xcode 27 的 Device Hub 用它实现鼠标键盘操控；本库发的所有输入都走它。
 
 - **主要出现在**：`Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift`
-- **延伸阅读**：[配套提案的前期调研](Evolutions/draft-physical-device-input.md#前期调研)
+- **延伸阅读**：[配套提案的前期调研](Evolutions/0001-physical-device-input.md#前期调研)
 
 ### settle duration（稳定时间）
 

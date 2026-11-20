@@ -1,6 +1,6 @@
 # DeviceInput：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/draft-physical-device-input.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -91,6 +91,6 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 延伸阅读
 
-- [配套提案](../Evolutions/draft-physical-device-input.md)
+- [配套提案](../Evolutions/0001-physical-device-input.md)
 - [使用指南](../Guides/CommandLineUsage.md)
 - [术语表](../Glossary.md)
