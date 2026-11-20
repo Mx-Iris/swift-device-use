@@ -71,18 +71,19 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 ## 验证
 
 - 53 个单元测试（`swift test`），覆盖坐标、设备匹配、devicectl 解码（含按真实输出整理的样本）、各手势与按键的事件序列与时间、失败收尾、粘贴顺序、命令行解析与 JSON 输出，以及 `precondition` 的退出测试。
-- 真机测试（`DEVICE_INPUT_TEST_DEVICE`）在 iOS 27.2.1 的 iPhone 11 上通过：建会话约 0.7 秒、列设备。会发输入的真机冒烟尚未在库上跑过；同样的调用链在探针里验证过点击、滑动、Home 键、键盘。
+- 真机测试（`DEVICE_INPUT_TEST_DEVICE`）在 iOS 27.2.1 的 iPhone 11 上通过：建会话约 0.7 秒、列设备。
+- 2026-11-20 用 `device-input` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
+- 稳定时间：`--settle-duration 0` 下五个进程各打 `12345`，25 个数字全部上屏，说明 barrier 本身已保证送达；默认仍留 100 ms 余量，因为每条命令约 0.95 秒都花在建会话上，这 100 ms 无关紧要。
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
 
 ## 已知降级
 
 - 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。
-- `settleDuration` 的默认 100 ms 是保守取值，真机上能缩到多少未实测。
+- 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 
 ## 后续工作
 
-- 真机冒烟：点击、滑动、按键、打字、粘贴、双指，以及 `settleDuration` 下限。
 - 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
 

@@ -35,6 +35,12 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
 
+**粘贴可能先弹出系统的粘贴确认框。**
+`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。agent 应在 `paste` 之后截图，见到确认框就用 `tap` 点“允许粘贴”（iPhone 11 上约在像素 (266, 1004)，以截图为准）；也可以在设置里把该 App 的“从其他 App 粘贴”设为允许。
+
+**输入法正在组字时，组合键可能只确认组字。**
+中文、日文输入法下打出带下划线的待选文字后，`key a --modifiers command` 这类组合键先把待选文字确认上屏，不会全选。先确认组字（或改用 `paste`），再发组合键。
+
 **调用返回时事件已经送达，但 App 的反应未必完成。**
 每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认。
 
@@ -51,6 +57,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 - 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
+- 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；库里复用同一个 `InputSession` 时只有动作本身的时间。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
 
 ## 已知限制
@@ -59,6 +66,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
 - 横屏坐标不换算，见上文契约。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
+- 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 依赖 Xcode 安装的私有框架 CoreDevice，Xcode 升级可能让它失效，见[实现说明](../Internal/CoreDeviceBinding.md)。
 
 ## 如何验证的

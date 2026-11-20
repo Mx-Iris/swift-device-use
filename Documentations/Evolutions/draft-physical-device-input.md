@@ -441,24 +441,24 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：reportsMultipleDevicesMatchedWhenANameIsShared
    - 行为：reportsDeviceNotConnectedForAPairedButDisconnectedDevice
    - 行为：decodesPrimaryDisplayPixelSizeAndPointScale
-3. **会话与触摸**（已完成，真机点击冒烟待批准） —— `InputSession`（init、`tap`、`press(at:forDuration:)`、`swipe`）、`ScreenLocation`、`InputTransport`、`CoreDeviceInputTransport`（digitizer）、`GesturePlanner`、`RecordingInputTransport`、接口补全
+3. **会话与触摸**（已完成，真机冒烟通过） —— `InputSession`（init、`tap`、`press(at:forDuration:)`、`swipe`）、`ScreenLocation`、`InputTransport`、`CoreDeviceInputTransport`（digitizer）、`GesturePlanner`、`RecordingInputTransport`、接口补全
    - 行为：convertsPixelsAndPointsToNormalizedCoordinates
    - 行为：rejectsLocationsOutsideTheScreen
    - 行为：tapSendsStartThenEndAtTheSamePointThenBarrier
    - 行为：swipeInterpolatesPositionsAtTheFrameInterval
    - 行为：longPressHoldsForTheRequestedDuration
    - 行为：真机冒烟（需用户另行批准运行）：点击打开 App、滑动翻页；并用最短的 `settleDuration` 实测找出不丢事件的下限
-4. **硬件按键与键盘**（已完成，真机冒烟待批准） —— `HardwareButton`、`KeyboardKey`、`KeyModifierFlags`、`TextKeystrokes`、`press(_:forDuration:)`、`typeText`、`typeKey`，transport 的键盘与按键部分
+4. **硬件按键与键盘**（已完成，真机冒烟通过） —— `HardwareButton`、`KeyboardKey`、`KeyModifierFlags`、`TextKeystrokes`、`press(_:forDuration:)`、`typeText`、`typeKey`，transport 的键盘与按键部分
    - 行为：homeButtonSendsConsumerUsage0x40DownThenUp
    - 行为：typeTextWrapsUppercaseLettersAndShiftedSymbolsInShift
    - 行为：typeTextThrowsUnsupportedCharacterForNonUSLayoutCharacters
    - 行为：typeKeyPressesModifiersBeforeTheKeyAndReleasesThemAfter
    - 行为：真机冒烟：Home 回桌面、搜索框输入英文
-5. **粘贴**（已完成，真机冒烟待批准） —— `DevicectlClient.copyToPasteboard`、`InputSession.paste`
+5. **粘贴**（已完成，真机冒烟通过） —— `DevicectlClient.copyToPasteboard`、`InputSession.paste`
    - 行为：pasteWritesThePasteboardThenSendsCommandV
    - 行为：pasteSurfacesDevicectlFailuresAsDevicectlFailed
    - 行为：真机冒烟：搜索框粘贴中日文原样上屏
-6. **双指手势**（已完成，真机冒烟待批准） —— `pinch`、`rotate`，`GesturePlanner` 双触点
+6. **双指手势**（已完成，真机冒烟通过） —— `pinch`、`rotate`，`GesturePlanner` 双触点
    - 行为：pinchMovesTwoContactsSymmetricallyAroundTheCenter
    - 行为：rotateKeepsBothContactsAtTheSameRadius
    - 行为：真机冒烟：照片或地图里缩放
@@ -499,3 +499,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 实现完成，待用户看过后收尾 | 8 步全部提交；会发输入的真机冒烟与 `settleDuration` 下限实测待用户批准 |
 | 2026-11-20 | 真机冒烟发现并修复：把“隧道已连接”误当成“插着线” | CoreDevice 的 `connected` 只表示此刻有隧道，隧道按需建立、空闲关闭，插着线的设备空闲时报 `disconnected` + `wired`。原实现在选设备时要求 `connected`，导致不带 `--device` 的命令在设备空闲时失败。改为：选设备不看隧道（不带标识时取“已连接或 `wired`”的唯一一台），传输层先调 `RemoteDevice.connect()`，会话建立时不再预查能力清单；`DeviceDescription` 新增 `isAttachedByCable`，`devices` 新增 `cable, idle`。先写了三个复现用例并确认失败，修复后通过 |
 | 2026-11-20 | 符号清单改为取自构建产物 | 原清单取自探针，与库实际引用差 6 个；改为 `nm -u` 构建出的 `device-input` 得到的 44 个，verify 通过。命令行新增隐藏选项 `--settle-duration`，用于实测稳定时间下限 |
+| 2026-11-20 | 真机冒烟通过（用户批准） | 在 iOS 27.2.1 的 iPhone 11 上逐步截图确认：点击、Home、左右滑动、打字、粘贴中文与 emoji、Command-A 加删除、地图双指放大与旋转都生效。两个新发现写进使用指南：粘贴会先弹出“想从 dtpasteboardd 粘贴”的系统确认框，需点允许；输入法组字时组合键只确认组字。`--settle-duration 0` 下 5 个进程共 25 个按键无一丢失，barrier 已足以保证送达，默认值仍保留 100 ms（每条命令约 0.95 s 花在建会话上） |
