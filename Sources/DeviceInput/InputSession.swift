@@ -115,6 +115,30 @@ public actor InputSession {
         #log(.info, "Swiped from \(start.description, privacy: .public) to \(end.description, privacy: .public)")
     }
 
+    /// Pinches two fingers around `center`: a `scale` above 1 spreads them apart (zoom in), below 1 brings
+    /// them together (zoom out).
+    public func pinch(around center: ScreenLocation, scale: Double, duration: Duration = .milliseconds(400)) async throws {
+        precondition(scale > 0, "A pinch scale must be greater than zero.")
+        precondition(duration > .zero, "A pinch must last longer than zero.")
+        let centerPoint = try screen.normalizedPoint(for: center)
+        try await perform(GesturePlanner.pinch(
+            around: centerPoint, scale: scale, duration: duration, frameInterval: configuration.frameInterval))
+        #log(.info, "Pinched by \(scale) around \(center.description, privacy: .public)")
+    }
+
+    /// Turns two fingers around `center` by `radians`, clockwise on screen for positive angles.
+    public func rotate(around center: ScreenLocation, by radians: Double, duration: Duration = .milliseconds(400)) async throws {
+        precondition(duration > .zero, "A rotation must last longer than zero.")
+        let centerPoint = try screen.normalizedPoint(for: center)
+        try await perform(GesturePlanner.rotate(
+            around: centerPoint,
+            by: radians,
+            widthToHeightRatio: Double(screen.pixelWidth) / Double(screen.pixelHeight),
+            duration: duration,
+            frameInterval: configuration.frameInterval))
+        #log(.info, "Rotated by \(radians) radians around \(center.description, privacy: .public)")
+    }
+
     // MARK: - Hardware buttons
 
     /// Presses a physical button and releases it after `duration`.

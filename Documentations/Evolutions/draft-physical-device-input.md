@@ -459,7 +459,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：pasteWritesThePasteboardThenSendsCommandV
    - 行为：pasteSurfacesDevicectlFailuresAsDevicectlFailed
    - 行为：真机冒烟：搜索框粘贴中日文原样上屏
-6. **双指手势** —— `pinch`、`rotate`，`GesturePlanner` 双触点
+6. **双指手势**（已完成，真机冒烟待批准） —— `pinch`、`rotate`，`GesturePlanner` 双触点
    - 行为：pinchMovesTwoContactsSymmetricallyAroundTheCenter
    - 行为：rotateKeepsBothContactsAtTheSameRadius
    - 行为：真机冒烟：照片或地图里缩放
@@ -494,3 +494,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 3 步完成 | 手势中途发送失败时补发一次 `end` 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（`precondition`，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 `settleDuration` 下限实测要用户另行批准 |
 | 2026-11-20 | 第 4 步完成；`KeyModifierFlags` 去掉 `capsLock` | Caps Lock 是切换键而不是按住生效的修饰键，按组合键的方式按下再抬起只会切换大小写锁定，语义与另外四个修饰键不同。按键时序：每键按住 30 ms、键间隔 30 ms（与探针一致）；中途失败时抬起所有已按下的键 |
 | 2026-11-20 | 第 5 步完成 | `paste(_:)` 先等 `devicectl device pasteboard copy` 返回再发 Command-V；devicectl 失败或报告非 success 时不发任何按键 |
+| 2026-11-20 | 第 6 步完成 | 捏合时两指在过中心的水平线上，外侧半径最多为屏宽的 0.3；旋转半径最多 0.2，并按屏幕宽高比换算纵向偏移，让手指在像素空间走圆周；离边缘太近（半径不足 0.02）时直接报 `locationOutOfBounds`，不发任何触摸 |
