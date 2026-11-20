@@ -1,7 +1,7 @@
 import Foundation
 
 /// A physical iPhone or iPad as CoreDevice knows it.
-public struct DeviceDescription: Hashable, Sendable {
+public struct DeviceDescription: Hashable, Sendable, Codable {
     /// The name the device's owner gave it.
     public var name: String
     /// The identifier CoreDevice and `devicectl` use for the device.

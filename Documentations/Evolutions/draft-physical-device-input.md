@@ -463,7 +463,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：pinchMovesTwoContactsSymmetricallyAroundTheCenter
    - 行为：rotateKeepsBothContactsAtTheSameRadius
    - 行为：真机冒烟：照片或地图里缩放
-7. **命令行** —— `DeviceInputCommand` 及全部子命令、`CoordinateOptions`
+7. **命令行**（已完成） —— `DeviceInputCommand` 及全部子命令、`CoordinateOptions`
    - 行为：parsesCoordinatesInPixelsByDefault
    - 行为：rejectsUnknownButtonNamesWithExitCode64
    - 行为：jsonFlagWrapsResultsInTheOkEnvelope
@@ -495,3 +495,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 第 4 步完成；`KeyModifierFlags` 去掉 `capsLock` | Caps Lock 是切换键而不是按住生效的修饰键，按组合键的方式按下再抬起只会切换大小写锁定，语义与另外四个修饰键不同。按键时序：每键按住 30 ms、键间隔 30 ms（与探针一致）；中途失败时抬起所有已按下的键 |
 | 2026-11-20 | 第 5 步完成 | `paste(_:)` 先等 `devicectl device pasteboard copy` 返回再发 Command-V；devicectl 失败或报告非 success 时不发任何按键 |
 | 2026-11-20 | 第 6 步完成 | 捏合时两指在过中心的水平线上，外侧半径最多为屏宽的 0.3；旋转半径最多 0.2，并按屏幕宽高比换算纵向偏移，让手指在像素空间走圆周；离边缘太近（半径不足 0.02）时直接报 `locationOutOfBounds`，不发任何触摸 |
+| 2026-11-20 | 第 7 步完成 | 子命令文件按类别分为 `TouchCommands`、`KeyboardCommands`、`ButtonCommand`、`DevicesCommand`；`--modifiers` 取逗号分隔的列表；`DeviceDescription` 加 `Codable` 以输出 `devices --json`；Caps Lock 不提供（见第 4 步）。实测 `device-input devices` 能列出本机全部真机并标出可输入的那台 |
