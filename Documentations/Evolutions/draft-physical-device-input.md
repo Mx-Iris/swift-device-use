@@ -442,7 +442,7 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
    - 行为：reportsMultipleDevicesMatchedWhenANameIsShared
    - 行为：reportsDeviceNotConnectedForAPairedButDisconnectedDevice
    - 行为：decodesPrimaryDisplayPixelSizeAndPointScale
-3. **会话与触摸** —— `InputSession`（init、`tap`、`press(at:forDuration:)`、`swipe`）、`ScreenLocation`、`InputTransport`、`CoreDeviceInputTransport`（digitizer）、`GesturePlanner`、`RecordingInputTransport`、接口补全
+3. **会话与触摸**（已完成，真机点击冒烟待批准） —— `InputSession`（init、`tap`、`press(at:forDuration:)`、`swipe`）、`ScreenLocation`、`InputTransport`、`CoreDeviceInputTransport`（digitizer）、`GesturePlanner`、`RecordingInputTransport`、接口补全
    - 行为：convertsPixelsAndPointsToNormalizedCoordinates
    - 行为：rejectsLocationsOutsideTheScreen
    - 行为：tapSendsStartThenEndAtTheSamePointThenBarrier
@@ -491,3 +491,4 @@ README（英文）给出前提、安装和命令行示例；使用指南与实�
 | 2026-11-20 | 所需符号单独成表 | 核对脚本读 `Frameworks/CoreDeviceRequiredSymbols.txt`（42 个修饰名，取自探针与 `devices` getter），比在接口注释里逐条标注更易维护；脚本按用户规则写好未运行，等用户审阅 |
 | 2026-11-20 | 能力查找不用泛型 | 手写接口里的 `DeviceCapability` 未声明 `SendableMetatype`，泛型参数的一致性会被视为可能带隔离而告警；三处各以具体能力类型调用即可 |
 | 2026-11-20 | 第 2 步完成；屏幕方向改为旋转角度 | `ScreenGeometry` 不另设 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数，取自 devicectl 的 `rot0`…`rot270`）：第一版只按原生方向换算坐标，角度与界面方向的对应关系尚未在真机上核实，不宜先定名。`DevicectlClient` 的替换点是一个闭包 `runJSONCommand`，测试传入样本 JSON；解码只读非废弃的 `properties` 字典 |
+| 2026-11-20 | 第 3 步完成 | 手势中途发送失败时补发一次 `end` 再抛错，避免手指“粘”在屏幕上；时长为零的长按与滑动是编程错误（`precondition`，配退出测试）。真机测试只做了不发输入的部分（建会话 0.7 s、列设备），点击冒烟与 `settleDuration` 下限实测要用户另行批准 |
