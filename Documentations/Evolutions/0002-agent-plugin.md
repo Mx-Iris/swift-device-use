@@ -1,6 +1,6 @@
-# Draft - 随库发布的 agent 插件：教 agent 用 device-input 操控真机
+# 0002 - 随库发布的 agent 插件：教 agent 用 device-input 操控真机
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-11-23
 - **最后更新**: 2026-11-23
@@ -78,7 +78,7 @@
 | `AGENTS.md`、`CLAUDE.md`（符号链接） | 新增 | 构建测试、插件维护规则、文档规则 | 改 skill 的人要知道提升 `version` 与校验命令 | 3 |
 | `README.md` | 修改 | 加 “Agent plugin” 一节 | 安装入口 | 3 |
 | `Documentations/README.md`、`Documentations/Evolutions/README.md` | 修改 | 登记本提案 | 文档索引 | 0（随提案） |
-| `Documentations/Evolutions/draft-agent-plugin.md` 与 `.html` | 新增 | 本提案与网页版 | — | 0（随提案） |
+| `Documentations/Evolutions/0002-agent-plugin.md` 与 `.html` | 新增 | 本提案与网页版 | — | 0（随提案） |
 | iCloud `AgentInstructions/Global/Skills/maintain-agent-config/SKILL.md` | 修改 | “随库插件”表加一行 | 全局索引，下次维护时知道这份 skill 在哪 | 3 |
 
 ## 架构图
@@ -176,3 +176,4 @@ README 加安装一节；skill 引用使用指南。
 | 2026-11-23 | 第 1、2 步完成 | `claude-isolated plugin validate` 对插件目录与 marketplace（`--strict`）都通过，仅提示仓库没有许可证文件（只影响向公开插件目录投稿，不适用）；manifest 因此不写 `license`。本机没有装 PyYAML，`quick_validate.py` 跑不起来，按它的规则手动核对 frontmatter：只有 `name`、`description`，description 708 字符、无尖括号；无预执行块。skill 里的每条命令、选项与默认值都与编译出的 `device-input --help` 核对过；错误码对照与少见问题放进 `references/troubleshooting.md` |
 | 2026-11-23 | 第 3 步完成；文档判断 | 加了 `AGENTS.md`（`CLAUDE.md` 是指向它的符号链接）、README 的 “Agent plugin” 一节，全局 `maintain-agent-config` 的随库插件表加了 `device-input-cli` 一行（标注私有）。不另写使用指南或实现说明：skill 本身就是使用文档；没有新术语 |
 | 2026-11-23 | 实现完成，待用户看过后收尾 | 插件需用户在自己的 Claude Code 会话（`/plugin`）与终端（`codex plugin`）里安装后才生效 |
+| 2026-11-23 | Implemented，编号 0002 | 实现合进 `main`。文档判断：skill 即使用文档，不另写指南或实现说明；没有新术语 |

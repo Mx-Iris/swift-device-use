@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 随库发布的 agent 插件：教 agent 用 device-input 操控真机</title>
+<title>0002 - 随库发布的 agent 插件：教 agent 用 device-input 操控真机</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,19 +160,18 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft -</span> 随库发布的 agent 插件：教 agent 用 device-input 操控真机</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">0002</span></p>
+  <h1><span class="proposal-number">0002 -</span> 随库发布的 agent 插件：教 agent 用 device-input 操控真机</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-11-23</dd></div>
     <div><dt>创建日期</dt><dd>2026-11-23</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
-    <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
     <div><dt>关联提案</dt><dd><a href="0001-physical-device-input.md">0001 经 CoreDevice 远程 HID 控制真机输入的库与命令行</a></dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>配套文档</dt><dd>待定 —— 落地时登记</dd></div>
-    <div><dt>原文</dt><dd><code>draft-agent-plugin.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/agent-plugin</code></dd></div>
+    <div><dt>配套文档</dt><dd>无需另写 —— skill（<code>AgentPlugins/device-input/skills/device-input-cli/SKILL.md</code>）本身就是给 agent 的使用文档</dd></div>
+    <div><dt>原文</dt><dd><code>0002-agent-plugin.md</code></dd></div>
   </dl>
 </header>
 
@@ -291,7 +290,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>AGENTS.md</code>、<code>CLAUDE.md</code>（符号链接）</td><td><span class="tag tag-added">新增</span></td><td>构建测试、插件维护规则、文档规则</td><td>改 skill 的人要知道提升 <code>version</code> 与校验命令</td><td class="numeric">3</td></tr>
       <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>加 “Agent plugin” 一节</td><td>安装入口</td><td class="numeric">3</td></tr>
       <tr><td><code>Documentations/README.md</code>、<code>Documentations/Evolutions/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记本提案</td><td>文档索引</td><td class="numeric">0（随提案）</td></tr>
-      <tr><td><code>Documentations/Evolutions/draft-agent-plugin.md</code> 与 <code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>—</td><td class="numeric">0（随提案）</td></tr>
+      <tr><td><code>Documentations/Evolutions/0002-agent-plugin.md</code> 与 <code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>—</td><td class="numeric">0（随提案）</td></tr>
       <tr><td>iCloud <code>AgentInstructions/Global/Skills/maintain-agent-config/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“随库插件”表加一行</td><td>全局索引，下次维护时知道这份 skill 在哪</td><td class="numeric">3</td></tr>
     </tbody>
   </table>
@@ -387,21 +386,21 @@ description: &gt;-
 <section id="steps">
   <h2>落地步骤</h2>
   <ol>
-    <li><strong>插件骨架</strong> —— 改动地图第 1–4 行
+    <li><strong>插件骨架</strong>（已完成） —— 改动地图第 1–4 行
       <ul>
         <li>行为：<code>claudePluginValidatePassesForThePluginDirectory</code></li>
         <li>行为：<code>claudeMarketplaceValidatePassesInStrictMode</code></li>
         <li>行为：<code>codexManifestListsTheSkillsDirectory</code></li>
       </ul>
     </li>
-    <li><strong>skill 正文</strong> —— 改动地图第 5–6 行
+    <li><strong>skill 正文</strong>（已完成） —— 改动地图第 5–6 行
       <ul>
         <li>行为：<code>skillFrontmatterHasOnlyNameAndDescription</code>（<code>quick_validate.py</code> 通过）</li>
         <li>行为：<code>everyCommandInTheSkillMatchesDeviceInputHelp</code></li>
         <li>行为：<code>noPreExecutionBlockAppearsInTheSkill</code></li>
       </ul>
     </li>
-    <li><strong>仓库指令、README 与全局索引</strong> —— 改动地图第 7–8、11 行
+    <li><strong>仓库指令、README 与全局索引</strong>（已完成） —— 改动地图第 7–8、11 行
       <ul>
         <li>行为：<code>agentsFileStatesTheVersionBumpRule</code></li>
         <li>行为：<code>readmeShowsInstallCommandsForBothTools</code></li>
@@ -461,13 +460,18 @@ description: &gt;-
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>1 条，最近一条：Created as Draft</summary>
+    <summary>6 条，最近一条：Implemented，编号 0002</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
         <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
         <tbody>
           <tr><td class="numeric">2026-11-23</td><td>Created as Draft</td><td>用户要求为 <code>device-input</code> 写一个 skill，选定“用 device-input 操控真机”这一主题；按全局规定，用户自己工具的 skill 以随库插件发布，写英文</td></tr>
+          <tr><td class="numeric">2026-11-23</td><td>Accepted</td><td>用户批准，开始实现；实现分支 <code>feature/agent-plugin</code></td></tr>
+          <tr><td class="numeric">2026-11-23</td><td>第 1、2 步完成</td><td><code>claude-isolated plugin validate</code> 对插件目录与 marketplace（<code>--strict</code>）都通过，仅提示仓库没有许可证文件（只影响向公开插件目录投稿，不适用）；manifest 因此不写 <code>license</code>。本机没有装 PyYAML，<code>quick_validate.py</code> 跑不起来，按它的规则手动核对 frontmatter：只有 <code>name</code>、<code>description</code>，description 708 字符、无尖括号；无预执行块。skill 里的每条命令、选项与默认值都与编译出的 <code>device-input --help</code> 核对过；错误码对照与少见问题放进 <code>references/troubleshooting.md</code></td></tr>
+          <tr><td class="numeric">2026-11-23</td><td>第 3 步完成；文档判断</td><td>加了 <code>AGENTS.md</code>（<code>CLAUDE.md</code> 是指向它的符号链接）、README 的 “Agent plugin” 一节，全局 <code>maintain-agent-config</code> 的随库插件表加了 <code>device-input-cli</code> 一行（标注私有）。不另写使用指南或实现说明：skill 本身就是使用文档；没有新术语</td></tr>
+          <tr><td class="numeric">2026-11-23</td><td>实现完成，待用户看过后收尾</td><td>插件需用户在自己的 Claude Code 会话（<code>/plugin</code>）与终端（<code>codex plugin</code>）里安装后才生效</td></tr>
+          <tr><td class="numeric">2026-11-23</td><td>Implemented，编号 0002</td><td>实现合进 <code>main</code>。文档判断：skill 即使用文档，不另写指南或实现说明；没有新术语</td></tr>
         </tbody>
       </table>
       </div>
