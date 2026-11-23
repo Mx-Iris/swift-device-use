@@ -1,6 +1,6 @@
 # Draft - 随库发布的 agent 插件：教 agent 用 device-input 操控真机
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-11-23
 - **最后更新**: 2026-11-23
@@ -153,11 +153,11 @@ README 加安装一节；skill 引用使用指南。
 
 ## 落地步骤
 
-1. **插件骨架** —— 改动地图第 1–4 行
+1. **插件骨架**（已完成） —— 改动地图第 1–4 行
    - 行为：claudePluginValidatePassesForThePluginDirectory
    - 行为：claudeMarketplaceValidatePassesInStrictMode
    - 行为：codexManifestListsTheSkillsDirectory
-2. **skill 正文** —— 改动地图第 5–6 行
+2. **skill 正文**（已完成） —— 改动地图第 5–6 行
    - 行为：skillFrontmatterHasOnlyNameAndDescription（`quick_validate.py` 通过）
    - 行为：everyCommandInTheSkillMatchesDeviceInputHelp
    - 行为：noPreExecutionBlockAppearsInTheSkill
@@ -173,3 +173,4 @@ README 加安装一节；skill 引用使用指南。
 |------|------|------|
 | 2026-11-23 | Created as Draft | 用户要求为 `device-input` 写一个 skill，选定“用 device-input 操控真机”这一主题；按全局规定，用户自己工具的 skill 以随库插件发布，写英文 |
 | 2026-11-23 | Accepted | 用户批准，开始实现；实现分支 `feature/agent-plugin` |
+| 2026-11-23 | 第 1、2 步完成 | `claude-isolated plugin validate` 对插件目录与 marketplace（`--strict`）都通过，仅提示仓库没有许可证文件（只影响向公开插件目录投稿，不适用）；manifest 因此不写 `license`。本机没有装 PyYAML，`quick_validate.py` 跑不起来，按它的规则手动核对 frontmatter：只有 `name`、`description`，description 708 字符、无尖括号；无预执行块。skill 里的每条命令、选项与默认值都与编译出的 `device-input --help` 核对过；错误码对照与少见问题放进 `references/troubleshooting.md` |

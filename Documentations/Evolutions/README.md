@@ -7,4 +7,4 @@
 | # | 标题 | 状态 |
 |---|------|------|
 | 0001 | [经 CoreDevice 远程 HID 控制真机输入的库与命令行](0001-physical-device-input.md) | Implemented |
-| draft | [随库发布的 agent 插件：教 agent 用 device-input 操控真机](draft-agent-plugin.md) | Accepted |
+| draft | [随库发布的 agent 插件：教 agent 用 device-input 操控真机](draft-agent-plugin.md) | In Progress |

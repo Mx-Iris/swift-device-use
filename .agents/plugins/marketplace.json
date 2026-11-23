@@ -1,0 +1,20 @@
+{
+  "name": "swift-device-input",
+  "interface": {
+    "displayName": "swift-device-input"
+  },
+  "plugins": [
+    {
+      "name": "device-input",
+      "source": {
+        "source": "local",
+        "path": "./AgentPlugins/device-input"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

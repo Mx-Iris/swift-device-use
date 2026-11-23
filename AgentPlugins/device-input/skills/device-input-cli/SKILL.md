@@ -1,0 +1,130 @@
+---
+name: device-input-cli
+description: >-
+  Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, long-press,
+  swipe, pinch, rotate, hardware buttons (home, lock, volume), typing, keyboard shortcuts and
+  exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses. Use when
+  asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
+  iPad, or when sim-use reports that a verb is not supported on physical iOS devices. Covers
+  the screenshot, coordinates, input, screenshot loop, coordinate spaces, type versus paste,
+  the system paste prompt and choosing the device. Triggers on device-input, physical device
+  input, real iPhone tap, tap on device, swipe on iPhone, type on iPad.
+---
+
+# device-input
+
+`device-input` sends input to a physical iPhone or iPad connected to this Mac. It does not show the screen: pair it with a screenshot tool and work in a loop. For simulators use `sim-use` instead.
+
+Only drive a device when the user asked you to. Every command changes what is on a real device that may belong to someone; do not press `lock` or the volume buttons, or paste over the user's pasteboard, unless the task needs it.
+
+## 1. Preflight
+
+```bash
+device-input --version
+device-input devices
+```
+
+`devices` prints one line per known iPhone or iPad:
+
+| Label | Meaning |
+|---|---|
+| `ready` | Connected right now and offering remote input |
+| `connected, no remote input` | Connected, but the device is locked, Developer Mode is off, or the developer disk image is not mounted |
+| `not connected (last via cable)` / `(last via network)` | CoreDevice has no open connection. It closes idle connections, so a plugged-in device often shows this; an input command reconnects it. The bracket is how CoreDevice last reached it, not whether a cable is attached now |
+
+Requirements: Xcode 27 installed (it provides the private CoreDevice framework), the device connected by cable, paired and trusted, unlocked, Developer Mode on, and the developer disk image mounted (Xcode or Device Hub mounts it when the device connects).
+
+**Always pass `--device`.** Without it, the command picks the only device that is connected or was last connected by cable — and any other iPhone that CoreDevice happens to reach over Wi‑Fi at that moment makes it fail with `multipleDevicesMatched`. Use the UDID from `devices`; a name, ECID, serial number or CoreDevice identifier also works.
+
+## 2. The loop: look, compute, act, look again
+
+```bash
+# 1. Look: a full-resolution screenshot
+xcrun devicectl device capture screenshot --device <udid> --destination /tmp/screen.png
+#    (or: sim-use ios-device screenshot --device <udid> --output /tmp/screen.png)
+
+# 2. Compute the pixel coordinates of the target in that PNG
+
+# 3. Act
+device-input tap 509 818 --device <udid>
+
+# 4. Look again before the next step
+xcrun devicectl device capture screenshot --device <udid> --destination /tmp/screen.png
+```
+
+`sim-use ios-device ui --device <udid>` can add an accessibility outline, but only for a development-signed foreground app and without geometry, so the screenshot stays the source of coordinates.
+
+**Read coordinates off the full-resolution image.** The screenshot is in device pixels (for example 828 × 1792 on iPhone 11), which is exactly what `device-input` expects by default. If you inspect a downscaled copy, multiply back carefully — estimating on a 480-pixel-tall thumbnail once missed a dialog button by about 100 pixels. To look closely at one region, crop the original instead of shrinking it:
+
+```bash
+# Rows 640-1160 at full width: -c <height> <width> --cropOffset <top> <left>
+sips -c 520 828 --cropOffset 640 0 /tmp/screen.png --out /tmp/region.png
+# A point at (x, y) in the crop is (x, y + 640) on the screen
+```
+
+A command returns once the device has received the input, but the app may still be animating or loading. Wait (`sleep 1` is usually enough for a navigation) and take a new screenshot rather than assuming the result.
+
+## 3. Commands
+
+```text
+device-input devices [--json]
+device-input tap <x> <y>
+device-input long-press <x> <y> [--duration <seconds>]                 default 0.8
+device-input swipe <from-x> <from-y> <to-x> <to-y> [--duration <s>]    default 0.3
+device-input pinch <x> <y> --scale <factor> [--duration <s>]           >1 zooms in, <1 zooms out
+device-input rotate <x> <y> --radians <angle> [--duration <s>]         positive = clockwise
+device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <s>]
+device-input type <text> | --stdin
+device-input key <key> [--modifiers command,shift,option,control]
+device-input paste <text> | --stdin
+```
+
+Every input command also takes `--device <id>`, `--json`, and coordinate commands take `--space pixels|points|normalized` (default `pixels`).
+
+- **Coordinates** are measured from the top-left corner of the device's native portrait orientation. `points` are UIKit points (pixels ÷ scale); `normalized` are fractions from 0 to 1. Locations off the screen fail with `locationOutOfBounds` and send nothing.
+- **Scrolling**: to move content down the page, swipe upwards (from a larger y to a smaller one). Paging sideways on the home screen: `swipe 700 900 100 900`.
+- **Home** returns to the home screen from any app (also on devices without a Home button).
+- **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
+- Put `--` before text that starts with a hyphen: `device-input type -- -flag`.
+
+With `--json`, each command prints `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status: 0 success, 64 usage error, 1 any other failure. Each command takes about one second, almost all of it spent connecting.
+
+## 4. Entering text
+
+| | `type` | `paste` |
+|---|---|---|
+| How | Presses the keys of a US keyboard, with Shift where needed | Writes the device pasteboard, then presses Command-V |
+| Goes through the input method | Yes | No |
+| Characters | ASCII letters, digits, punctuation, space, tab, newline | Anything, including CJK and emoji |
+| Side effects | None | Replaces the device's pasteboard; may trigger a system prompt |
+
+- **`type` follows the active keyboard.** With a Chinese or Japanese input method active, typed letters become composition candidates, not text. Text a US keyboard cannot type fails with `unsupportedCharacter` before any key is sent.
+- **While the input method is composing** (underlined candidate text in the field), a shortcut such as `key a --modifiers command` only commits the composition; it does not select all. Commit or clear the composition first, or use `paste`.
+- **`paste` may show a system prompt** the first time an app receives it: “<App>” would like to paste from “dtpasteboardd” (the developer pasteboard service devicectl writes through), with “Allow Paste” and “Don't Allow Paste”. The text appears only after “Allow Paste”. After every `paste`, take a screenshot; if the prompt is there, tap “Allow Paste” using coordinates read from the full-resolution screenshot. The user can avoid it by allowing pasting from other apps in that app's settings.
+- A text field must have keyboard focus: tap it first.
+
+## 5. When a command fails
+
+| Code | What happened | Next step |
+|---|---|---|
+| `deviceNotFound` | No physical device matched, or none is connected | Run `devices`; pass `--device <udid>`; ask the user to connect and unlock it |
+| `multipleDevicesMatched` | The identifier or the automatic choice matched several devices | Pass the UDID |
+| `deviceNotConnected` | CoreDevice could not open a connection | Ask the user to check the cable, unlock the device and trust the Mac |
+| `inputUnavailable` | Connected without remote input | Device locked, Developer Mode off, or developer disk image not mounted; opening Xcode's Devices window or Device Hub mounts it |
+| `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting") | Run the same command once more; this failure is intermittent. If it repeats, report it |
+| `locationOutOfBounds` | Coordinates off the screen, or a two-finger gesture too close to an edge | Recompute from the screenshot; check `--space` |
+| `unsupportedCharacter` | `type` got a character a US keyboard cannot type | Use `paste` |
+| `coreDeviceFailed` | CoreDevice rejected an event | Retry once; if it repeats, report the message |
+
+More symptoms and their causes are in `references/troubleshooting.md`.
+
+## 6. What it cannot do
+
+- Screenshots, the view hierarchy, element lookup: use `devicectl device capture screenshot` and `sim-use ios-device ui`.
+- Landscape: coordinates are always in the native portrait orientation and are not rotated; with the interface in landscape, map the point yourself or rotate back to portrait.
+- Simulators: use `sim-use`.
+- iPad pointer and trackpad, Digital Crown, or devices reached only over Wi‑Fi (untested).
+
+## 7. From Swift
+
+The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `swipe(from:to:duration:)`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.
