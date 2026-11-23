@@ -76,6 +76,26 @@ Add the package to `Package.swift`:
 .package(url: "https://github.com/Mx-Iris/swift-device-input", branch: "main"),
 ```
 
+## Agent plugin
+
+The repository is also a plugin marketplace for Claude Code and Codex. Its `device-input` plugin teaches coding agents to drive a physical device with the command line: the screenshot, coordinates, input, screenshot loop, coordinate spaces, `type` versus `paste`, and what each error means.
+
+In a Claude Code session:
+
+```text
+/plugin marketplace add Mx-Iris/swift-device-input
+/plugin install device-input@swift-device-input
+```
+
+In a terminal, for Codex:
+
+```sh
+codex plugin marketplace add Mx-Iris/swift-device-input
+codex plugin add device-input@swift-device-input
+```
+
+The repository is private, so installing needs git access to it.
+
 ## How it works and what can break
 
 CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size and the pasteboard go through `devicectl`'s versioned JSON output instead of private API.
