@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 随库发布的 agent 插件：教 agent 用 device-input 操控真机</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft -</span> 随库发布的 agent 插件：教 agent 用 device-input 操控真机</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-11-23</dd></div>
+    <div><dt>创建日期</dt><dd>2026-11-23</dd></div>
+    <div><dt>作者</dt><dd>JH</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>所属愿景</dt><dd>无</dd></div>
+    <div><dt>关联提案</dt><dd><a href="0001-physical-device-input.md">0001 经 CoreDevice 远程 HID 控制真机输入的库与命令行</a></dd></div>
+    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
+    <div><dt>配套文档</dt><dd>待定 —— 落地时登记</dd></div>
+    <div><dt>原文</dt><dd><code>draft-agent-plugin.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#solution">提议方案</a></li>
+    <li><a href="#non-goals">非目标</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#evolution">API 演进</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#research">前期调研</a></li>
+    <li><a href="#alternatives">替代方案</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>在本仓库加一个可安装进 Claude Code 与 Codex 的 agent 插件 <code>device-input</code>，内含一个英文 skill <code>device-input-cli</code>：教 agent 用 <code>device-input</code> 命令行给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入，按“截图 → 取坐标 → 发输入 → 截图核对”的循环工作，并写明 0001 落地时在真机上踩出来的契约与坑（坐标空间、粘贴确认框、输入法组字、总是写 <code>--device</code>、偶发的隧道失败）。插件布局照 MachOSwiftSection 的 <code>AgentPlugins/swift-section/</code>：两份 marketplace、两份 <code>plugin.json</code>、skill 只此一份。同批次给仓库加 agent 指令文件，写明插件的维护规则；全局 <code>maintain-agent-config</code> skill 的“随库插件”表加一行。</p>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <h3>插件布局</h3>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>已有（device-input CLI、devicectl、sim-use）</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 390" role="img" aria-label="Plugin layout in swift-device-input">
+    <rect class="group" x="10" y="10" width="740" height="365" rx="10"/>
+    <text class="group-label" x="22" y="30">swift-device-input</text>
+
+    <rect class="box-added" x="25" y="50" width="270" height="34" rx="6"/>
+    <text x="35" y="71">.claude-plugin/marketplace.json</text>
+    <rect class="box-added" x="25" y="94" width="270" height="34" rx="6"/>
+    <text x="35" y="115">.agents/plugins/marketplace.json</text>
+    <path class="arrow" d="M 295 67 L 338 96"/>
+    <path class="arrow" d="M 295 111 L 338 111"/>
+
+    <rect class="group" x="340" y="40" width="395" height="195" rx="8"/>
+    <text class="group-label" x="352" y="60">AgentPlugins/device-input/</text>
+    <rect class="box-added" x="355" y="72" width="365" height="44" rx="6"/>
+    <text x="365" y="90">.claude-plugin/plugin.json</text>
+    <text class="caption" x="365" y="107">version 0.1.0</text>
+    <rect class="box-added" x="355" y="124" width="365" height="44" rx="6"/>
+    <text x="365" y="142">.codex-plugin/plugin.json</text>
+    <text class="caption" x="365" y="159">version 0.1.0, skills, interface</text>
+    <rect class="box-added" x="355" y="176" width="365" height="44" rx="6"/>
+    <text x="365" y="203">skills/device-input-cli/SKILL.md</text>
+
+    <rect class="box-added" x="25" y="255" width="420" height="44" rx="6"/>
+    <text x="35" y="273">AGENTS.md  (+ CLAUDE.md -&gt; AGENTS.md)</text>
+    <text class="caption" x="35" y="290">plugin maintenance rules</text>
+
+    <rect class="box-changed" x="25" y="315" width="420" height="44" rx="6"/>
+    <text x="35" y="333">README.md</text>
+    <text class="caption" x="35" y="350">+ "Agent plugin" install section</text>
+
+    <rect class="box-kept" x="790" y="181" width="190" height="34" rx="6"/>
+    <text x="800" y="202">device-input CLI</text>
+    <path class="arrow" d="M 720 198 L 788 198"/>
+    <text class="caption" x="732" y="190">teaches:</text>
+  </svg>
+  </div>
+  <p class="figure-caption">两份 marketplace 都指向同一个插件目录；skill 只此一份。</p>
+
+  <h3>skill 教的 agent 循环</h3>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>skill 教的步骤</li>
+    <li><i class="swatch swatch-kept"></i>已有工具（devicectl、sim-use、device-input CLI）</li>
+  </ul>
+  <div class="figure figure-narrow">
+  <svg viewBox="0 0 800 215" role="img" aria-label="Agent loop the skill teaches">
+    <rect class="group" x="5" y="5" width="790" height="205" rx="10"/>
+    <text class="group-label" x="17" y="25">Agent loop the skill teaches:</text>
+
+    <rect class="box-kept" x="20" y="40" width="300" height="34" rx="6"/>
+    <text x="30" y="61">screenshot (devicectl / sim-use)</text>
+    <rect class="box-added" x="400" y="40" width="380" height="34" rx="6"/>
+    <text x="410" y="61">pixel coordinates on the full-resolution image</text>
+    <rect class="box-kept" x="400" y="160" width="380" height="34" rx="6"/>
+    <text x="410" y="181">device-input &lt;verb&gt; --device &lt;id&gt;</text>
+    <rect class="box-kept" x="20" y="160" width="300" height="34" rx="6"/>
+    <text x="30" y="181">screenshot to verify</text>
+
+    <path class="arrow" d="M 320 57 L 398 57"/>
+    <path class="arrow" d="M 590 74 L 590 158"/>
+    <path class="arrow" d="M 400 177 L 322 177"/>
+    <path class="arrow" d="M 170 160 L 170 76"/>
+  </svg>
+  </div>
+  <p class="figure-caption">截图 → 在全分辨率图上取像素坐标 → 发输入 → 再截图核对，循环往复。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>.claude-plugin/marketplace.json</code></td><td><span class="tag tag-added">新增</span></td><td>Claude Code marketplace，列出 <code>device-input</code> 插件</td><td>让 <code>/plugin marketplace add Mx-Iris/swift-device-input</code> 能找到它</td><td class="numeric">1</td></tr>
+      <tr><td><code>.agents/plugins/marketplace.json</code></td><td><span class="tag tag-added">新增</span></td><td>Codex marketplace</td><td>同上，Codex 侧</td><td class="numeric">1</td></tr>
+      <tr><td><code>AgentPlugins/device-input/.claude-plugin/plugin.json</code></td><td><span class="tag tag-added">新增</span></td><td>插件元数据，<code>version</code> 0.1.0</td><td>Claude Code 插件 manifest</td><td class="numeric">1</td></tr>
+      <tr><td><code>AgentPlugins/device-input/.codex-plugin/plugin.json</code></td><td><span class="tag tag-added">新增</span></td><td>同上，加 <code>skills</code> 与 <code>interface</code></td><td>Codex 插件 manifest</td><td class="numeric">1</td></tr>
+      <tr><td><code>AgentPlugins/device-input/skills/device-input-cli/SKILL.md</code></td><td><span class="tag tag-added">新增</span></td><td>英文 skill 正文（结构见提议方案第 3 条）</td><td>插件的全部内容</td><td class="numeric">2</td></tr>
+      <tr><td><code>AgentPlugins/device-input/skills/device-input-cli/references/troubleshooting.md</code></td><td><span class="tag tag-added">新增（视篇幅）</span></td><td>错误码对照、少见问题</td><td>主文件保持精简</td><td class="numeric">2</td></tr>
+      <tr><td><code>AGENTS.md</code>、<code>CLAUDE.md</code>（符号链接）</td><td><span class="tag tag-added">新增</span></td><td>构建测试、插件维护规则、文档规则</td><td>改 skill 的人要知道提升 <code>version</code> 与校验命令</td><td class="numeric">3</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>加 “Agent plugin” 一节</td><td>安装入口</td><td class="numeric">3</td></tr>
+      <tr><td><code>Documentations/README.md</code>、<code>Documentations/Evolutions/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记本提案</td><td>文档索引</td><td class="numeric">0（随提案）</td></tr>
+      <tr><td><code>Documentations/Evolutions/draft-agent-plugin.md</code> 与 <code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>—</td><td class="numeric">0（随提案）</td></tr>
+      <tr><td>iCloud <code>AgentInstructions/Global/Skills/maintain-agent-config/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“随库插件”表加一行</td><td>全局索引，下次维护时知道这份 skill 在哪</td><td class="numeric">3</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <ul>
+    <li><code>device-input</code> 是给 agent 用的工具，但新会话不会知道它存在：全局指令里关于设备操作只提到 sim-use，而 sim-use 对真机的输入只支持按标识激活元素（0001 的前期调研）。agent 遇到“在真机上点一下”时，要么说做不到，要么去试 sim-use 并失败。</li>
+    <li>用对它需要几条从命令签名看不出来、违反了就会出错的约定，都是 0001 收尾时在真机上实测出来的：
+      <ul>
+        <li>坐标按全分辨率截图的像素算，原点在竖屏左上角；在缩小的截图上估坐标会偏（冒烟测试时按 480 px 缩略图估的“允许粘贴”按钮偏了约 100 px，没点中）。</li>
+        <li><code>paste</code> 会先弹出系统的“想从 dtpasteboardd 粘贴”确认框，要点“允许粘贴”文字才上屏。</li>
+        <li><code>type</code> 经过设备的输入法，拼音输入法下字母成为待选拼音；输入法组字时组合键只确认组字。</li>
+        <li>不带 <code>--device</code> 时，任何此刻与 CoreDevice 有连接的真机都算候选（冒烟时另一台 iPhone 经 Wi‑Fi 连上，命令因此报歧义）。</li>
+        <li>建会话偶尔在 devicectl 里报隧道失败，重跑一次通常就好。</li>
+      </ul>
+    </li>
+    <li>按全局规则（<code>maintain-agent-config</code> skill“随库插件”一节），用户自己库或工具的 skill 以插件形式放在那个仓库里，一份副本同时服务两个工具，不放进全局 <code>Skills/</code>。</li>
+  </ul>
+</section>
+
+<section id="solution">
+  <h2>提议方案</h2>
+  <ol>
+    <li>仓库根加两份 marketplace，marketplace 名 <code>swift-device-input</code>。</li>
+    <li>新建 <code>AgentPlugins/device-input/</code>：两份 <code>plugin.json</code>（<code>version</code> 从 <code>0.1.0</code> 起），一个 skill <code>skills/device-input-cli/SKILL.md</code>，必要时带一份 <code>references/troubleshooting.md</code> 放错误码对照与少见问题，保持主文件精简。</li>
+    <li>skill 正文（英文）的结构：
+      <ul>
+        <li><strong>What it is / when to use</strong>：真机输入；模拟器用 sim-use；只在用户要求操作设备时才动手。</li>
+        <li><strong>Preflight</strong>：<code>device-input --version</code>；<code>device-input devices</code> 看状态；设备前提（有线、解锁、开发者模式、开发者磁盘镜像）。</li>
+        <li><strong>The loop</strong>：截图（<code>xcrun devicectl device capture screenshot</code> 或 <code>sim-use ios-device screenshot</code>）→ 在全分辨率图上取像素坐标（看局部就裁剪，不在缩略图上估）→ 发输入 → 再截图核对。</li>
+        <li><strong>Commands</strong>：各子命令的一行用法，坐标空间，<code>--json</code> 信封与退出码。</li>
+        <li><strong>Text entry</strong>：<code>type</code> 与 <code>paste</code> 的取舍，输入法组字，粘贴确认框的处理。</li>
+        <li><strong>Device selection</strong>：总写 <code>--device</code>；<code>devices</code> 各标签的含义（隧道空闲不等于没插线）。</li>
+        <li><strong>Failures</strong>：每个错误码的含义与下一步；<code>devicectlFailed</code> 隧道类错误重跑一次。</li>
+        <li><strong>Limits</strong>：横屏坐标不换算、没有模拟器、没有指针 / 表冠。</li>
+      </ul>
+    </li>
+    <li>仓库加 <code>AGENTS.md</code>（英文）与指向它的 <code>CLAUDE.md</code> 符号链接：构建与测试命令、插件维护规则（改 skill 就同时提升两份 <code>version</code>、目录名、校验命令）、文档规则（提案与文档同批次）。</li>
+    <li>README 加 “Agent plugin” 一节：安装命令。</li>
+    <li>全局 <code>maintain-agent-config</code> skill 的“随库插件”表加一行 <code>device-input-cli</code>。</li>
+  </ol>
+</section>
+
+<section id="non-goals">
+  <h2>非目标</h2>
+  <ul>
+    <li>不改全局 agent 指令（<code>Shared.md</code>）：skill 的 description 覆盖“physical device / real iPhone / tap on device”等触发词，够它及时浮现；是否在全局“模拟器操作”一节补一句真机走 device-input，等用过一阵再定。</li>
+    <li>不替用户安装插件：两个工具的安装都要在用户自己的会话或终端里做。</li>
+    <li>不写库（<code>DeviceInput</code>）的 API 教程：skill 只用一小段指向 README 与使用指南。</li>
+    <li>不做发版、不打 tag。</li>
+  </ul>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <p><code>SKILL.md</code> 的 frontmatter（英文，触发面要覆盖真机输入的说法与 sim-use 的失败场景）：</p>
+<pre><code>---
+name: device-input-cli
+description: &gt;-
+  Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, long-press,
+  swipe, pinch, rotate, hardware buttons (home, lock, volume), typing, keyboard shortcuts and
+  exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses. Use when
+  asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
+  iPad, or when sim-use reports that a verb is not supported on physical iOS devices. Covers
+  the screenshot → coordinates → input → screenshot loop, coordinate spaces, type versus
+  paste, the paste confirmation prompt and device selection. Triggers on device-input,
+  physical device input, real iPhone tap, tap on device.
+---</code></pre>
+  <p>正文约 150–250 行，按提议方案第 3 条分节；命令与 JSON 示例取自真实输出。插件 <code>description</code> 用一句话：“Teaches coding agents to drive a physical iPhone or iPad with the device-input CLI: touch, keyboard and hardware-button input over CoreDevice remote HID.”</p>
+  <p><code>AGENTS.md</code> 要点：<code>swift test</code>（真机测试要 <code>DEVICE_INPUT_TEST_DEVICE</code>）；Xcode 升级后 <code>Scripts/GenerateCoreDeviceStub.sh verify</code>；插件的唯一副本在 <code>AgentPlugins/device-input/</code>，改 skill 时两份 <code>plugin.json</code> 的 <code>version</code> 同时加一；校验命令；目录名不用 <code>plugins/</code>；提案与文档同批次。</p>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性（source compatibility）</h3>
+  <p>纯新增：不动 Swift 代码。</p>
+  <h3>ABI 兼容性（条件项）</h3>
+  <p>不适用 —— 本库以 SPM 源码分发，使用方每次重新编译；本提案不改代码。</p>
+  <h3>下游影响</h3>
+  <p>无代码下游。安装了插件的 Claude Code 与 Codex 会话会多一个可触发的 skill。</p>
+  <h3>文档与示例</h3>
+  <p>README 加安装一节；skill 引用使用指南。</p>
+</section>
+
+<section id="evolution">
+  <h2>API 演进与废弃策略</h2>
+  <p>插件 <code>version</code> 从 0.1.0 起，每次改 skill 两份 <code>plugin.json</code> 同时提升；与库的版本号独立，库发版时不强制对齐。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong>插件骨架</strong> —— 改动地图第 1–4 行
+      <ul>
+        <li>行为：<code>claudePluginValidatePassesForThePluginDirectory</code></li>
+        <li>行为：<code>claudeMarketplaceValidatePassesInStrictMode</code></li>
+        <li>行为：<code>codexManifestListsTheSkillsDirectory</code></li>
+      </ul>
+    </li>
+    <li><strong>skill 正文</strong> —— 改动地图第 5–6 行
+      <ul>
+        <li>行为：<code>skillFrontmatterHasOnlyNameAndDescription</code>（<code>quick_validate.py</code> 通过）</li>
+        <li>行为：<code>everyCommandInTheSkillMatchesDeviceInputHelp</code></li>
+        <li>行为：<code>noPreExecutionBlockAppearsInTheSkill</code></li>
+      </ul>
+    </li>
+    <li><strong>仓库指令、README 与全局索引</strong> —— 改动地图第 7–8、11 行
+      <ul>
+        <li>行为：<code>agentsFileStatesTheVersionBumpRule</code></li>
+        <li>行为：<code>readmeShowsInstallCommandsForBothTools</code></li>
+      </ul>
+    </li>
+  </ol>
+  <div class="callout callout-warning">
+    <p><strong>收尾时必须判断两件事</strong>：要不要配套专题文章（预计不需要，skill 本身就是使用文档）；有没有新术语（预计没有）。结论写进决策日志。</p>
+  </div>
+</section>
+
+<section id="research">
+  <h2>前期调研</h2>
+  <details>
+    <summary>范例布局（MachOSwiftSection <code>main</code>，提案 0051-agent-plugin）</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>.claude-plugin/marketplace.json</code>（Claude Code）：<code>name</code>、<code>owner</code>、<code>metadata.description</code>、<code>plugins[{name, source: "./AgentPlugins/&lt;plugin&gt;", description}]</code>。</li>
+        <li><code>.agents/plugins/marketplace.json</code>（Codex）：<code>name</code>、<code>interface.displayName</code>、<code>plugins[{name, source: {source: "local", path}, policy: {installation: "AVAILABLE", authentication: "ON_INSTALL"}, category: "Developer Tools"}]</code>。</li>
+        <li><code>AgentPlugins/&lt;plugin&gt;/.claude-plugin/plugin.json</code>：<code>name</code>、<code>version</code>、<code>description</code>、<code>author</code>、<code>homepage</code>、<code>repository</code>、<code>license</code>、<code>keywords</code>。</li>
+        <li><code>AgentPlugins/&lt;plugin&gt;/.codex-plugin/plugin.json</code>：同上，再加 <code>"skills": "./skills/"</code> 与 <code>interface</code>（<code>displayName</code>、<code>shortDescription</code>、<code>longDescription</code>、<code>developerName</code>、<code>category</code>、<code>capabilities</code>、<code>websiteURL</code>、<code>defaultPrompt</code>）。</li>
+        <li>skill 在 <code>AgentPlugins/&lt;plugin&gt;/skills/&lt;skill&gt;/SKILL.md</code>，frontmatter 只有 <code>name</code> 与 <code>description</code>。</li>
+        <li>目录叫 <code>AgentPlugins/</code> 而不是 <code>plugins/</code>：在不区分大小写的磁盘上 <code>plugins/</code> 与 SwiftPM 的 <code>Plugins/</code> 冲突。</li>
+        <li>仓库的 <code>AGENTS.md</code> 写明插件维护规则，<code>CLAUDE.md</code> 是指向它的符号链接。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>语言、校验、更新机制、安装与 skill 正文的依据</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>语言</strong>：全局规则规定随库以插件发布的 skill 是对外文档，保持英文。</li>
+        <li><strong>校验</strong>：Claude 侧 <code>claude plugin validate &lt;插件目录&gt;</code> 与 <code>claude plugin validate .claude-plugin/marketplace.json --strict</code>，按全局规则改用 <code>claude-isolated</code> 运行；Codex 侧本机没有 <code>plugin-creator</code> 的 <code>validate_plugin.py</code>，只有 <code>~/.codex/skills/.system/skill-creator/scripts/quick_validate.py</code> 能校验 skill 的 frontmatter。</li>
+        <li><strong>更新机制</strong>：两个工具都只在插件 <code>version</code> 变化时更新已安装的插件，所以改 skill 必须同时提升两份 <code>plugin.json</code> 的 <code>version</code>。</li>
+        <li><strong>安装</strong>：Claude Code 在每个账号的会话里用 <code>/plugin</code>（<code>claude plugin</code> 命令行忽略 <code>CLAUDE_CONFIG_DIR</code>）；Codex 用 <code>codex plugin marketplace add &lt;owner/repo&gt;</code> 再 <code>codex plugin add &lt;plugin&gt;@&lt;marketplace&gt;</code>。仓库是私有的，安装依赖本机 git 能访问 <code>Mx-Iris/swift-device-input</code>（<strong>推测</strong>可行：两台 Mac 的 git 都已登录该账号，未实测私有 marketplace）。</li>
+        <li><strong>skill 正文的依据</strong>：0001 的使用指南 <code>Guides/CommandLineUsage.md</code>、实现说明与决策日志中的真机冒烟记录（2026-11-20，iOS 27.2.1 的 iPhone 11）。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="alternatives">
+  <h2>替代方案考量</h2>
+  <details>
+    <summary>4 个方案，3 个否决，1 个暂缓</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>放进全局 <code>Skills/</code></strong>：只服务本机两个工具，库的其他使用者拿不到，也违反全局“随库插件”的规定。否决。</li>
+        <li><strong>只写进 README，不做 skill</strong>：agent 不会主动读别的仓库的 README，起不到让它及时浮现的作用。否决。</li>
+        <li><strong>在全局指令里加一条“真机用 device-input”</strong>：常驻指令最贵，且 skill 的触发词已够用；先不加（见非目标）。</li>
+        <li><strong>skill 写中文</strong>：全局规则规定随库插件的 skill 是对外文档，保持英文。否决。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>1 条，最近一条：Created as Draft</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-11-23</td><td>Created as Draft</td><td>用户要求为 <code>device-input</code> 写一个 skill，选定“用 device-input 操控真机”这一主题；按全局规定，用户自己工具的 skill 以随库插件发布，写英文</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

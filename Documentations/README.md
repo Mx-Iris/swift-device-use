@@ -9,3 +9,4 @@
 | [Glossary.md](Glossary.md) | 术语表：远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework |
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
+| [Evolutions/draft-agent-plugin.md](Evolutions/draft-agent-plugin.md) | 提案：随库发布 agent 插件 `device-input`，教 agent 用命令行操控真机 |
