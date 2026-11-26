@@ -10,3 +10,4 @@
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
 | [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-input`，教 agent 用命令行操控真机 |
+| [Evolutions/draft-run-script.md](Evolutions/draft-run-script.md) | 提案（草稿）：`device-input run` 从脚本读多步输入，一次连接按序执行 |

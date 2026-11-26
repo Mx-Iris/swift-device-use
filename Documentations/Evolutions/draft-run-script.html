@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - device-input run：一次连接连续执行多步输入</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> <code>device-input run</code>：一次连接连续执行多步输入</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-11-26</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-run-script.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#alternatives">替代方案</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>给命令行加一个子命令 <code>device-input run [&lt;script&gt;]</code>：从文件或标准输入读一份脚本，一行一步，每行的写法就是现有子命令去掉 <code>device-input</code> 前缀（<code>tap 509 818</code>、<code>type "hello"</code>、<code>key return</code>……），另加一个只在脚本里有的 <code>wait &lt;seconds&gt;</code>。整份脚本先全部解析、校验，有错就以退出码 64 报出行号，不连设备、不发任何输入；校验通过后只建一次 <code>InputSession</code>，按顺序执行每一步，遇到第一个失败的步骤就停下，报告失败的行号与已完成的步数。<code>--device</code>、<code>--json</code> 只写在 <code>run</code> 上，对整份脚本生效。库 <code>DeviceInput</code> 的公开 API 不变；命令行内部把每个输入子命令的动作抽成“在给定会话上执行”的 <code>InputStep</code>，单条命令和脚本共用这一份实现。</p>
+  <div class="callout callout-note">
+    <p class="callout-title">用户已定</p>
+    <p>先做一次性批处理；后台常驻进程（像 sim-use 的 <code>daemon</code>）以后另写提案，复用本提案的 <code>InputStep</code>。</p>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <ol>
+    <li><strong>新子命令 <code>device-input run [&lt;script&gt;]</code></strong>。<code>&lt;script&gt;</code> 是脚本文件路径；省略或写 <code>-</code> 时读标准输入。选项只有 <code>--device</code>、<code>--json</code>（以及隐藏的 <code>--settle-duration</code>），对整份脚本生效。</li>
+    <li><strong>脚本格式</strong>：一行一步，写法与现有子命令相同，只是不写 <code>device-input</code> 前缀。
+      <ul>
+        <li>可用的步骤：<code>tap</code>、<code>long-press</code>、<code>swipe</code>、<code>pinch</code>、<code>rotate</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code>，参数与选项（<code>--space</code>、<code>--duration</code>、<code>--scale</code>、<code>--radians</code>、<code>--modifiers</code>、<code>--</code>）与同名子命令完全一致。</li>
+        <li>另有 <code>wait &lt;seconds&gt;</code>：暂停给定秒数，不发输入，用于等动画或页面加载。</li>
+        <li>拆词照 POSIX shell，但不做任何展开：空格与制表符分词；单引号内原样；双引号内只有 <code>\"</code> 与 <code>\\</code> 是转义；引号外的反斜杠转义下一个字符；不在引号里、位于词首的 <code>#</code> 起到行尾都是注释。空行与纯注释行跳过。没有变量、通配符、命令替换、续行。</li>
+        <li>步骤里不能写 <code>--device</code>、<code>--json</code>、<code>--settle-duration</code>（它们属于整份脚本，写在 <code>run</code> 上），也不能用 <code>--stdin</code>（标准输入可能正是脚本本身）；<code>devices</code>、<code>run</code>、<code>help</code> 不是步骤。</li>
+      </ul>
+    </li>
+    <li><strong>先校验，再连接</strong>：整份脚本解析、校验通过后才建会话。任何一行有错（拆词失败、未知步骤、参数错误、上一条里禁止的写法），或脚本没有任何步骤、文件读不到，都以退出码 64 报出“line N: …”，一个输入都不发。</li>
+    <li><strong>执行</strong>：只建一次 <code>InputSession</code>；按顺序执行，每步照旧以 barrier 加稳定时间结束，所以下一步开始时上一步已经送达。遇到第一个失败的步骤就停下，后面的步骤不发，退出码 1。手指与按键的收尾沿用库已有的保证（失败时抬起已按下的手指和键）。</li>
+    <li><strong>输出</strong>：
+      <ul>
+        <li>不带 <code>--json</code>：每完成一步，往标准输出打印一行 <code>line N: &lt;detail&gt;</code>（<code>detail</code> 与同名子命令的描述相同），全部完成后打印 <code>Ran K steps on &lt;device&gt;.</code>。失败时往标准错误打印 <code>Error: line N: &lt;message&gt; (M of K steps ran.)</code>；建会话就失败的，照单条命令打印 <code>Error: &lt;message&gt;</code>。</li>
+        <li>带 <code>--json</code>：结束时打印一个信封。成功：<code>{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}</code>。失败：<code>{"error": {"code", "completedSteps", "line", "message"}, "ok": false}</code>；建会话就失败的没有 <code>line</code> 与 <code>completedSteps</code>，与单条命令的失败信封完全相同。</li>
+      </ul>
+    </li>
+    <li><strong>命令行内部重构</strong>：每个输入子命令遵循新协议 <code>InputStep</code>，把动作搬进 <code>perform(on: InputSession) async throws -&gt; String</code>；<code>run()</code> 只剩一行，交给改写后的 <code>performInput(_:)</code>。单条命令的参数、输出、退出码一概不变。</li>
+    <li><strong>版本号</strong>：命令行 <code>version</code> 从 <code>0.1.0</code> 提到 <code>0.2.0</code>，让 agent 用 <code>device-input --version</code> 判断有没有 <code>run</code>；skill 改动，插件两份 <code>plugin.json</code> 的 <code>version</code> 同步从 <code>0.1.0</code> 提到 <code>0.2.0</code>。</li>
+  </ol>
+  <h3>示例</h3>
+<pre><code>device-input run --device "Lab iPhone" &lt;&lt;'EOF'
+# Search for a city in Maps
+tap 414 120
+type "San Francisco"
+key return
+wait 1.5
+swipe 414 1500 414 600      # scroll the results
+EOF</code></pre>
+<pre><code>line 2: Tapped pixel (414.0, 120.0)
+line 3: Typed 13 characters
+line 4: Pressed key return
+line 5: Waited 1.5 seconds
+line 6: Swiped from pixel (414.0, 1500.0) to pixel (414.0, 600.0)
+Ran 5 steps on Lab iPhone.</code></pre>
+  <h3>非目标</h3>
+  <ul>
+    <li>后台常驻进程（<code>daemon</code>）：用户决定以后另写提案，复用本提案的 <code>InputStep</code>。</li>
+    <li>变量、循环、条件，以及“等某个元素出现再继续”：<code>device-input</code> 不读屏幕，没有判断条件的依据；要看结果就分成几段脚本，中间截图。</li>
+    <li>截图步骤：截图继续交给 <code>devicectl device capture screenshot</code> 或 sim-use。</li>
+    <li>失败后继续执行（<code>--keep-going</code>）：后面的步骤通常依赖前面步骤造成的界面状态，失败后继续多半点错地方。</li>
+    <li>整份脚本共用的 <code>--space</code>：每行照旧各写各的 <code>--space</code>。</li>
+    <li>一份脚本里操作多台设备。</li>
+    <li>库 <code>DeviceInput</code> 的新 API：库的调用方本来就能复用会话。</li>
+    <li>Ctrl-C 中断时的收尾：单条命令被中断也一样不收尾，是原有行为，不在本提案里改。</li>
+  </ul>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <h3>改了什么</h3>
+  <div class="figure">
+  <svg viewBox="0 0 1000 430" role="img" aria-label="What changes in DeviceInputCommand">
+    <rect class="group" x="10" y="10" width="640" height="410" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceInputCommand</text>
+    <rect class="box-changed" x="25" y="42" width="285" height="44" rx="6"/><text x="35" y="60">DeviceInputCommandLine (@main)</text><text class="caption" x="35" y="77">subcommands += RunCommand; version 0.2.0</text>
+    <rect class="box-kept" x="25" y="96" width="285" height="34" rx="6"/><text x="35" y="118">DevicesCommand</text>
+    <rect class="box-changed" x="25" y="140" width="285" height="44" rx="6"/><text x="35" y="158">TapCommand … PasteCommand (9)</text><text class="caption" x="35" y="175">conform to InputStep; body -&gt; perform(on:)</text>
+    <rect class="box-added" x="25" y="194" width="285" height="44" rx="6"/><text x="35" y="212">RunCommand</text><text class="caption" x="35" y="229">read -&gt; parse -&gt; one session -&gt; run</text>
+    <rect class="box-changed" x="25" y="248" width="285" height="44" rx="6"/><text x="35" y="266">CommandOutput</text><text class="caption" x="35" y="283">+ line, completedSteps; + ScriptResult</text>
+
+    <rect class="box-added" x="345" y="42" width="290" height="44" rx="6"/><text x="355" y="60">InputStep (protocol)</text><text class="caption" x="355" y="77">perform(on: InputSession) -&gt; String</text>
+    <rect class="box-changed" x="345" y="96" width="290" height="44" rx="6"/><text x="355" y="114">performInput(_ step:)</text><text class="caption" x="355" y="131">was (action, options, closure)</text>
+
+    <rect class="group" x="335" y="152" width="305" height="258" rx="10"/>
+    <text class="group-label" x="347" y="172">Script/</text>
+    <rect class="box-added" x="345" y="184" width="285" height="44" rx="6"/><text x="355" y="202">ScriptTokenizer</text><text class="caption" x="355" y="219">shell-style words, no expansion</text>
+    <rect class="box-added" x="345" y="246" width="285" height="58" rx="6"/><text x="355" y="264">InputScript</text><text class="caption" x="355" y="281">lines -&gt; [Step], checked first</text><text class="caption" x="355" y="296">ScriptStepParser + WaitStep</text>
+    <rect class="box-added" x="345" y="322" width="285" height="44" rx="6"/><text x="355" y="340">ScriptRunner</text><text class="caption" x="355" y="357">in order; first failure stops</text>
+
+    <rect class="group" x="680" y="10" width="310" height="120" rx="10"/>
+    <text class="group-label" x="692" y="30">DeviceInput (library)</text>
+    <rect class="box-kept" x="695" y="42" width="280" height="44" rx="6"/><text x="705" y="60">InputSession</text><text class="caption" x="705" y="77">unchanged</text>
+
+    <path class="arrow arrow-weak" d="M 310 156 L 345 70"/>
+    <path class="arrow" d="M 310 172 L 345 120"/>
+    <path class="arrow" d="M 310 210 L 345 270"/>
+    <path class="arrow" d="M 310 226 L 345 340"/>
+    <path class="arrow" d="M 487 246 L 487 228"/>
+    <path class="arrow" d="M 635 112 L 695 74"/>
+    <path class="arrow" d="M 630 340 L 760 86"/>
+  </svg>
+  </div>
+  <p class="figure-caption">虚线箭头：九个输入命令遵循 <code>InputStep</code>；实线：调用关系。库 <code>DeviceInput</code> 不改。</p>
+
+  <h3><code>device-input run</code> 的流程</h3>
+  <div class="figure">
+  <svg viewBox="0 0 1000 410" role="img" aria-label="Flow of device-input run">
+    <rect class="box-kept" x="20" y="20" width="300" height="44" rx="6"/><text x="30" y="38">read script</text><text class="caption" x="30" y="55">file, or stdin when omitted / "-"</text>
+    <rect class="box-added" x="20" y="94" width="300" height="58" rx="6"/><text x="30" y="112">InputScript(parsing:)</text><text class="caption" x="30" y="129">per line: ScriptTokenizer.words -&gt;</text><text class="caption" x="30" y="144">ScriptStepParser.parseAsRoot -&gt; checks</text>
+    <rect class="box-kept" x="20" y="182" width="300" height="44" rx="6"/><text x="30" y="200">InputSession(device:configuration:)</text><text class="caption" x="30" y="217">~1 s, once per run</text>
+    <rect class="box-added" x="20" y="256" width="300" height="58" rx="6"/><text x="30" y="274">ScriptRunner.run(script)</text><text class="caption" x="30" y="291">.input -&gt; step.perform(on: session)</text><text class="caption" x="30" y="306">.wait  -&gt; clock.sleep(for:)</text>
+
+    <rect class="box-changed" x="460" y="94" width="270" height="44" rx="6"/><text x="470" y="112">exit 64, nothing sent</text><text class="caption" x="470" y="129">"line N: …" on stderr</text>
+    <rect class="box-changed" x="460" y="182" width="270" height="44" rx="6"/><text x="470" y="200">exit 1</text><text class="caption" x="470" y="217">same output as a single command</text>
+    <rect class="box-changed" x="460" y="256" width="270" height="58" rx="6"/><text x="470" y="274">exit 1, stop</text><text class="caption" x="470" y="291">error carries line + completedSteps</text><text class="caption" x="470" y="306">later steps are not sent</text>
+    <rect class="box-added" x="20" y="350" width="300" height="44" rx="6"/><text x="30" y="368">exit 0</text><text class="caption" x="30" y="385">"line N: …" per step, or one JSON</text>
+
+    <path class="arrow" d="M 170 64 L 170 94"/>
+    <path class="arrow" d="M 170 152 L 170 182"/>
+    <path class="arrow" d="M 170 226 L 170 256"/>
+    <path class="arrow" d="M 320 116 L 460 116"/><text class="caption" x="335" y="108">syntax error</text>
+    <path class="arrow" d="M 320 204 L 460 204"/><text class="caption" x="335" y="196">connect fails</text>
+    <path class="arrow" d="M 320 285 L 460 285"/><text class="caption" x="335" y="277">step throws</text>
+    <path class="arrow" d="M 170 314 L 170 350"/>
+  </svg>
+  </div>
+
+  <h3>耗时对比（五步操作，每步约 0.2 秒）</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>方式</th><th>估算</th><th>建会话次数</th></tr></thead>
+    <tbody>
+      <tr><td>5 条 <code>device-input &lt;step&gt;</code></td><td class="numeric">5 × (0.95 s + 0.2 s) ≈ 5.8 s</td><td class="numeric">5</td></tr>
+      <tr><td>1 条 <code>device-input run</code></td><td class="numeric">0.95 s + 5 × 0.2 s ≈ 2.0 s</td><td class="numeric">1</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td class="numeric">1</td><td><code>Sources/DeviceInputCommand/InputStep.swift</code> · <code>InputStep</code></td><td><span class="tag tag-added">新增</span></td><td>协议：<code>options</code>、<code>readsStandardInput</code>、<code>perform(on:)</code>，加 <code>actionName</code> 默认实现</td><td>单条命令与脚本共用一份动作实现</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">2</td><td><code>Sources/DeviceInputCommand/CommandOutput.swift</code> · <code>performInput</code></td><td><span class="tag tag-changed">修改</span></td><td>从“动作名 + 闭包”改为接受一个 <code>InputStep</code>；搬进 <code>InputStep.swift</code></td><td>去掉 9 份重复的闭包写法</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">3</td><td><code>Commands/TouchCommands.swift</code> · <code>TapCommand</code> … <code>RotateCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>遵循 <code>InputStep</code>，闭包体搬进 <code>perform(on:)</code></td><td>同上</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">4</td><td><code>Commands/KeyboardCommands.swift</code> · <code>TypeCommand</code>、<code>PasteCommand</code>、<code>KeyCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>同上；<code>type</code>、<code>paste</code> 的 <code>readsStandardInput</code> 返回 <code>stdin</code>，读标准输入挪进 <code>perform(on:)</code></td><td>同上</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">5</td><td><code>Commands/ButtonCommand.swift</code> · <code>ButtonCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>同上</td><td>同上</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">6</td><td><code>Script/ScriptTokenizer.swift</code> · <code>ScriptTokenizer</code></td><td><span class="tag tag-added">新增</span></td><td>按提议方案第 2 条把一行拆成词</td><td>脚本行要拆成 ArgumentParser 能吃的数组</td><td class="numeric">2</td></tr>
+      <tr><td class="numeric">7</td><td><code>Script/InputScript.swift</code> · <code>InputScript</code>、<code>ScriptSyntaxError</code>、<code>ScriptStepParser</code>、<code>WaitStep</code></td><td><span class="tag tag-added">新增</span></td><td>逐行拆词、用只含输入命令加 <code>wait</code> 的根解析、检查禁止的写法，得到 <code>[InputScript.Step]</code></td><td>先校验后连接</td><td class="numeric">2</td></tr>
+      <tr><td class="numeric">8</td><td><code>Script/ScriptRunner.swift</code> · <code>ScriptRunner</code>、<code>StepResult</code>、<code>ScriptFailure</code></td><td><span class="tag tag-added">新增</span></td><td>在一个会话上按序执行，<code>wait</code> 走注入的时钟，第一个失败即停，带上行号与已完成步骤</td><td>执行逻辑独立于命令，测试注入记录会话与立即时钟</td><td class="numeric">3</td></tr>
+      <tr><td class="numeric">9</td><td><code>Commands/RunCommand.swift</code> · <code>RunCommand</code></td><td><span class="tag tag-added">新增</span></td><td>读脚本、解析、建会话、执行、输出</td><td>新子命令</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">10</td><td><code>CommandOutput.swift</code> · <code>CommandEnvelope.Failure</code>、<code>ScriptResult</code></td><td><span class="tag tag-changed">修改</span> <span class="tag tag-added">新增</span></td><td><code>Failure</code> 加可选的 <code>line</code>、<code>completedSteps</code>（为 <code>nil</code> 时不编码）；新增 <code>ScriptResult { device, steps }</code></td><td><code>run</code> 的 JSON 输出</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">11</td><td><code>DeviceInputCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>子命令列表加 <code>RunCommand</code>；<code>version</code> 改 <code>0.2.0</code></td><td>注册新命令、标出新版本</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">12</td><td><code>Tests/DeviceInputCommandTests/InputStepTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>各命令的 <code>perform(on:)</code> 在记录会话上发出的事件</td><td>重构不改行为</td><td class="numeric">1</td></tr>
+      <tr><td class="numeric">13</td><td><code>Tests/DeviceInputCommandTests/ScriptTokenizerTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>拆词规则</td><td>第 2 步的行为清单</td><td class="numeric">2</td></tr>
+      <tr><td class="numeric">14</td><td><code>Tests/DeviceInputCommandTests/InputScriptParsingTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>解析与校验规则</td><td>同上</td><td class="numeric">2</td></tr>
+      <tr><td class="numeric">15</td><td><code>Tests/DeviceInputCommandTests/ScriptRunnerTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>执行顺序、<code>wait</code>、失败即停</td><td>第 3 步的行为清单</td><td class="numeric">3</td></tr>
+      <tr><td class="numeric">16</td><td><code>Tests/DeviceInputCommandTests/CommandLineParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>run</code> 的参数解析与输出渲染用例；原有用例不动</td><td>第 4 步的行为清单</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">17</td><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“连续执行多步：<code>run</code>”一节；“深入”里的耗时说明指向 <code>run</code></td><td>使用指南</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">18</td><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>模块结构加 <code>InputStep</code> 与 <code>Script/</code>；验证一节记录真机冒烟结果</td><td>实现说明</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">19</td><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记“输入脚本（input script）”</td><td>新术语</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">20</td><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令列表加 <code>run</code>，补一个 heredoc 示例</td><td>对外文档</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">21</td><td><code>AgentPlugins/device-input/skills/device-input-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令清单加 <code>run</code> 与脚本格式；工作循环里说明“已知的固定几步用 <code>run</code>，看结果前分段”</td><td>agent 用法</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">22</td><td><code>…/references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“Every command takes about a second”改为指向 <code>run</code></td><td>同上</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">23</td><td><code>AgentPlugins/device-input/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td><code>version</code> 0.1.0 → 0.2.0</td><td>两个工具只在版本变化时更新插件</td><td class="numeric">5</td></tr>
+      <tr><td class="numeric">24</td><td><code>Documentations/Evolutions/README.md</code>、<code>Documentations/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记本提案</td><td>文档索引</td><td class="numeric">起草时</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary><code>InputStep</code> 与命令的改法</summary>
+    <div class="details-body">
+<pre><code>import ArgumentParser
+import DeviceInput
+
+/// One input action of the command line: a subcommand on its own, or one line of a `run` script.
+protocol InputStep: ParsableCommand {
+    /// The session options given with the step. Inside a script they stay at their defaults.
+    var options: SessionOptions { get }
+    /// Whether the step reads its text from standard input, which a script cannot offer.
+    var readsStandardInput: Bool { get }
+    /// Sends the step's input through `session` and describes what it did, such as
+    /// "Tapped pixel (509.0, 818.0)".
+    func perform(on session: InputSession) async throws -&gt; String
+}
+
+extension InputStep {
+    var readsStandardInput: Bool { false }
+
+    /// The name results report, the same as the subcommand's name.
+    static var actionName: String { configuration.commandName ?? String(describing: Self.self) }
+}
+
+/// Starts a session, performs one step and prints the outcome. Failures print to standard error (or as
+/// JSON to standard output with `--json`) and exit with status 1.
+func performInput(_ step: some InputStep) async throws</code></pre>
+<pre><code>struct TapCommand: AsyncParsableCommand, InputStep {
+    static let configuration = CommandConfiguration(commandName: "tap", abstract: "Touch the screen briefly at a point.")
+
+    @OptionGroup var location: LocationArguments
+    @OptionGroup var options: SessionOptions
+
+    func perform(on session: InputSession) async throws -&gt; String {
+        let location = location.location
+        try await session.tap(at: location)
+        return "Tapped \(location)"
+    }
+
+    func run() async throws {
+        try await performInput(self)
+    }
+}</code></pre>
+      <p><code>run()</code> 每个命令显式写一行，不靠协议扩展提供默认实现：<code>ParsableCommand</code> 自带一个打印帮助的默认 <code>run()</code>，再加一个约束扩展的默认实现容易选错重载。<code>TypeCommand.perform(on:)</code> 里写 <code>let text = try text ?? readStandardInput()</code>，<code>readsStandardInput</code> 返回 <code>stdin</code>；脚本里 <code>--stdin</code> 在解析时就被拒绝，执行时一定走参数。</p>
+    </div>
+  </details>
+  <details>
+    <summary>拆词</summary>
+    <div class="details-body">
+<pre><code>enum ScriptTokenizer {
+    struct Failure: Error, Equatable {
+        var message: String
+    }
+
+    /// Splits one script line into words like a POSIX shell that performs no expansion: blanks separate
+    /// words, single quotes keep everything, double quotes let `\"` and `\\` escape, a backslash outside
+    /// quotes keeps the next character, and an unquoted `#` at the start of a word comments out the rest
+    /// of the line. Adjacent quoted and unquoted pieces form one word.
+    static func words(in line: Substring) throws(Failure) -&gt; [String]
+}</code></pre>
+      <ul>
+        <li>行按 <code>\n</code> 切分，行尾的 <code>\r</code> 去掉（兼容 CRLF）。</li>
+        <li><code>""</code> 与 <code>''</code> 产生一个空词（<code>type ""</code> 与单条命令 <code>device-input type ""</code> 行为相同）。</li>
+        <li>未闭合的引号、行尾孤立的反斜杠报错：<code>unterminated double quote</code>、<code>unterminated single quote</code>、<code>backslash at the end of the line</code>。</li>
+        <li>双引号里的 <code>\n</code> 不是换行，与 shell 一致（单条命令 <code>device-input type "a\nb"</code> 也是原样传反斜杠和 n）；要换行用 <code>key return</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>解析与校验</summary>
+    <div class="details-body">
+<pre><code>/// A `run` script, parsed and checked before anything is sent.
+struct InputScript {
+    struct Step {
+        enum Action {
+            case input(any InputStep)
+            case wait(Duration)
+        }
+
+        /// The line of the script the step came from, counting from 1.
+        var lineNumber: Int
+        var action: Action
+    }
+
+    var steps: [Step]
+
+    /// Parses every line; throws for the first line that is not a valid step.
+    init(parsing text: String) throws(ScriptSyntaxError)
+}
+
+struct ScriptSyntaxError: Error, Equatable, CustomStringConvertible {
+    var lineNumber: Int
+    var message: String
+
+    var description: String { "line \(lineNumber): \(message)" }
+}
+
+/// The root that parses one script line: the input commands plus `wait`, and nothing else.
+struct ScriptStepParser: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "step",
+        subcommands: [
+            TapCommand.self, LongPressCommand.self, SwipeCommand.self, PinchCommand.self, RotateCommand.self,
+            ButtonCommand.self, TypeCommand.self, KeyCommand.self, PasteCommand.self, WaitStep.self,
+        ])
+}
+
+/// `wait &lt;seconds&gt;`: pauses a script without sending input. Only scripts have it.
+struct WaitStep: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "wait", abstract: "Pause the script.")
+
+    @Argument(help: "How long to wait, in seconds.")
+    var seconds: Double
+
+    func validate() throws {
+        _ = try secondsDuration(seconds, optionName: "wait")
+    }
+}</code></pre>
+      <p>每一行的处理顺序与报错文字：</p>
+      <ol>
+        <li>拆词；失败 → <code>line N: &lt;tokenizer message&gt;</code>。</li>
+        <li>词为空（空行、纯注释）→ 跳过。</li>
+        <li>第一个词不是步骤名 → <code>line N: unknown step "devices"; steps are tap, long-press, swipe, pinch, rotate, button, type, key, paste, wait</code>。</li>
+        <li><code>ScriptStepParser.parseAsRoot(words)</code>；<code>--help</code> 之类的 <code>CleanExit</code> → <code>line N: help is not available inside a script; run device-input help &lt;command&gt;</code>；其他错误 → <code>line N: </code> 加 <code>ScriptStepParser.message(for: error)</code>。</li>
+        <li>结果是 <code>WaitStep</code> → <code>.wait(.seconds(seconds))</code>；是 <code>InputStep</code> → 再检查：
+          <ul>
+            <li><code>options.device != nil</code>、<code>options.json</code>、<code>options.settleDuration != nil</code> → <code>line N: --device, --json and --settle-duration apply to the whole script; give them to device-input run</code>。</li>
+            <li><code>readsStandardInput</code> → <code>line N: --stdin is not available inside a script; write the text on the line</code>。</li>
+          </ul>
+        </li>
+        <li>所有行处理完，<code>steps</code> 为空 → 由 <code>RunCommand</code> 报 <code>The script has no steps.</code>。</li>
+      </ol>
+    </div>
+  </details>
+  <details>
+    <summary>执行</summary>
+    <div class="details-body">
+<pre><code>/// What one finished step reports.
+struct StepResult: Encodable, Equatable {
+    var line: Int
+    var action: String
+    var detail: String
+}
+
+/// A step that failed, with the steps that ran before it.
+struct ScriptFailure: Error {
+    var lineNumber: Int
+    var underlyingError: any Error
+    var completedSteps: [StepResult]
+}
+
+/// Runs a script's steps in order on one session and stops at the first that fails.
+struct ScriptRunner {
+    var session: InputSession
+    var clock: any Clock&lt;Duration&gt;
+    /// Called after each step finishes, in order; the human-readable output prints from here.
+    var stepFinished: (StepResult) -&gt; Void = { _ in }
+
+    func run(_ script: InputScript) async throws(ScriptFailure) -&gt; [StepResult]
+}</code></pre>
+      <ul>
+        <li><code>.input(step)</code> → <code>try await step.perform(on: session)</code>，<code>action</code> 取 <code>type(of: step).actionName</code>。</li>
+        <li><code>.wait(duration)</code> → <code>try await clock.sleep(for: duration)</code>，<code>action</code> 为 <code>"wait"</code>，<code>detail</code> 为 <code>"Waited \(duration)"</code>。</li>
+        <li>任一步抛错 → 包成 <code>ScriptFailure(lineNumber:underlyingError:completedSteps:)</code> 抛出，不再执行后面的步骤。手指、按键的收尾由 <code>InputSession</code> 内部保证。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary><code>RunCommand</code></summary>
+    <div class="details-body">
+<pre><code>struct RunCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "run",
+        abstract: "Run a script of input steps over one connection.",
+        discussion: """
+            Each line is one step, written like a device-input subcommand without the "device-input" \
+            prefix: tap, long-press, swipe, pinch, rotate, button, type, key, paste, plus `wait &lt;seconds&gt;`. \
+            Words split like a shell without expansions; `#` starts a comment. The whole script is checked \
+            before anything is sent, and the run stops at the first step that fails. --device and --json \
+            apply to the whole script.
+            """)
+
+    @Argument(help: "The script file. Omit it or pass - to read standard input.")
+    var scriptPath: String?
+
+    @OptionGroup var options: SessionOptions
+
+    func run() async throws
+}</code></pre>
+      <ol>
+        <li>读脚本文本：<code>scriptPath</code> 为 <code>nil</code> 或 <code>"-"</code> → <code>readStandardInput()</code>；否则 <code>String(contentsOf: URL(filePath: scriptPath), encoding: .utf8)</code>，失败 → <code>ValidationError("Cannot read the script at &lt;path&gt;: &lt;reason&gt;")</code>。</li>
+        <li><code>InputScript(parsing:)</code>，<code>ScriptSyntaxError</code> → <code>ValidationError(error.description)</code>；<code>steps</code> 为空 → <code>ValidationError("The script has no steps.")</code>。以上都以退出码 64 结束，此时还没建会话。</li>
+        <li>建 <code>InputSession(device: options.device, configuration: options.configuration)</code>；失败照单条命令输出，退出码 1。</li>
+        <li><code>ScriptRunner(session:clock: ContinuousClock(), stepFinished:)</code> 执行。不带 <code>--json</code> 时 <code>stepFinished</code> 打印 <code>line N: &lt;detail&gt;</code>；带 <code>--json</code> 时不打印，结束后一次输出。</li>
+        <li>成功：不带 <code>--json</code> 打印 <code>Ran K steps on &lt;device&gt;.</code>；带 <code>--json</code> 打印 <code>CommandEnvelope(ok: true, data: ScriptResult(device:steps:))</code>。</li>
+        <li><code>ScriptFailure</code>：不带 <code>--json</code> 往标准错误打印 <code>Error: line N: &lt;message&gt; (M of K steps ran.)</code>；带 <code>--json</code> 打印失败信封，<code>error</code> 带 <code>line</code> 与 <code>completedSteps</code>（数字）。退出码 1。</li>
+      </ol>
+    </div>
+  </details>
+  <details>
+    <summary>JSON 信封</summary>
+    <div class="details-body">
+<pre><code>struct CommandEnvelope&lt;Payload: Encodable&gt;: Encodable {
+    struct Failure: Encodable, Equatable {
+        var code: String
+        var message: String
+        /// The script line that failed; only `run` sets it.
+        var line: Int? = nil
+        /// How many steps finished before the failure; only `run` sets it.
+        var completedSteps: Int? = nil
+    }
+
+    var ok: Bool
+    var data: Payload?
+    var error: Failure?
+}
+
+/// What `run` reports on success.
+struct ScriptResult: Encodable, Equatable {
+    var device: String
+    var steps: [StepResult]
+}</code></pre>
+      <p>合成的 <code>Encodable</code> 对可选属性用 <code>encodeIfPresent</code>，为 <code>nil</code> 时不出现这个键，所以单条命令的 JSON 一字不变（现有的 <code>CommandLineOutputTests</code> 两条 JSON 断言兜底）。成功与失败的样例：</p>
+<pre><code>{"data":{"device":"Lab iPhone","steps":[{"action":"tap","detail":"Tapped pixel (414.0, 120.0)","line":2},{"action":"wait","detail":"Waited 1.5 seconds","line":5}]},"ok":true}
+{"error":{"code":"locationOutOfBounds","completedSteps":3,"line":6,"message":"…"},"ok":false}</code></pre>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <ul>
+    <li><strong>每条命令约 1 秒，几乎全花在建会话上</strong>：<code>performInput</code>（<code>Sources/DeviceInputCommand/CommandOutput.swift:54</code>）每次都新建 <code>InputSession</code>（同文件第 60 行），依次列设备、读屏幕尺寸、打开 CoreDevice 连接。实现说明记录的实测是每条命令约 0.95 秒花在建会话上，而一次点击本身只要 80 ms 按住加 100 ms 稳定时间。一段“点输入框 → 打字 → 回车 → 等跳转 → 翻页”的五步操作，分五条命令要 5 秒多，其中约 4 秒是重复连接。</li>
+    <li><strong>命令行没有复用会话的办法</strong>：库里复用同一个 <code>InputSession</code> 就没有这笔开销（使用指南“深入”一节），但 agent 和 shell 脚本用的是命令行，要复用只能自己写 Swift 程序。skill 的 troubleshooting（<code>references/troubleshooting.md</code> “Every command takes about a second”）现在只能告诉 agent “长序列请用 Swift 库”，等于没有办法。</li>
+    <li><strong>每条命令单独建会话还会放大偶发的连接失败</strong>：0001 收尾验证时 9 次建会话有 2 次在 devicectl 里报隧道失败（使用指南“已知限制”）。五步操作分五条命令就要五次建会话，一次连接跑完五步只冒一次这个风险。</li>
+    <li><strong>这次只做批处理</strong>：后台常驻进程（像 sim-use 的 <code>daemon</code>）能让“截图 → 操作 → 再截图”循环里的每一条命令都变快，但要管进程的启停、闲置退出与断线重连，工作量约两三倍。用户决定先做批处理，常驻进程以后另写提案，并复用本提案的 <code>InputStep</code> 重构。</li>
+  </ul>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details>
+    <summary>现状代码、可复用的部件与未验证的推测</summary>
+    <div class="details-body">
+      <h4>现状代码怎么走的</h4>
+      <ul>
+        <li>入口 <code>DeviceInputCommandLine</code>（<code>Sources/DeviceInputCommand/DeviceInputCommandLine.swift</code>）列出 10 个子命令：<code>devices</code> 加 9 个输入命令（<code>tap</code>、<code>long-press</code>、<code>swipe</code>、<code>pinch</code>、<code>rotate</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code>）。<code>version</code> 为 <code>"0.1.0"</code>（第 17 行）。</li>
+        <li>每个输入命令的 <code>run()</code> 都是同一个形状：从参数算出位置或时长，再调 <code>performInput(&lt;action&gt;, options:) { session in …; return "&lt;detail&gt;" }</code>（<code>Commands/TouchCommands.swift</code>、<code>Commands/KeyboardCommands.swift</code>、<code>Commands/ButtonCommand.swift</code>）。闭包体就是“在一个会话上执行这一步、返回描述”，可以原样搬进一个方法。</li>
+        <li>每个输入命令都带 <code>@OptionGroup var options: SessionOptions</code>（<code>Options.swift</code>）：<code>--device</code>、<code>--json</code>、隐藏的 <code>--settle-duration</code>。</li>
+        <li><code>type</code>、<code>paste</code> 的文本来自参数或 <code>--stdin</code>，<code>run()</code> 里调 <code>readStandardInput()</code> 读全部标准输入（<code>Options.swift</code> 末尾）。</li>
+        <li><code>--json</code> 的信封 <code>CommandEnvelope</code>（<code>CommandOutput.swift</code>）：成功 <code>{"ok": true, "data": …}</code>，失败 <code>{"ok": false, "error": {"code", "message"}}</code>，键按字母排序；<code>Failure</code> 只有 <code>code</code>、<code>message</code> 两个字段。</li>
+      </ul>
+      <h4>会话可以复用</h4>
+      <p><code>InputSession</code> 的文档注释写明“Calls on one session run one after another”（<code>Sources/DeviceInput/InputSession.swift:18</code>），每个方法以 barrier 加 <code>settleDuration</code>（默认 100 ms，第 24 行）结束；<code>--settle-duration 0</code> 下五个进程各打 <code>12345</code> 全部上屏（实现说明“验证”一节），说明送达靠 barrier 本身，连续调用不需要额外间隔。</p>
+      <h4>同一套解析器可以解析脚本行</h4>
+      <p>swift-argument-parser 1.8 的 <code>parseAsRoot(_:)</code> 接受一个字符串数组，返回解析好的子命令实例，测试里已经这样用（<code>Tests/DeviceInputCommandTests/CommandLineParsingTests.swift:10</code>）。一个子命令类型可以同时挂在多个根命令下，所以可以另建一个只含输入命令加 <code>wait</code> 的根，专门解析脚本行；参数、默认值、<code>validate()</code> 与报错文字都与单条命令一致。<code>ValidationError</code> 从 <code>run()</code> 抛出时，ArgumentParser 以退出码 64 退出并打印用法。</p>
+      <h4>测试替身已经够用</h4>
+      <p><code>InputSession.recording(transport:clock:)</code>（<code>Tests/TestingSupport/Fixtures/InputSessionFixtures.swift</code>）给出一个记录事件、按 <code>ImmediateClock</code> 推进时间的会话，脚本执行可以完全不连设备地测。</p>
+      <h4>前人怎么做的</h4>
+      <p>sim-use 0.16.0 没有批处理命令；它的 <code>daemon start</code> 为每个模拟器 UDID 起一个监听 Unix socket 的前台进程，到闲置超时、收到 SIGTERM/SIGINT 或 <code>_stop</code> 请求才退出（<code>sim-use daemon --help</code>）。这是本提案没有选的那条路，见“替代方案考量”。</p>
+      <div class="callout callout-warning">
+        <p class="callout-title">没有验证的</p>
+        <p>同一进程里一次连接能否在长时间闲置（比如脚本里 <code>wait 30</code>）后继续送达输入，没有实测过（<strong>推测</strong>可以：连接对象由 <code>CoreDeviceInputTransport</code> 持有，库的设计本来就是复用会话）。落地第 5 步在真机上验证。</p>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section id="alternatives">
+  <h2>替代方案</h2>
+  <details>
+    <summary>7 条，都已否决或推迟</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>后台常驻进程（像 sim-use 的 <code>daemon</code>）</strong>：每条命令都变快，“截图 → 操作 → 再截图”循环也受益；但要管启停、闲置退出、断线重连与多设备，工作量约两三倍。用户决定先做批处理，常驻进程另写提案；本提案的 <code>InputStep</code> 正是它也要的那层抽象，不白做。</li>
+        <li><strong>JSON 格式的脚本</strong>（<code>[{"action": "tap", "x": 509, "y": 818}, …]</code>）：要多定义、多维护、多写一份文档的第二套语法，而 agent 已经从 skill 里学会了命令行写法。否决。</li>
+        <li><strong>在一条命令里用参数列出多步</strong>（<code>device-input run --step "tap 1 2" --step "key return"</code>）：每步要在 shell 里再套一层引号，<code>type</code>、<code>paste</code> 的文本一带引号就难写对；heredoc 一行一步更清楚。否决。</li>
+        <li><strong>调 <code>/bin/sh</code> 拆词</strong>：会做变量展开、通配符、命令替换，脚本里的 <code>$</code>、<code>*</code> 会被改掉，还多一个子进程。自己按 POSIX 规则拆、不做展开。否决。</li>
+        <li><strong>在库里加脚本 API</strong>（<code>InputSession.run(script:)</code>）：库的调用方直接按顺序调用方法就能复用会话，脚本只是命令行的需要。否决。</li>
+        <li><strong>失败后继续执行</strong>：见非目标；需要时以后加 <code>--keep-going</code>，与本方案不冲突。</li>
+        <li><strong>每步之间默认多等一段</strong>：每步返回时已送达，等动画是调用方才知道的事，显式写 <code>wait</code> 更可控。否决。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性（source compatibility）</h3>
+  <p>纯新增。库 <code>DeviceInput</code> 的公开 API 不变。命令行多一个子命令 <code>run</code>；已有子命令的参数、默认值、输出文字与退出码都不变。<code>--json</code> 的失败信封只有 <code>run</code> 会多出 <code>line</code>、<code>completedSteps</code> 两个键，单条命令的 JSON 一字不变。</p>
+  <h3>ABI 兼容性（条件项）</h3>
+  <p>不适用 —— 本库以 SPM 源码分发，使用方每次重新编译；本提案也不改库的代码。</p>
+  <h3>下游影响</h3>
+  <ul>
+    <li>本仓库：<code>DeviceInputCommand</code> 与 <code>DeviceInputCommandTests</code>；<code>DeviceInput</code> 与 <code>DeviceInputTests</code> 不动。</li>
+    <li>agent 插件 <code>device-input</code>：skill 增加 <code>run</code> 的用法，版本提到 0.2.0；已安装插件的会话要更新插件才看得到。</li>
+    <li>已知下游仓库：无。</li>
+  </ul>
+  <h3>文档与示例</h3>
+  <p>README 的命令列表与示例、使用指南、实现说明、术语表、skill 与 troubleshooting，见改动地图第 17–23 行。</p>
+  <h3>API 演进与废弃策略</h3>
+  <ul>
+    <li>没有被替代或废弃的 API。</li>
+    <li>命令行 <code>version</code> 0.1.0 → 0.2.0；插件 <code>version</code> 0.1.0 → 0.2.0（与命令行版本号碰巧相同，两者仍各自独立）。</li>
+    <li>库没有发过版、没有 tag，不涉及 semver 跃迁。</li>
+  </ul>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong><code>InputStep</code> 重构，行为不变</strong> —— 改动地图第 1–5、12 行
+      <ul>
+        <li>everyExistingCommandLineTestStillPasses</li>
+        <li>tapStepPerformsATapOnTheGivenSession</li>
+        <li>typeStepReadsStandardInputOnlyWithTheStdinFlag</li>
+        <li>actionNameMatchesTheSubcommandName</li>
+      </ul>
+    </li>
+    <li><strong>拆词与脚本解析</strong> —— 第 6、7、13、14 行
+      <ul>
+        <li>blanksSeparateWords</li>
+        <li>quotedTextStaysOneWord</li>
+        <li>backslashOutsideQuotesKeepsTheNextCharacter</li>
+        <li>unquotedHashAtWordStartCommentsOutTheRest</li>
+        <li>unterminatedQuoteIsASyntaxError</li>
+        <li>blankAndCommentLinesAreSkipped</li>
+        <li>everyInputCommandParsesAsAStep</li>
+        <li>waitTakesPositiveSeconds</li>
+        <li>unknownStepNamesTheAvailableSteps</li>
+        <li>sessionOptionsInsideAStepAreRejected</li>
+        <li>stdinInsideAStepIsRejected</li>
+        <li>syntaxErrorsCarryTheLineNumber</li>
+      </ul>
+    </li>
+    <li><strong>脚本执行</strong> —— 第 8、15 行
+      <ul>
+        <li>stepsRunInOrderOnOneSession</li>
+        <li>waitSleepsOnTheClockWithoutSendingInput</li>
+        <li>theFirstFailingStepStopsTheRun</li>
+        <li>failureReportsTheLineAndTheCompletedSteps</li>
+        <li>aFailedTouchStillLiftsTheFinger</li>
+      </ul>
+    </li>
+    <li><strong><code>run</code> 子命令与输出</strong> —— 第 9、10、11、16 行
+      <ul>
+        <li>runReadsTheScriptFromAFileOrStandardInput</li>
+        <li>scriptErrorsExitWith64BeforeConnecting</li>
+        <li>anEmptyScriptIsAUsageError</li>
+        <li>humanOutputPrintsOneLinePerStepAndASummary</li>
+        <li>jsonSuccessListsEveryStep</li>
+        <li>jsonFailureCarriesLineAndCompletedSteps</li>
+        <li>singleCommandJsonIsUnchanged</li>
+      </ul>
+    </li>
+    <li><strong>文档、skill、插件版本与真机冒烟</strong> —— 第 17–23 行
+      <ul>
+        <li>skillCommandsMatchDeviceInputHelp</li>
+        <li>bothPluginManifestsHaveTheSameVersion</li>
+        <li>claudePluginValidatePasses（用 <code>claude-isolated</code> 跑）</li>
+        <li>aFiveStepScriptRunsOnTheDeviceOverOneConnection（<strong>要先取得用户同意再往真机发输入</strong>）</li>
+        <li>inputStillArrivesAfterAThirtySecondWait（同上；验证长时间闲置后连接仍可用）</li>
+        <li>runIsFasterThanSeparateCommandsForTheSameSteps（同上；记录两种方式的耗时）</li>
+      </ul>
+    </li>
+  </ol>
+  <div class="callout callout-note">
+    <p class="callout-title">收尾时要判断的两件事</p>
+    <ul>
+      <li>配套文章：预计更新现有的使用指南（脚本格式、先校验后连接、失败即停都是调用方契约）与实现说明（<code>InputStep</code> 与 <code>Script/</code> 的结构），不另写新文章。</li>
+      <li>新术语：预计登记“输入脚本（input script）”一条。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>2 条，最近一条：先做批处理，常驻进程另写提案</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-11-26</td><td>Created as Draft</td><td>用户从候选功能里选定批处理：每条命令约 1 秒都花在建会话上，固定的几步操作可以一次连接跑完</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>先做批处理，常驻进程另写提案</td><td>用户在“一次性批处理”与“后台常驻进程”之间选了前者：后者能让每条命令都变快，但要管进程生命周期，工作量约两三倍；本提案的 <code>InputStep</code> 重构留给它复用</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

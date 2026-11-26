@@ -8,3 +8,4 @@
 |---|------|------|
 | 0001 | [经 CoreDevice 远程 HID 控制真机输入的库与命令行](0001-physical-device-input.md) | Implemented |
 | 0002 | [随库发布的 agent 插件：教 agent 用 device-input 操控真机](0002-agent-plugin.md) | Implemented |
+| draft | [`device-input run`：一次连接连续执行多步输入](draft-run-script.md) | Accepted |
