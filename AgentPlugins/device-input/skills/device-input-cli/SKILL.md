@@ -4,8 +4,8 @@ description: >-
   Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, double-tap,
   long-press, swipe, drag, pinch, rotate, one- or two-finger keyframe touches, hardware buttons
   (home, lock, volume), typing, keyboard shortcuts and
-  exact-text paste over CoreDevice remote HID (the channel Xcode's Device Hub uses), and
-  full-resolution screenshots, one command at a time or as a script over one connection
+  exact-text paste over CoreDevice remote HID (the channel Xcode's Device Hub uses),
+  full-resolution screenshots, and installing, launching and ending apps, one command at a time or as a script over one connection
   (device-input run). Use when
   asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
   iPad, or when sim-use reports that a verb is not supported on physical iOS devices. Covers
@@ -84,6 +84,9 @@ device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
 device-input screenshot <path>                                         PNG; the folder must exist
+device-input install <path/to/MyApp.app>                               a built .app; does not build
+device-input launch <bundle-id> [--terminate-existing] [--environment name=value ...] [-- <args>]
+device-input terminate <bundle-id>                                     not running is not an error
 device-input run [<script-file> | -]                                   steps from a file or stdin
 ```
 
@@ -94,6 +97,7 @@ Every input command also takes `--device <id>`, `--json`, and coordinate command
 - **Drag versus swipe**: `drag` holds still first (`--hold`, default 0.5 s) so the app picks the item up, then moves without lifting; use it to reorder a list or move an icon. `swipe` starts moving at once; use it to scroll.
 - **Keyframes** for `touch`: `x,y` for one finger or `x,y+x,y` for two (no spaces), each followed by the seconds the fingers take to reach the next keyframe; after the last keyframe, the seconds before they lift (0 lifts at once). Every keyframe places the same number of fingers, at most two. Two fingers sliding up together: `touch 300,1400+528,1400 0.4 300,600+528,600 0`.
 - **Home** returns to the home screen from any app (also on devices without a Home button).
+- **Apps**: `launch` brings a running app to the foreground and ignores new arguments and environment; pass `--terminate-existing` for a fresh start. Words after `--` go to the app, so put `--device` before it. `install` replaces an installed copy of the same app.
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-input type -- -flag`.
 
@@ -113,7 +117,7 @@ swipe 414 1500 414 600
 EOF
 ```
 
-- Each line is a subcommand without the `device-input` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, with the same arguments and options. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-input` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `install`, `launch`, `terminate`, with the same arguments and options. `wait <seconds>` pauses without sending input.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-input run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
@@ -145,6 +149,7 @@ EOF
 | `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting") | Run the same command once more; this failure is intermittent. If it repeats, report it |
 | `locationOutOfBounds` | Coordinates off the screen, or a two-finger gesture too close to an edge | Recompute from the screenshot; check `--space` |
 | `unsupportedCharacter` | `type` got a character a US keyboard cannot type | Use `paste` |
+| `applicationNotFound` | `launch` or `terminate` named a bundle identifier that is not installed | Check the identifier; `install` the app first |
 | `coreDeviceFailed` | CoreDevice rejected an event | Retry once; if it repeats, report the message |
 
 More symptoms and their causes are in `references/troubleshooting.md`.
@@ -158,4 +163,4 @@ More symptoms and their causes are in `references/troubleshooting.md`.
 
 ## 7. From Swift
 
-The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `screenshot()`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.
+The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `screenshot()`, `installApplication(at:)`, `launchApplication(bundleIdentifier:arguments:environment:terminatingExisting:)`, `terminateApplication(bundleIdentifier:)`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.

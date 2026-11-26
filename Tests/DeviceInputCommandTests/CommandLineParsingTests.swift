@@ -100,6 +100,35 @@ struct CommandLineParsingTests {
         _ = try parse(["screenshot", "/tmp/screen.png", "--device", "Lab iPhone"], as: ScreenshotCommand.self)
     }
 
+    @Test("launch takes the app's arguments after -- and repeatable name=value environment variables")
+    func parsesLaunchArgumentsAndEnvironment() throws {
+        let launch = try parse([
+            "launch", "com.example.MyApp", "--terminate-existing", "--environment", "DEBUG_MODE=1",
+            "--environment", "URL=https://example.com/?a=b", "--", "--reset-state", "-v",
+        ], as: LaunchCommand.self)
+        #expect(launch.bundleIdentifier == "com.example.MyApp")
+        #expect(launch.terminateExisting)
+        #expect(try launch.environment() == ["DEBUG_MODE": "1", "URL": "https://example.com/?a=b"])
+        #expect(launch.applicationArguments == ["--reset-state", "-v"])
+
+        let plainLaunch = try parse(["launch", "com.example.MyApp"], as: LaunchCommand.self)
+        #expect(!plainLaunch.terminateExisting)
+        #expect(try plainLaunch.environment().isEmpty)
+        #expect(plainLaunch.applicationArguments.isEmpty)
+    }
+
+    @Test("an environment variable without a name is a usage error", arguments: ["DEBUG_MODE", "=1"])
+    func rejectsEnvironmentWithoutAName(assignment: String) {
+        #expect(exitCodeOfParsing(["launch", "com.example.MyApp", "--environment", assignment]) == .validationFailure)
+    }
+
+    @Test("install needs an app bundle; anything else is a usage error before connecting")
+    func installRejectsAPathThatIsNotAnAppBundle() {
+        #expect(exitCodeOfParsing(["install"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["install", "/no-such-folder-for-device-input/MyApp.app"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["install", "/tmp"]) == .validationFailure)
+    }
+
     @Test("an unknown button name is a usage error with exit status 64")
     func rejectsUnknownButtonNames() {
         #expect(exitCodeOfParsing(["button", "power"]) == .validationFailure)

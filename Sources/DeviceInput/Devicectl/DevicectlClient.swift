@@ -3,8 +3,8 @@ import os.log
 import FoundationToolbox
 
 /// Runs `devicectl` for everything that has a public, versioned interface: finding devices, reading the
-/// screen size, taking screenshots and writing the pasteboard. Only remote HID input goes through the
-/// private CoreDevice API.
+/// screen size, taking screenshots, writing the pasteboard, and installing, launching and ending apps. Only
+/// remote HID input goes through the private CoreDevice API.
 @Loggable(subsystem: loggingSubsystem)
 package struct DevicectlClient: Sendable {
     /// Runs devicectl with `arguments` (without the output options) and optional standard input, and returns
@@ -58,8 +58,73 @@ package struct DevicectlClient: Sendable {
 
     /// Replaces the device's general pasteboard with `text`, written as UTF-8 plain text.
     package func copyToPasteboard(_ text: String, ofDevice coreDeviceIdentifier: String) async throws {
-        let arguments = ["device", "pasteboard", "copy", "--device", coreDeviceIdentifier]
-        let output = try await runJSONCommand(arguments, Data(text.utf8))
+        try await runCheckingOutcome(["device", "pasteboard", "copy", "--device", coreDeviceIdentifier], standardInput: Data(text.utf8))
+    }
+
+    /// Installs the app bundle at `applicationURL`, replacing an installed copy of the same app.
+    package func installApplication(at applicationURL: URL, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome([
+            "device", "install", "app", "--device", coreDeviceIdentifier, applicationURL.path(percentEncoded: false),
+        ])
+    }
+
+    /// Launches an installed app in the foreground and returns its process identifier.
+    package func launchApplication(
+        bundleIdentifier: String,
+        arguments launchArguments: [String],
+        environment: [String: String],
+        terminatingExisting: Bool,
+        ofDevice coreDeviceIdentifier: String
+    ) async throws -> Int32 {
+        var arguments = ["device", "process", "launch", "--device", coreDeviceIdentifier]
+        if terminatingExisting {
+            arguments.append("--terminate-existing")
+        }
+        if !environment.isEmpty {
+            let environmentJSON = try JSONSerialization.data(withJSONObject: environment, options: [.sortedKeys])
+            arguments += ["--environment-variables", String(decoding: environmentJSON, as: UTF8.self)]
+        }
+        arguments.append(bundleIdentifier)
+        if !launchArguments.isEmpty {
+            arguments += ["--"] + launchArguments
+        }
+        let launched = try await decodedResult(of: DevicectlLaunchedProcess.self, arguments: arguments)
+        guard let processIdentifier = launched.process?.processIdentifier else {
+            throw DeviceInputError(.devicectlFailed, "devicectl launched \(bundleIdentifier) but reported no process identifier.")
+        }
+        return processIdentifier
+    }
+
+    /// The installed apps with exactly this bundle identifier, system apps included; empty when none is.
+    package func applications(withBundleIdentifier bundleIdentifier: String, ofDevice coreDeviceIdentifier: String) async throws -> [DevicectlApplicationList.Application] {
+        try await decodedResult(
+            of: DevicectlApplicationList.self,
+            arguments: [
+                "device", "info", "apps", "--device", coreDeviceIdentifier,
+                "--include-all-apps", "--bundle-id", bundleIdentifier,
+            ]
+        ).apps
+    }
+
+    /// Every process running on the device.
+    package func runningProcesses(ofDevice coreDeviceIdentifier: String) async throws -> [DevicectlProcessList.Process] {
+        try await decodedResult(
+            of: DevicectlProcessList.self,
+            arguments: ["device", "info", "processes", "--device", coreDeviceIdentifier]
+        ).runningProcesses
+    }
+
+    /// Sends SIGTERM to one process.
+    package func terminateProcess(_ processIdentifier: Int32, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome([
+            "device", "process", "terminate", "--device", coreDeviceIdentifier, "--pid", String(processIdentifier),
+        ])
+    }
+
+    /// Runs a command whose result this package does not read, and fails when devicectl reports an outcome
+    /// other than success.
+    private func runCheckingOutcome(_ arguments: [String], standardInput: Data? = nil) async throws {
+        let output = try await runJSONCommand(arguments, standardInput)
         let document = try? JSONDecoder().decode(DevicectlDocument<IgnoredResult>.self, from: output)
         if let outcome = document?.info?.outcome, outcome != "success" {
             throw DeviceInputError(.devicectlFailed, "devicectl \(arguments.joined(separator: " ")) finished with outcome \(outcome).")
@@ -88,6 +153,18 @@ package struct DevicectlClient: Sendable {
 
     // MARK: - Running devicectl
 
+    /// `arguments` with devicectl's output options added. They go before a `--`, because devicectl passes
+    /// everything after it to the process it launches.
+    package static func arguments(_ arguments: [String], writingJSONTo outputPath: String) -> [String] {
+        let outputOptions = ["--quiet", "--json-output", outputPath]
+        guard let terminatorIndex = arguments.firstIndex(of: "--") else {
+            return arguments + outputOptions
+        }
+        var argumentsWithOutput = arguments
+        argumentsWithOutput.insert(contentsOf: outputOptions, at: terminatorIndex)
+        return argumentsWithOutput
+    }
+
     private static func runInstalledDevicectl(arguments: [String], standardInput: Data?) async throws -> Data {
         let fileManager = FileManager.default
         guard fileManager.isExecutableFile(atPath: installedExecutableURL.path(percentEncoded: false)) else {
@@ -108,7 +185,7 @@ package struct DevicectlClient: Sendable {
 
         let process = Process()
         process.executableURL = installedExecutableURL
-        process.arguments = arguments + ["--quiet", "--json-output", outputURL.path(percentEncoded: false)]
+        process.arguments = Self.arguments(arguments, writingJSONTo: outputURL.path(percentEncoded: false))
         process.standardOutput = FileHandle.nullDevice
         process.standardError = try FileHandle(forWritingTo: errorURL)
         let inputPipe = standardInput.map { _ in Pipe() }

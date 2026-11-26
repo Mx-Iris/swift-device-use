@@ -110,3 +110,36 @@ package struct DevicectlScreenshot: Decodable, Sendable {
     package var width: Int
     package var height: Int
 }
+
+/// The result of `devicectl device info apps`.
+package struct DevicectlApplicationList: Decodable, Sendable {
+    package struct Application: Decodable, Sendable {
+        package var bundleIdentifier: String
+        package var name: String?
+        /// The installed bundle as a file URL string, such as
+        /// `file:///private/var/containers/Bundle/Application/<UUID>/MyApp.app/`.
+        package var url: String?
+    }
+
+    package var apps: [Application]
+}
+
+/// The result of `devicectl device info processes`.
+package struct DevicectlProcessList: Decodable, Sendable {
+    package struct Process: Decodable, Sendable {
+        package var processIdentifier: Int32
+        /// The executable as a file URL string, inside its app bundle for an app.
+        package var executable: String?
+    }
+
+    package var runningProcesses: [Process]
+}
+
+/// The result of `devicectl device process launch`.
+package struct DevicectlLaunchedProcess: Decodable, Sendable {
+    package struct Process: Decodable, Sendable {
+        package var processIdentifier: Int32
+    }
+
+    package var process: Process?
+}

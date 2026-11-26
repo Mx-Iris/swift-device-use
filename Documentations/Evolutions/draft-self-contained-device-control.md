@@ -698,9 +698,9 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
    - 行为：`screenshotCommandRequiresAPathWhoseDirectoryExists`
    - 行为：`screenshotRunsAsAScriptStep`
    - 行为（真机只读测试）：`onDeviceScreenshotMatchesTheScreenSize`
-3. **安装、启动、结束 App** —— 第 3 步的各行
+3. **安装、启动、结束 App**（已完成，真机核对待用户同意） —— 第 3 步的各行
    - 行为：`installRejectsAPathThatIsNotAnAppBundle`
-   - 行为：`installReturnsTheBundleIdentifierDevicectlReports`
+   - 行为：`installReturnsTheBundleIdentifierFromTheInfoPropertyList`
    - 行为：`launchPassesArgumentsAfterTheTerminatorAndEnvironmentAsJSON`
    - 行为：`launchReturnsTheProcessIdentifier`
    - 行为：`terminateFindsTheProcessByTheAppBundleURL`
@@ -752,3 +752,4 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
 | 2026-11-26 | 提案随功能分支提交，不先落到 `main` | 本地 `main` 上还有 `run` 提案没推送的提交，不能单独推送这份草案；放在功能分支上推送，另一台机器同样拿得到 |
 | 2026-11-26 | 第 1 步完成；`drag --hold` 必须为正数 | 按住时长为零的拖动就是 `swipe`，与其他时长参数一样要求为正；`touch` 的参数解析放在 `TouchKeyframeArgument` 这个只有静态方法的枚举里。全部 107 个测试通过，插件两项校验通过 |
 | 2026-11-26 | 第 2 步完成 | 输出改成 `Saved the screenshot (828 × 1792 pixels) to <path>`，免得冠词随数字读音变化；skill 的循环改用 `device-input screenshot`，读界面仍指向 sim-use，到第 5 步再换。114 个单元测试通过；真机只读测试在 iPhone 11 上通过，截图尺寸等于屏幕尺寸 |
+| 2026-11-26 | 第 3 步完成；`install` 的 bundle ID 读自 `.app` 的 `Info.plist` | `devicectl install app` 返回的 JSON 字段没有核实过，`Info.plist` 是 bundle ID 的权威来源，还能在连接设备之前就判断路径是不是 App 包。`launch` 失败时才查一次 App 列表，用来区分没装（`applicationNotFound`）和别的失败，成功路径不多花时间。`devicectl` 自己的输出选项改为插在 `--` 之前，否则会被当成 App 的启动参数。129 个测试通过；真机上的安装与启动核对要改变设备状态，留到第 7 步征得同意后做 |

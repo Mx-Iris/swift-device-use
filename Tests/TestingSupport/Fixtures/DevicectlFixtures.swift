@@ -113,6 +113,42 @@ package enum DevicectlFixtures {
         }
         """#.utf8)
 
+    /// A document for a command whose result nobody reads, such as `install app` or `process terminate`.
+    package static let successDocument = document(result: [:])
+
+    /// `device info apps`: one entry per bundle identifier and bundle URL.
+    package static func applicationListDocument(_ applications: [(bundleIdentifier: String, url: String)]) -> Data {
+        document(result: [
+            "apps": applications.map { application in
+                [
+                    "bundleIdentifier": application.bundleIdentifier,
+                    "name": application.bundleIdentifier.components(separatedBy: ".").last ?? "",
+                    "url": application.url,
+                    "builtByDeveloper": true,
+                ] as [String: Any]
+            },
+        ])
+    }
+
+    /// `device info processes`: one entry per process identifier and executable URL.
+    package static func processListDocument(_ processes: [(processIdentifier: Int32, executable: String)]) -> Data {
+        document(result: [
+            "runningProcesses": processes.map { process in
+                ["processIdentifier": process.processIdentifier, "executable": process.executable] as [String: Any]
+            },
+        ])
+    }
+
+    /// `device process launch`, reporting the launched process.
+    package static func launchedProcessDocument(processIdentifier: Int32) -> Data {
+        document(result: [
+            "process": [
+                "processIdentifier": processIdentifier,
+                "executable": "file:///private/var/containers/Bundle/Application/00000000-0000-0000-0000-000000000000/MyApp.app/MyApp",
+            ],
+        ])
+    }
+
     private static func document(result: [String: Any]) -> Data {
         let object: [String: Any] = [
             "info": ["outcome": "success", "jsonVersion": 6, "version": "689.2"],

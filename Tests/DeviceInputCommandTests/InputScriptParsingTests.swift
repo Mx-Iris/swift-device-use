@@ -103,6 +103,22 @@ struct InputScriptParsingTests {
         #expect(syntaxError("tap 1 2\nscreenshot /no-such-folder-for-device-input/after.png")?.lineNumber == 2)
     }
 
+    @Test("launch, terminate and install run as script steps, with the app's arguments after --")
+    func applicationCommandsRunAsScriptSteps() throws {
+        let script = try InputScript(parsing: """
+            launch com.example.MyApp --terminate-existing --environment "GREETING=hello there" -- --reset-state
+            terminate com.example.MyApp
+            """)
+        let launch = try #require(inputStep(script.steps[0]) as? LaunchCommand)
+        #expect(launch.terminateExisting)
+        #expect(try launch.environment() == ["GREETING": "hello there"])
+        #expect(launch.applicationArguments == ["--reset-state"])
+        let terminate = try #require(inputStep(script.steps[1]) as? TerminateCommand)
+        #expect(terminate.bundleIdentifier == "com.example.MyApp")
+
+        #expect(syntaxError("install /no-such-folder-for-device-input/MyApp.app")?.lineNumber == 1)
+    }
+
     @Test("wait takes a positive number of seconds")
     func waitTakesPositiveSeconds() throws {
         let script = try InputScript(parsing: "wait 1.5")
@@ -121,7 +137,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, install, launch, terminate, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

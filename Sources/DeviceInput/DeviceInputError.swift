@@ -32,6 +32,8 @@ public struct DeviceInputError: Error, Sendable, CustomStringConvertible {
         public static let locationOutOfBounds = Code("locationOutOfBounds")
         /// The text contains a character that cannot be typed with a US keyboard layout.
         public static let unsupportedCharacter = Code("unsupportedCharacter")
+        /// No app with the bundle identifier is installed, or a path is not an app bundle.
+        public static let applicationNotFound = Code("applicationNotFound")
         /// `devicectl` failed or produced output that could not be read.
         public static let devicectlFailed = Code("devicectlFailed")
         /// The CoreDevice framework rejected a request.

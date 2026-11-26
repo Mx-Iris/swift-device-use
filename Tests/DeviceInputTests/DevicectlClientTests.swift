@@ -52,6 +52,16 @@ struct DevicectlClientTests {
         #expect(size.height == 1792)
     }
 
+    @Test("devicectl's output options go before --, which passes the rest to a launched app")
+    func outputOptionsGoBeforeTheArgumentTerminator() {
+        #expect(DevicectlClient.arguments(["list", "devices"], writingJSONTo: "/tmp/out.json") == [
+            "list", "devices", "--quiet", "--json-output", "/tmp/out.json",
+        ])
+        #expect(DevicectlClient.arguments(["device", "process", "launch", "com.example.MyApp", "--", "--flag", "--"], writingJSONTo: "/tmp/out.json") == [
+            "device", "process", "launch", "com.example.MyApp", "--quiet", "--json-output", "/tmp/out.json", "--", "--flag", "--",
+        ])
+    }
+
     @Test("the captured display list gives the primary display's pixel size and point scale")
     func decodesPrimaryDisplayPixelSizeAndPointScale() async throws {
         let client = DevicectlClient { _, _ in DevicectlFixtures.capturedDisplayListDocument }

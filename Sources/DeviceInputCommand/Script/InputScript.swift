@@ -108,7 +108,8 @@ struct ScriptStepParser: ParsableCommand {
         subcommands: [
             TapCommand.self, DoubleTapCommand.self, LongPressCommand.self, SwipeCommand.self, DragCommand.self,
             PinchCommand.self, RotateCommand.self, TouchCommand.self, ButtonCommand.self, TypeCommand.self,
-            KeyCommand.self, PasteCommand.self, ScreenshotCommand.self, WaitStep.self,
+            KeyCommand.self, PasteCommand.self, ScreenshotCommand.self, InstallCommand.self, LaunchCommand.self,
+            TerminateCommand.self, WaitStep.self,
         ])
 }
 

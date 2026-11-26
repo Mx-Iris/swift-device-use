@@ -109,6 +109,33 @@ struct InputStepTests {
         #expect(transport.takeEvents().isEmpty)
     }
 
+    @Test("launch and terminate describe what happened to the app")
+    func applicationStepsDescribeTheApp() async throws {
+        let bundleURL = "file:///private/var/containers/Bundle/Application/52E17A7A-B12D-4F40-84E5-047C723ADFD0/MyApp.app/"
+        let devicectl = RecordingDevicectl { arguments in
+            switch Array(arguments.prefix(3)) {
+            case ["device", "process", "launch"]: DevicectlFixtures.launchedProcessDocument(processIdentifier: 1234)
+            case ["device", "info", "apps"]: DevicectlFixtures.applicationListDocument([("com.example.MyApp", bundleURL)])
+            case ["device", "info", "processes"]: DevicectlFixtures.processListDocument([(1234, bundleURL + "MyApp")])
+            default: DevicectlFixtures.successDocument
+            }
+        }
+        let notRunning = RecordingDevicectl { arguments in
+            arguments.starts(with: ["device", "info", "apps"])
+                ? DevicectlFixtures.applicationListDocument([("com.example.MyApp", bundleURL)])
+                : DevicectlFixtures.processListDocument([])
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+        let idleSession = InputSession.recording(transport: transport, clock: clock, devicectl: notRunning.client)
+
+        #expect(try await step(["launch", "com.example.MyApp"]).perform(on: session) == "Launched com.example.MyApp (pid 1234)")
+        #expect(try await step(["terminate", "com.example.MyApp"]).perform(on: session) == "Terminated com.example.MyApp")
+        #expect(try await step(["terminate", "com.example.MyApp"]).perform(on: idleSession) == "com.example.MyApp was not running")
+        #expect(transport.takeEvents().isEmpty)
+    }
+
     @Test("a step reports its subcommand's name as its action")
     func actionNameMatchesTheSubcommandName() {
         let actionNames = [

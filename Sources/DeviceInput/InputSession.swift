@@ -212,6 +212,93 @@ public actor InputSession {
         return Screenshot(pngRepresentation: pngData, pixelWidth: size.width, pixelHeight: size.height)
     }
 
+    // MARK: - Apps
+
+    /// Installs a built app bundle, a `.app` folder built and signed for this device, and returns its bundle
+    /// identifier. An installed copy of the same app is replaced.
+    ///
+    /// Throws ``DeviceInputError/Code/applicationNotFound`` before contacting the device when the path is not
+    /// an app bundle.
+    @discardableResult
+    public func installApplication(at applicationURL: URL) async throws -> String {
+        let bundleIdentifier = try ApplicationBundle.bundleIdentifier(ofApplicationAt: applicationURL)
+        try await devicectl.installApplication(at: applicationURL, ofDevice: device.coreDeviceIdentifier.uuidString)
+        #log(.info, "Installed \(bundleIdentifier, privacy: .public)")
+        return bundleIdentifier
+    }
+
+    /// Launches an installed app in the foreground and returns its process identifier.
+    ///
+    /// - Parameters:
+    ///   - arguments: The app's command-line arguments.
+    ///   - environment: Variables added to the app's environment.
+    ///   - terminatingExisting: Ends a running instance first, so the app starts fresh. Otherwise a running
+    ///     app is brought to the foreground.
+    /// - Throws: ``DeviceInputError/Code/applicationNotFound`` when no app with the bundle identifier is
+    ///   installed.
+    @discardableResult
+    public func launchApplication(
+        bundleIdentifier: String,
+        arguments: [String] = [],
+        environment: [String: String] = [:],
+        terminatingExisting: Bool = false
+    ) async throws -> Int32 {
+        let coreDeviceIdentifier = device.coreDeviceIdentifier.uuidString
+        let processIdentifier: Int32
+        do {
+            processIdentifier = try await devicectl.launchApplication(
+                bundleIdentifier: bundleIdentifier,
+                arguments: arguments,
+                environment: environment,
+                terminatingExisting: terminatingExisting,
+                ofDevice: coreDeviceIdentifier)
+        } catch {
+            // devicectl reports a missing app only in prose; look it up rather than parse the message.
+            if let installedApplications = try? await devicectl.applications(withBundleIdentifier: bundleIdentifier, ofDevice: coreDeviceIdentifier),
+               installedApplications.isEmpty {
+                throw DeviceInputError(.applicationNotFound, "No app with bundle identifier \(bundleIdentifier) is installed on \(device.name).")
+            }
+            throw error
+        }
+        #log(.info, "Launched \(bundleIdentifier, privacy: .public) as process \(processIdentifier)")
+        return processIdentifier
+    }
+
+    /// Ends the running instance of an app with SIGTERM. Returns `false` when it was not running.
+    ///
+    /// - Throws: ``DeviceInputError/Code/applicationNotFound`` when no app with the bundle identifier is
+    ///   installed.
+    @discardableResult
+    public func terminateApplication(bundleIdentifier: String) async throws -> Bool {
+        let coreDeviceIdentifier = device.coreDeviceIdentifier.uuidString
+        let installedApplications = try await devicectl.applications(withBundleIdentifier: bundleIdentifier, ofDevice: coreDeviceIdentifier)
+        guard !installedApplications.isEmpty else {
+            throw DeviceInputError(.applicationNotFound, "No app with bundle identifier \(bundleIdentifier) is installed on \(device.name).")
+        }
+        let bundleLocations = installedApplications.compactMap(\.url).map(Self.comparableFileLocation)
+        let applicationProcesses = try await devicectl.runningProcesses(ofDevice: coreDeviceIdentifier).filter { process in
+            guard let executable = process.executable.map(Self.comparableFileLocation) else {
+                return false
+            }
+            return bundleLocations.contains { executable.hasPrefix($0) }
+        }
+        for process in applicationProcesses {
+            try await devicectl.terminateProcess(process.processIdentifier, ofDevice: coreDeviceIdentifier)
+        }
+        #log(.info, "Terminated \(applicationProcesses.count) processes of \(bundleIdentifier, privacy: .public)")
+        return !applicationProcesses.isEmpty
+    }
+
+    /// A file URL string with a trailing slash and without the `/private` that iOS puts in front of `/var`,
+    /// so a bundle's location is a prefix of its executable's however devicectl spells either.
+    private static func comparableFileLocation(_ fileURLString: String) -> String {
+        var location = fileURLString
+        if location.hasPrefix("file:///private/") {
+            location = "file:///" + location.dropFirst("file:///private/".count)
+        }
+        return location.hasSuffix("/") ? location : location + "/"
+    }
+
     // MARK: - Hardware buttons
 
     /// Presses a physical button and releases it after `duration`.

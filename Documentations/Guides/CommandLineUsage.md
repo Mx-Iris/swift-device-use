@@ -68,6 +68,32 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。横屏时截图怎么出图、坐标要不要换算，还没有在真机上核实，见“已知限制”。
 
+## 安装、启动、结束 App
+
+```sh
+device-input install Build/Products/Debug-iphoneos/MyApp.app
+device-input launch com.example.MyApp --terminate-existing --environment DEBUG_MODE=1 -- --reset-state
+device-input terminate com.example.MyApp
+```
+
+```swift
+let bundleIdentifier = try await session.installApplication(at: URL(filePath: "Build/Products/Debug-iphoneos/MyApp.app"))
+let processIdentifier = try await session.launchApplication(
+    bundleIdentifier: bundleIdentifier, arguments: ["--reset-state"], environment: ["DEBUG_MODE": "1"], terminatingExisting: true)
+let wasRunning = try await session.terminateApplication(bundleIdentifier: bundleIdentifier)
+```
+
+**`install` 只装已经构建好的 `.app`，不编译。**
+给出为这台设备构建、签过名的 `.app` 文件夹（例如 Xcode 的 `Debug-iphoneos` 产物）。返回的 bundle ID 读自这个文件夹里的 `Info.plist`；路径不存在、不以 `.app` 结尾、`Info.plist` 里没有 `CFBundleIdentifier`，命令行在连接设备之前就报用法错误（退出码 64），库抛 `applicationNotFound`。设备上已有同一个 App 时会被替换。
+
+**`launch` 默认把 App 调到前台，`--` 之后的词都交给 App。**
+`--device` 等 `device-input` 自己的选项要写在 `--` 前面。App 已经在运行时，不加 `--terminate-existing` 只是把它调到前台，启动参数和环境变量不会生效；要让它们生效，加上 `--terminate-existing` 先结束再启动。`--environment name=value` 可以重复，同名的以后一个为准；等号左边为空是用法错误。设备上没有这个 App 时报 `applicationNotFound`；其他启动失败（比如设备锁屏）原样报 `devicectlFailed`。
+
+**`terminate` 对 App 的进程发 SIGTERM，没在运行不算错。**
+它按 App 安装位置找出所有可执行文件在这个 App 包里的进程（包括 App 的扩展），逐个结束；一个都没有就输出 “was not running”、退出码 0，所以重复执行不会失败。设备上没有这个 App 时报 `applicationNotFound`。
+
+三个命令都经 `devicectl`，不发触摸或按键，都能写进 `run` 脚本。
+
 ## 双击、拖动与关键帧触摸
 
 ```sh
@@ -151,12 +177,14 @@ Ran 5 steps on Lab iPhone.
 - 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；`run` 与库里复用同一个 `InputSession` 时，每步只有动作本身加 100 ms 稳定时间。
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
+- 耗时：`install`、`launch` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程。
 
 ## 已知限制
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
 - 横屏坐标不换算，见上文契约。
+- `install` 与 `launch` 读的 `devicectl` 结果字段、对已在运行的 App 再 `launch` 的表现，是按 `devicectl` 的帮助与同类命令的输出写的，还没有在真机上实际装、启动过 App 来核实。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
