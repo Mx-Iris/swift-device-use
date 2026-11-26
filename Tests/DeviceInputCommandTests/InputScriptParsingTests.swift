@@ -94,6 +94,15 @@ struct InputScriptParsingTests {
         #expect(syntaxError("tap 1 2\ntouch 300,900+528,900 0.5 380,900 0")?.lineNumber == 2)
     }
 
+    @Test("screenshot runs as a script step and checks its folder before anything is sent")
+    func screenshotRunsAsAScriptStep() throws {
+        let script = try InputScript(parsing: "tap 1 2\nscreenshot /tmp/after.png")
+        let screenshot = try #require(inputStep(script.steps[1]) as? ScreenshotCommand)
+        #expect(screenshot.path == "/tmp/after.png")
+
+        #expect(syntaxError("tap 1 2\nscreenshot /no-such-folder-for-device-input/after.png")?.lineNumber == 2)
+    }
+
     @Test("wait takes a positive number of seconds")
     func waitTakesPositiveSeconds() throws {
         let script = try InputScript(parsing: "wait 1.5")
@@ -112,7 +121,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

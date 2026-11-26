@@ -91,6 +91,24 @@ struct InputStepTests {
         ])
     }
 
+    @Test("a screenshot step writes the PNG to its path and sends no input")
+    func screenshotStepWritesThePNG() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "device-input-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appending(path: "screen.png").path(percentEncoded: false)
+        let pngData = DevicectlClient.pngSignature + Data([1, 2, 3])
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: .capturingScreenshots(pngData))
+
+        let detail = try await step(["screenshot", path]).perform(on: session)
+
+        #expect(detail == "Saved the screenshot (828 × 1792 pixels) to \(path)")
+        #expect(try Data(contentsOf: URL(filePath: path)) == pngData)
+        #expect(transport.takeEvents().isEmpty)
+    }
+
     @Test("a step reports its subcommand's name as its action")
     func actionNameMatchesTheSubcommandName() {
         let actionNames = [

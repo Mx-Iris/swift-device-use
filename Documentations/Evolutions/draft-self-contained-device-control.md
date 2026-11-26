@@ -372,7 +372,7 @@ extension InputSession {
 ```
 
 - `DevicectlClient.captureScreenshot(ofDevice:to:)` 让 `devicectl` 写到一个临时文件，解码 JSON 的 `width`、`height`；`InputSession` 读出数据后删掉临时文件。名字照 XCTest 的 `XCUIScreen.screenshot()` 与 `XCUIScreenshot.pngRepresentation`。
-- 命令行 `screenshot <path>` 的路径必填：agent 自己给路径，就不用再从输出里解析。父目录不存在时报退出码 64；文件已存在就覆盖。输出 `Saved an 828 × 1792 screenshot to /tmp/screen.png on JH's Test iPhone.`。
+- 命令行 `screenshot <path>` 的路径必填：agent 自己给路径，就不用再从输出里解析。父目录不存在时报退出码 64；文件已存在就覆盖。输出 `Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png on JH's Test iPhone.`。
 
 ### App 控制
 
@@ -692,7 +692,7 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
    - 行为：`touchArgumentsAlternateKeyframesAndDurations`
    - 行为：`touchRejectsMixedFingerCountsBeforeConnecting`
    - 行为：`newGesturesRunAsScriptSteps`
-2. **截图** —— 第 2 步的各行
+2. **截图**（已完成） —— 第 2 步的各行
    - 行为：`screenshotWritesThePNGDevicectlCaptured`
    - 行为：`screenshotReportsPixelSizeFromDevicectl`
    - 行为：`screenshotCommandRequiresAPathWhoseDirectoryExists`
@@ -751,3 +751,4 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
 | 2026-11-26 | 用户批准，开始实现 | 状态改为 Accepted |
 | 2026-11-26 | 提案随功能分支提交，不先落到 `main` | 本地 `main` 上还有 `run` 提案没推送的提交，不能单独推送这份草案；放在功能分支上推送，另一台机器同样拿得到 |
 | 2026-11-26 | 第 1 步完成；`drag --hold` 必须为正数 | 按住时长为零的拖动就是 `swipe`，与其他时长参数一样要求为正；`touch` 的参数解析放在 `TouchKeyframeArgument` 这个只有静态方法的枚举里。全部 107 个测试通过，插件两项校验通过 |
+| 2026-11-26 | 第 2 步完成 | 输出改成 `Saved the screenshot (828 × 1792 pixels) to <path>`，免得冠词随数字读音变化；skill 的循环改用 `device-input screenshot`，读界面仍指向 sim-use，到第 5 步再换。114 个单元测试通过；真机只读测试在 iPhone 11 上通过，截图尺寸等于屏幕尺寸 |

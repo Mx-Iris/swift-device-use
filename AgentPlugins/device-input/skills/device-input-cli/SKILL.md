@@ -4,8 +4,9 @@ description: >-
   Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, double-tap,
   long-press, swipe, drag, pinch, rotate, one- or two-finger keyframe touches, hardware buttons
   (home, lock, volume), typing, keyboard shortcuts and
-  exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses, one
-  command at a time or as a script over one connection (device-input run). Use when
+  exact-text paste over CoreDevice remote HID (the channel Xcode's Device Hub uses), and
+  full-resolution screenshots, one command at a time or as a script over one connection
+  (device-input run). Use when
   asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
   iPad, or when sim-use reports that a verb is not supported on physical iOS devices. Covers
   the screenshot, coordinates, input, screenshot loop, coordinate spaces, type versus paste,
@@ -16,7 +17,7 @@ description: >-
 
 # device-input
 
-`device-input` sends input to a physical iPhone or iPad connected to this Mac. It does not show the screen: pair it with a screenshot tool and work in a loop. For simulators use `sim-use` instead.
+`device-input` sends input to a physical iPhone or iPad connected to this Mac and takes its screenshots: work in a loop of screenshot, input, screenshot. For simulators use `sim-use` instead.
 
 Only drive a device when the user asked you to. Every command changes what is on a real device that may belong to someone; do not press `lock` or the volume buttons, or paste over the user's pasteboard, unless the task needs it.
 
@@ -42,9 +43,8 @@ Requirements: Xcode 27 installed (it provides the private CoreDevice framework),
 ## 2. The loop: look, compute, act, look again
 
 ```bash
-# 1. Look: a full-resolution screenshot
-xcrun devicectl device capture screenshot --device <udid> --destination /tmp/screen.png
-#    (or: sim-use ios-device screenshot --device <udid> --output /tmp/screen.png)
+# 1. Look: a full-resolution screenshot (sends no input)
+device-input screenshot /tmp/screen.png --device <udid>
 
 # 2. Compute the pixel coordinates of the target in that PNG
 
@@ -52,7 +52,7 @@ xcrun devicectl device capture screenshot --device <udid> --destination /tmp/scr
 device-input tap 509 818 --device <udid>
 
 # 4. Look again before the next step
-xcrun devicectl device capture screenshot --device <udid> --destination /tmp/screen.png
+device-input screenshot /tmp/screen.png --device <udid>
 ```
 
 `sim-use ios-device ui --device <udid>` can add an accessibility outline, but only for a development-signed foreground app and without geometry, so the screenshot stays the source of coordinates.
@@ -83,6 +83,7 @@ device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration 
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
+device-input screenshot <path>                                         PNG; the folder must exist
 device-input run [<script-file> | -]                                   steps from a file or stdin
 ```
 
@@ -112,12 +113,12 @@ swipe 414 1500 414 600
 EOF
 ```
 
-- Each line is a subcommand without the `device-input` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, with the same arguments and options. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-input` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, with the same arguments and options. `wait <seconds>` pauses without sending input.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-input run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
 - The run stops at the first step that fails (exit status 1); the error names the line and says how many steps ran. With `--json`, the error object adds `line` and `completedSteps`, and success lists every step.
-- A script cannot look at the screen. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, take a screenshot, and continue with a new one; put a `paste` last in its script.
+- A script can save screenshots (`screenshot <path>`) but cannot react to them. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, take a screenshot, and continue with a new one; put a `paste` last in its script.
 
 ## 4. Entering text
 
@@ -150,11 +151,11 @@ More symptoms and their causes are in `references/troubleshooting.md`.
 
 ## 6. What it cannot do
 
-- Screenshots, the view hierarchy, element lookup: use `devicectl device capture screenshot` and `sim-use ios-device ui`.
+- The view hierarchy and element lookup: use `sim-use ios-device ui`.
 - Landscape: coordinates are always in the native portrait orientation and are not rotated; with the interface in landscape, map the point yourself or rotate back to portrait.
 - Simulators: use `sim-use`.
 - iPad pointer and trackpad, Digital Crown, or devices reached only over Wi‑Fi (untested).
 
 ## 7. From Swift
 
-The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.
+The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `screenshot()`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.

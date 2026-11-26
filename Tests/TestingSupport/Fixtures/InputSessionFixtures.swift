@@ -27,6 +27,31 @@ extension DevicectlClient {
     }
 }
 
+extension DevicectlClient {
+    /// The first eight bytes of every PNG file, enough for tests that only pass the data along.
+    package static let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+
+    /// A client that answers `device capture screenshot` the way devicectl does: it writes `pngData` to the
+    /// `--destination` path and reports the size. Every other command fails the test.
+    package static func capturingScreenshots(
+        _ pngData: Data = pngSignature,
+        width: Int = 828,
+        height: Int = 1792
+    ) -> DevicectlClient {
+        DevicectlClient { arguments, _ in
+            guard arguments.starts(with: ["device", "capture", "screenshot"]),
+                  let destinationIndex = arguments.firstIndex(of: "--destination"),
+                  arguments.indices.contains(destinationIndex + 1)
+            else {
+                throw DeviceInputError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+            }
+            try pngData.write(to: URL(filePath: arguments[destinationIndex + 1]))
+            let result: [String: Any] = ["width": width, "height": height, "imageFormat": "png"]
+            return try JSONSerialization.data(withJSONObject: ["info": ["outcome": "success"], "result": result])
+        }
+    }
+}
+
 extension InputSession {
     /// A session on a fake device whose input is recorded instead of sent, timed by an immediate clock.
     package static func recording(

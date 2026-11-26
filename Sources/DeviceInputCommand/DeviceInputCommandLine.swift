@@ -10,9 +10,8 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             Input travels over CoreDevice's remote HID channel, the one Xcode's Device Hub uses. The device \
             must be connected by cable, unlocked and in Developer Mode, with the developer disk image mounted.
 
-            Coordinates are pixels of a full-resolution screenshot (for example from \
-            `sim-use ios-device screenshot`) unless --space says otherwise, measured from the top-left \
-            corner of the portrait screen.
+            Coordinates are pixels of a full-resolution screenshot (from `device-input screenshot`) \
+            unless --space says otherwise, measured from the top-left corner of the portrait screen.
 
             Each command connects to the device on its own, which takes about a second. To send several \
             steps over one connection, put them in a script for `run`.
@@ -32,6 +31,7 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             TypeCommand.self,
             KeyCommand.self,
             PasteCommand.self,
+            ScreenshotCommand.self,
             RunCommand.self,
         ]
     )

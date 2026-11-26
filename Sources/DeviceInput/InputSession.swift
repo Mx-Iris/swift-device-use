@@ -189,6 +189,29 @@ public actor InputSession {
         #log(.info, "Rotated by \(radians) radians around \(center.description, privacy: .public)")
     }
 
+    // MARK: - Screen
+
+    /// Captures the device's primary screen.
+    ///
+    /// While the interface is in the native orientation, the screenshot's pixels are the coordinates
+    /// ``ScreenLocation/pixels(x:y:)`` takes. The capture goes through `devicectl` and sends no input.
+    public func screenshot() async throws -> Screenshot {
+        let fileManager = FileManager.default
+        let destination = fileManager.temporaryDirectory.appending(path: "device-input-screenshot-\(UUID().uuidString).png")
+        defer { try? fileManager.removeItem(at: destination) }
+        let size = try await devicectl.captureScreenshot(ofDevice: device.coreDeviceIdentifier.uuidString, to: destination)
+        let pngData: Data
+        do {
+            pngData = try Data(contentsOf: destination)
+        } catch {
+            throw DeviceInputError(
+                .devicectlFailed,
+                "devicectl reported a screenshot but left no file at \(destination.path(percentEncoded: false)): \(error)")
+        }
+        #log(.info, "Captured a \(size.width) × \(size.height) screenshot")
+        return Screenshot(pngRepresentation: pngData, pixelWidth: size.width, pixelHeight: size.height)
+    }
+
     // MARK: - Hardware buttons
 
     /// Presses a physical button and releases it after `duration`.

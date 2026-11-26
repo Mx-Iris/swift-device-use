@@ -3,7 +3,8 @@ import os.log
 import FoundationToolbox
 
 /// Runs `devicectl` for everything that has a public, versioned interface: finding devices, reading the
-/// screen size and writing the pasteboard. Only remote HID input goes through the private CoreDevice API.
+/// screen size, taking screenshots and writing the pasteboard. Only remote HID input goes through the
+/// private CoreDevice API.
 @Loggable(subsystem: loggingSubsystem)
 package struct DevicectlClient: Sendable {
     /// Runs devicectl with `arguments` (without the output options) and optional standard input, and returns
@@ -43,6 +44,16 @@ package struct DevicectlClient: Sendable {
             throw DeviceInputError(.devicectlFailed, "devicectl reported no readable display for device \(coreDeviceIdentifier).")
         }
         return geometry
+    }
+
+    /// Captures the device's primary display as a PNG at `destination` and returns its size in pixels.
+    package func captureScreenshot(ofDevice coreDeviceIdentifier: String, to destination: URL) async throws -> DevicectlScreenshot {
+        try await decodedResult(
+            of: DevicectlScreenshot.self,
+            arguments: [
+                "device", "capture", "screenshot", "--device", coreDeviceIdentifier,
+                "--destination", destination.path(percentEncoded: false),
+            ])
     }
 
     /// Replaces the device's general pasteboard with `text`, written as UTF-8 plain text.

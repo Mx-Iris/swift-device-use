@@ -33,6 +33,25 @@ struct DevicectlClientTests {
         #expect(description.offersRemoteInput == false)
     }
 
+    @Test("a screenshot asks devicectl for the device's screen at the destination and reads the size")
+    func capturesAScreenshotToTheDestination() async throws {
+        let recordedArguments = Mutex<[String]>([])
+        let client = DevicectlClient { arguments, _ in
+            recordedArguments.withLock { $0 = arguments }
+            return DevicectlFixtures.capturedScreenshotDocument
+        }
+
+        let size = try await client.captureScreenshot(
+            ofDevice: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44", to: URL(filePath: "/tmp/screen.png"))
+
+        #expect(recordedArguments.withLock { $0 } == [
+            "device", "capture", "screenshot", "--device", "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44",
+            "--destination", "/tmp/screen.png",
+        ])
+        #expect(size.width == 828)
+        #expect(size.height == 1792)
+    }
+
     @Test("the captured display list gives the primary display's pixel size and point scale")
     func decodesPrimaryDisplayPixelSizeAndPointScale() async throws {
         let client = DevicectlClient { _, _ in DevicectlFixtures.capturedDisplayListDocument }

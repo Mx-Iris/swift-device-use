@@ -24,6 +24,15 @@ struct OnDeviceTests {
         #expect(session.screen.pixelWidth > 0 && session.screen.pixelHeight > session.screen.pixelWidth)
     }
 
+    @Test("a screenshot is a PNG the size of the screen, taken without sending input")
+    func onDeviceScreenshotMatchesTheScreenSize() async throws {
+        let session = try await InputSession(device: OnDeviceTesting.deviceIdentifier)
+        let screenshot = try await session.screenshot()
+        #expect(screenshot.pngRepresentation.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        #expect(screenshot.pixelWidth == session.screen.pixelWidth)
+        #expect(screenshot.pixelHeight == session.screen.pixelHeight)
+    }
+
     @Test("the device is listed among the available devices")
     func listsTheDevice() async throws {
         let devices = try await InputSession.availableDevices()

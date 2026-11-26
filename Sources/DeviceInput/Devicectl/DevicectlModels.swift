@@ -103,3 +103,10 @@ package struct DevicectlDisplayList: Decodable, Sendable {
 
     package var displays: [Display]
 }
+
+/// The result of `devicectl device capture screenshot`.
+package struct DevicectlScreenshot: Decodable, Sendable {
+    /// The PNG's size in pixels.
+    package var width: Int
+    package var height: Int
+}

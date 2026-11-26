@@ -12,7 +12,7 @@ device-input paste "こんにちは"                    # exact text, whatever t
 device-input key v --modifiers command           # a keyboard shortcut
 ```
 
-It only sends input. To see the screen, take screenshots with `xcrun devicectl device capture screenshot` or `sim-use ios-device screenshot`.
+`device-input screenshot <path>` saves a full-resolution PNG whose pixels are the coordinates the input commands take.
 
 ## Requirements
 
@@ -46,6 +46,7 @@ device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration 
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
+device-input screenshot <path>
 device-input run [<script> | -] [--device <id>] [--json]
 ```
 
@@ -86,6 +87,7 @@ try await session.swipe(from: .normalized(x: 0.85, y: 0.5), to: .normalized(x: 0
 try await session.doubleTap(at: .pixels(x: 414, y: 896))
 try await session.press(at: .pixels(x: 700, y: 600), forDuration: .milliseconds(500), thenDragTo: .pixels(x: 700, y: 1200))
 try await session.typeKey(.return)
+let screenshot = try await session.screenshot()   // screenshot.pngRepresentation is the PNG
 
 do {
     try await session.typeText("naïve")

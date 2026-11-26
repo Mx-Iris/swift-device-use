@@ -91,6 +91,28 @@ package enum DevicectlFixtures {
         ])
     }
 
+    /// The shape of `devicectl device capture screenshot --json-output` from devicectl 689.2 on an iPhone 11,
+    /// with the paths and the identifier replaced.
+    package static let capturedScreenshotDocument = Data(#"""
+        {
+          "info": {
+            "arguments": ["devicectl", "device", "capture", "screenshot", "--device", "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44", "--destination", "/tmp/screen.png", "--json-output", "/tmp/screenshot.json"],
+            "commandType": "devicectl.device.capture.screenshot",
+            "environment": {"TERM": "xterm-256color"},
+            "jsonVersion": 6,
+            "outcome": "success",
+            "version": "689.2"
+          },
+          "result": {
+            "destination": "file:///tmp/screen.png",
+            "deviceIdentifier": "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44",
+            "height": 1792,
+            "imageFormat": "png",
+            "width": 828
+          }
+        }
+        """#.utf8)
+
     private static func document(result: [String: Any]) -> Data {
         let object: [String: Any] = [
             "info": ["outcome": "success", "jsonVersion": 6, "version": "689.2"],

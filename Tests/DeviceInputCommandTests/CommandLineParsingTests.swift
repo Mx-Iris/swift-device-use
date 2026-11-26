@@ -91,6 +91,15 @@ struct CommandLineParsingTests {
         }
     }
 
+    @Test("screenshot needs a path in a folder that exists")
+    func screenshotCommandRequiresAPathWhoseDirectoryExists() throws {
+        #expect(exitCodeOfParsing(["screenshot"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["screenshot", "/no-such-folder-for-device-input/screen.png"]) == .validationFailure)
+        let screenshot = try parse(["screenshot", "screen.png"], as: ScreenshotCommand.self)
+        #expect(screenshot.path == "screen.png")
+        _ = try parse(["screenshot", "/tmp/screen.png", "--device", "Lab iPhone"], as: ScreenshotCommand.self)
+    }
+
     @Test("an unknown button name is a usage error with exit status 64")
     func rejectsUnknownButtonNames() {
         #expect(exitCodeOfParsing(["button", "power"]) == .validationFailure)

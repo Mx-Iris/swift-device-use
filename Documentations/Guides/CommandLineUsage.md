@@ -25,7 +25,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
 - **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
-- **只管输入**：截图用 `xcrun devicectl device capture screenshot` 或 `sim-use ios-device screenshot`，读界面用 `sim-use ios-device ui`。
+- **发输入，也截图**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标。读界面目前仍用 `sim-use ios-device ui`。
 
 ## 调用方必须遵守的契约
 
@@ -49,6 +49,24 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 **手势中途出错也会抬起手指与按键。**
 某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。
+
+## 截图
+
+```sh
+device-input screenshot /tmp/screen.png --device "Lab iPhone"
+# Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png on Lab iPhone.
+```
+
+```swift
+let screenshot = try await session.screenshot()
+try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
+```
+
+**路径必填，所在文件夹必须已经存在。**
+已有的文件会被覆盖；文件夹不存在是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（加上建会话约 1 秒）。
+
+**截图的像素就是默认坐标。**
+竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。横屏时截图怎么出图、坐标要不要换算，还没有在真机上核实，见“已知限制”。
 
 ## 双击、拖动与关键帧触摸
 
@@ -147,7 +165,7 @@ Ran 5 steps on Lab iPhone.
 ## 如何验证的
 
 - 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
-- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，目前只建会话与列设备，不发输入。
+- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸），都不发输入。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
