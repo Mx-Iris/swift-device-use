@@ -2,7 +2,7 @@ import ArgumentParser
 import Foundation
 import DeviceInput
 
-struct TypeCommand: AsyncParsableCommand {
+struct TypeCommand: AsyncParsableCommand, InputStep {
     static let configuration = CommandConfiguration(
         commandName: "type",
         abstract: "Type text with the keys of a US keyboard.",
@@ -26,16 +26,22 @@ struct TypeCommand: AsyncParsableCommand {
         }
     }
 
-    func run() async throws {
+    var readsStandardInput: Bool {
+        stdin
+    }
+
+    func perform(on session: InputSession) async throws -> String {
         let text = try text ?? readStandardInput()
-        try await performInput("type", options: options) { session in
-            try await session.typeText(text)
-            return "Typed \(text.count) characters"
-        }
+        try await session.typeText(text)
+        return "Typed \(text.count) characters"
+    }
+
+    func run() async throws {
+        try await performInput(self)
     }
 }
 
-struct PasteCommand: AsyncParsableCommand {
+struct PasteCommand: AsyncParsableCommand, InputStep {
     static let configuration = CommandConfiguration(
         commandName: "paste",
         abstract: "Enter text exactly as given by pasting it.",
@@ -58,12 +64,18 @@ struct PasteCommand: AsyncParsableCommand {
         }
     }
 
-    func run() async throws {
+    var readsStandardInput: Bool {
+        stdin
+    }
+
+    func perform(on session: InputSession) async throws -> String {
         let text = try text ?? readStandardInput()
-        try await performInput("paste", options: options) { session in
-            try await session.paste(text)
-            return "Pasted \(text.count) characters"
-        }
+        try await session.paste(text)
+        return "Pasted \(text.count) characters"
+    }
+
+    func run() async throws {
+        try await performInput(self)
     }
 }
 
@@ -114,7 +126,7 @@ struct ModifierList: ExpressibleByArgument {
     }
 }
 
-struct KeyCommand: AsyncParsableCommand {
+struct KeyCommand: AsyncParsableCommand, InputStep {
     static let configuration = CommandConfiguration(
         commandName: "key",
         abstract: "Press one key, optionally with modifiers, as for a keyboard shortcut.",
@@ -128,12 +140,12 @@ struct KeyCommand: AsyncParsableCommand {
 
     @OptionGroup var options: SessionOptions
 
+    func perform(on session: InputSession) async throws -> String {
+        try await session.typeKey(key.key, modifierFlags: modifiers?.flags ?? [])
+        return "Pressed key \(key.name)"
+    }
+
     func run() async throws {
-        let key = key
-        let flags = modifiers?.flags ?? []
-        try await performInput("key", options: options) { session in
-            try await session.typeKey(key.key, modifierFlags: flags)
-            return "Pressed key \(key.name)"
-        }
+        try await performInput(self)
     }
 }

@@ -22,7 +22,7 @@ enum ButtonName: String, ExpressibleByArgument, CaseIterable {
     }
 }
 
-struct ButtonCommand: AsyncParsableCommand {
+struct ButtonCommand: AsyncParsableCommand, InputStep {
     static let configuration = CommandConfiguration(commandName: "button", abstract: "Press a hardware button.")
 
     @Argument(help: "The button: \(ButtonName.allCases.map(\.rawValue).joined(separator: ", ")).")
@@ -37,12 +37,14 @@ struct ButtonCommand: AsyncParsableCommand {
         _ = try secondsDuration(duration, optionName: "--duration")
     }
 
-    func run() async throws {
+    func perform(on session: InputSession) async throws -> String {
         let button = name.button
         let holdDuration = try secondsDuration(duration, optionName: "--duration")
-        try await performInput("button", options: options) { session in
-            try await session.press(button, forDuration: holdDuration)
-            return "Pressed \(button)"
-        }
+        try await session.press(button, forDuration: holdDuration)
+        return "Pressed \(button)"
+    }
+
+    func run() async throws {
+        try await performInput(self)
     }
 }

@@ -1,6 +1,6 @@
 # Draft - `device-input run`：一次连接连续执行多步输入
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-11-26
 - **最后更新**: 2026-11-26
@@ -437,7 +437,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 
 ## 落地步骤
 
-1. **`InputStep` 重构，行为不变** —— 改动地图第 1–5、12 行
+1. **`InputStep` 重构，行为不变**（已完成） —— 改动地图第 1–5、12 行
    - 行为：everyExistingCommandLineTestStillPasses
    - 行为：tapStepPerformsATapOnTheGivenSession
    - 行为：typeStepReadsStandardInputOnlyWithTheStdinFlag

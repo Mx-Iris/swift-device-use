@@ -39,6 +39,17 @@ enum CommandOutput {
         return "Error: \(failure.message)"
     }
 
+    /// Prints a failure where the caller expects it: as JSON on standard output with `--json`, otherwise as
+    /// one line on standard error.
+    static func reportFailure(_ error: any Error, json: Bool) {
+        let output = render(failure: error, json: json)
+        if json {
+            print(output)
+        } else {
+            FileHandle.standardError.write(Data((output + "\n").utf8))
+        }
+    }
+
     private static func encode<Payload: Encodable>(_ envelope: CommandEnvelope<Payload>) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -46,28 +57,5 @@ enum CommandOutput {
             return #"{"error":{"code":"unexpected","message":"The result could not be encoded."},"ok":false}"#
         }
         return String(decoding: data, as: UTF8.self)
-    }
-}
-
-/// Starts a session, runs one input action and prints the outcome. Failures print to standard error (or as
-/// JSON to standard output with `--json`) and exit with status 1.
-func performInput(
-    _ action: String,
-    options: SessionOptions,
-    _ body: (InputSession) async throws -> String
-) async throws {
-    do {
-        let session = try await InputSession(device: options.device, configuration: options.configuration)
-        let detail = try await body(session)
-        let result = ActionResult(action: action, device: session.device.name, detail: detail)
-        print(CommandOutput.render(success: result, humanReadable: "\(detail) on \(session.device.name).", json: options.json))
-    } catch {
-        let output = CommandOutput.render(failure: error, json: options.json)
-        if options.json {
-            print(output)
-        } else {
-            FileHandle.standardError.write(Data((output + "\n").utf8))
-        }
-        throw ExitCode.failure
     }
 }
