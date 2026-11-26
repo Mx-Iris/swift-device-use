@@ -78,6 +78,16 @@
 - `devicectl` 都经 `DevicectlClient.runJSONCommand`，测试替换这个闭包、喂样本 JSON（`Sources/DeviceInput/Devicectl/DevicectlClient.swift`）。新增的 `devicectl` 调用照这个模式加。
 - `ScreenGeometry.rotationFromNativeOrientation` 已能从 `devicectl device info displays` 读出界面旋转角度，但坐标一律按原生竖屏解释（实现说明“已知降级”）。
 
+### 探针结果（2026-11-26，第 4 步）
+
+探针源码在 `/Volumes/DerivedData/Agents.noindex/claude/Probes/xctest-remote-automation/main.swift`（不进仓库），在 iPhone 11（iOS 27.2.1）上跑了三次，结论一致：**不是 Xcode 的进程拿不到 testmanagerd 的自动化连接。**
+
+- **前几步都通了**：`dlopen` XCTest 用 0.05 秒；`XCUIEnableRemoteAutomationNoTests` 返回成功；`XCTDaemonControl` 日志显示“DDI Services already enabled”，并成功拿到使用断言（“Initialized for XCUI testing”），设备状态为可用。调用签名都先从框架里静态核对过：两个 C 函数是 `BOOL f(NSError **)`，`uncachedDeviceWithCoreDeviceIdentifier:name:platform:error:` 的编码是 `@48@0:8@16@24q32^@40`，`enableAutomationMode:` 是 `B24@0:8^@16`，`snapshotForDeviceInteractionOrError:` 是 `@24@0:8^@16`。
+- **卡在建 socket**：`-[XCUIRemoteDeviceManager uncachedDeviceWithCoreDeviceIdentifier:…]` 返回 `CoreDeviceError 4000`（“A connection to this device could not be established.”，底层 POSIX 83）。本进程没有直连设备服务的权限，CoreDevice 把 `CreateServiceSocketActionDeclaration` 转给 CoreDeviceService（另一个进程）执行；系统日志里 `remoted` 记录 `service_handler: Client lacks privilege to interact with service with name com.apple.dt.testmanagerd.remote.automation (client="pid/<CoreDeviceService>")`，随后 CoreDeviceService 报 `remote_service_connect_socket failed … (errno=83)`。每隔 1 秒重试 15 次，结果相同，不是设备还没被发现的时序问题。
+- **为什么 Xcode 能通（推测，未验证）**：Xcode 的签名带着 Apple 私有的测试权限 `com.apple.private.dt.xctest.interaction-client`、`com.apple.dt.testmanagerd.control.client`、`com.apple.private.dt.xcode.set-responsible-process-for-ui-testing`，CoreDeviceService 带的是 `com.apple.private.dt.testmanagerd.client` 与 `com.apple.private.remoted.coredevice`。第三方签名的程序不能声明 `com.apple.private.*` 权限。本库不去绕开这道权限检查。
+- **转方向另有出路**：同一次运行里 CoreDeviceService 列出的设备能力中有 `Device Orientation (com.apple.coredevice.feature.remote.devicecontrol.orientation)`，实现是 `…orientation.coredeviceaction.ddi`，状态 `available`。这与逆向时“只在模拟器插件里”的推测相反：这台真机的开发者磁盘映像就提供方向控制，`devicectl device orientation set` 很可能直接可用。还没有实际设置过（会改变设备状态）。
+- **附带发现**：设备上的开发者磁盘映像来自 27.3 beta（Build Update 27C5020n，XCTest-25511），而选中的 Xcode 是 27.2（XCTest 25435）。与这次失败无关（失败发生在宿主侧的 `remoted`），记在这里供以后排查。
+
 ### 没有验证的（探针与真机验证要回答）
 
 - 设备上的 testmanagerd 接不接受不是 Xcode 的客户端；`enableAutomationMode` 会不会在设备上弹确认框或要求输入密码。
@@ -707,7 +717,7 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
    - 行为：`terminateReportsNotRunningWithoutFailing`
    - 行为：`terminateUnknownBundleIdentifierThrowsApplicationNotFound`
    - 真机核对 `install` 与 `launch` 的 JSON 字段（会在设备上装、启动 App，需用户另外同意）
-4. **探针：独立进程能否经 XCTest 远程自动化读界面** —— 改动地图里的探针一行
+4. **探针：独立进程能否经 XCTest 远程自动化读界面**（已完成：不能，见“探针结果”） —— 改动地图里的探针一行
    - 写好后先给用户看，用户同意后在真机上运行；转方向的检查另外征得同意。
    - 结论写进前期调研和决策日志。不通时把第 5、6 步移进后续项，直接做第 7 步。
 5. **读界面 `ui`** —— 第 5 步的各行
@@ -753,3 +763,4 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
 | 2026-11-26 | 第 1 步完成；`drag --hold` 必须为正数 | 按住时长为零的拖动就是 `swipe`，与其他时长参数一样要求为正；`touch` 的参数解析放在 `TouchKeyframeArgument` 这个只有静态方法的枚举里。全部 107 个测试通过，插件两项校验通过 |
 | 2026-11-26 | 第 2 步完成 | 输出改成 `Saved the screenshot (828 × 1792 pixels) to <path>`，免得冠词随数字读音变化；skill 的循环改用 `device-input screenshot`，读界面仍指向 sim-use，到第 5 步再换。114 个单元测试通过；真机只读测试在 iPhone 11 上通过，截图尺寸等于屏幕尺寸 |
 | 2026-11-26 | 第 3 步完成；`install` 的 bundle ID 读自 `.app` 的 `Info.plist` | `devicectl install app` 返回的 JSON 字段没有核实过，`Info.plist` 是 bundle ID 的权威来源，还能在连接设备之前就判断路径是不是 App 包。`launch` 失败时才查一次 App 列表，用来区分没装（`applicationNotFound`）和别的失败，成功路径不多花时间。`devicectl` 自己的输出选项改为插在 `--` 之前，否则会被当成 App 的启动参数。129 个测试通过；真机上的安装与启动核对要改变设备状态，留到第 7 步征得同意后做 |
+| 2026-11-26 | 第 4 步完成：XCTest 远程自动化对独立进程不可用 | `remoted` 以权限不足拒绝为非 Xcode 进程建立 `com.apple.dt.testmanagerd.remote.automation` 的连接（详见“探针结果”）。按提案，读界面（第 5 步）不能照原方案做；同时发现真机的开发者磁盘映像直接提供方向控制能力，转方向可能改走 `devicectl`。下一步怎么走待用户决定 |
