@@ -93,7 +93,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 2026-11-20 用 `device-input` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
 - 稳定时间：`--settle-duration 0` 下五个进程各打 `12345`，25 个数字全部上屏，说明 barrier 本身已保证送达；默认仍留 100 ms 余量，因为每条命令约 0.95 秒都花在建会话上，这 100 ms 无关紧要。
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
-- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机上的冒烟尚未做。
+- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。
 
 ## 已知降级
 
@@ -101,6 +101,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
+- 同一会话里先发过硬件按键、再第一次发触摸时，这第一组触摸会悄悄丢失，调用照样成功返回（2026-11-26 用 `run` 在 iPhone 11 上发现，复现命令见 `run` 提案的决策日志）。先触摸后按键没有问题。推断与 `CoreDeviceInputTransport` 按需取能力有关，键盘与其他顺序未验证。
 
 ## 后续工作
 

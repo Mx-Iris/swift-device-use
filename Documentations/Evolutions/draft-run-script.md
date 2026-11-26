@@ -481,7 +481,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：jsonSuccessListsEveryStep
    - 行为：jsonFailureCarriesLineAndCompletedSteps
    - 行为：singleCommandJsonIsUnchanged
-5. **文档、skill、插件版本与真机冒烟**（文档、skill、插件已完成；真机冒烟待用户同意） —— 第 17–23 行
+5. **文档、skill、插件版本与真机冒烟**（文档、skill、插件已完成；真机冒烟发现会话混用按键与触摸时丢事件，待定） —— 第 17–23 行
    - 行为：skillCommandsMatchDeviceInputHelp
    - 行为：bothPluginManifestsHaveTheSameVersion
    - 行为：claudePluginValidatePasses（用 `claude-isolated` 跑）
@@ -511,3 +511,5 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | 第 4 步完成 | 命令行测试 48 个通过；用编出的二进制实测：`--version` 为 0.2.0，脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。这几种用法错误的提示后面跟的是根命令的 `Usage: device-input <subcommand>`，因为 `ValidationError` 出自 `run()` 而不是解析阶段；与单条命令里 `--stdin` 读到非 UTF-8 时一致，不另处理 |
 | 2026-11-26 | 第 5 步的文档部分完成；文档判断 | 使用指南加“一次连接执行多步：`run`”一节并同步会话、耗时与验证的说法；实现说明加四条设计决策（命令即步骤、脚本行用单独的根解析、步骤名不用 key path、输出经 `OutputStreams`）与模块结构；术语表登记“input script（输入脚本）”；README 的命令行一节加 `run`；skill 在命令一节加 `run` 小节、description 加 `device-input run` 触发词（823 字符，无尖括号、无预执行块），troubleshooting 的耗时一条指向 `run`；两份 `plugin.json` 提到 0.2.0。`claude-isolated plugin validate` 对插件目录与 marketplace（`--strict`）都通过 |
 | 2026-11-26 | 实现完成，待用户看过后收尾 | 全部 92 个测试通过。真机冒烟（五步脚本、`wait 30` 后仍送达、与分条命令比耗时）要往真机发输入，按项目规则等用户同意后再做 |
+| 2026-11-26 | 真机冒烟：`run` 本身可用，耗时符合预期 | 用户同意后在 iOS 27.2.1 的 iPhone 11（有线）上，只在桌面按 Home 与左右翻页。只用触摸的五步脚本五次滑动全部生效（截图停在预期的第二页），耗时 3.0 秒；同样五步分成五条命令 5.6 秒。闲置测试的 30 秒等待本身没有问题（见下一行，丢的事件与闲置无关） |
+| 2026-11-26 | 发现：会话里先用按键、后用触摸时，第一组触摸悄悄丢失 | 复现命令：从桌面第一页跑 `printf 'button home\nwait 1\nswipe 700 900 100 900\n' \| device-input run --device <udid>`，截图仍在第一页（应为第二页），命令却报成功；把等待改成 30 秒结果相同。对照：只有一次滑动的脚本能翻页；“滑动 → Home → 滑动”两次滑动都生效；“Home → 滑动 → 滑动”只有第二次生效。推断与 `CoreDeviceInputTransport` 按需取能力有关：先取了按键能力，后取触摸能力时，刚取到就发出的事件丢失。这是 0001 起库里就有的问题，以前每条命令只用一种输入所以没暴露；`run` 和复用会话的库调用方都会踩到。键盘与其他顺序没有验证（验证要往设备打字，未经同意不做） |
