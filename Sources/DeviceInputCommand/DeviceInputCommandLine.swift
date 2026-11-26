@@ -17,14 +17,17 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             Each command connects to the device on its own, which takes about a second. To send several \
             steps over one connection, put them in a script for `run`.
             """,
-        version: "0.2.0",
+        version: "0.3.0",
         subcommands: [
             DevicesCommand.self,
             TapCommand.self,
+            DoubleTapCommand.self,
             LongPressCommand.self,
             SwipeCommand.self,
+            DragCommand.self,
             PinchCommand.self,
             RotateCommand.self,
+            TouchCommand.self,
             ButtonCommand.self,
             TypeCommand.self,
             KeyCommand.self,

@@ -202,9 +202,9 @@ struct RunCommandTests {
         ])
     }
 
-    @Test("run is a subcommand and the version marks it")
-    func runIsRegisteredInVersionZeroPointTwo() {
+    @Test("run is a subcommand of the current version")
+    func runIsRegisteredInTheCurrentVersion() {
         #expect(DeviceInputCommandLine.configuration.subcommands.contains { $0 == RunCommand.self })
-        #expect(DeviceInputCommandLine.configuration.version == "0.2.0")
+        #expect(DeviceInputCommandLine.configuration.version == "0.3.0")
     }
 }

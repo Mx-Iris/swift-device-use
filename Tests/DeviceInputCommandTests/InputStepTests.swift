@@ -35,8 +35,11 @@ struct InputStepTests {
 
     @Test("every input command sends its input through the session it is given", arguments: [
         ["tap", "100", "100"],
+        ["double-tap", "100", "100"],
         ["long-press", "100", "100", "--duration", "0.5"],
         ["swipe", "700", "900", "100", "900"],
+        ["drag", "700", "600", "700", "1200", "--hold", "0.2", "--duration", "0.1"],
+        ["touch", "300,900+528,900", "0.1", "380,900+448,900", "0"],
         ["pinch", "414", "896", "--scale", "2"],
         ["rotate", "414", "896", "--radians", "1"],
         ["button", "home"],
@@ -66,13 +69,37 @@ struct InputStepTests {
         #expect(try step(["tap", "1", "2"]).readsStandardInput == false)
     }
 
+    @Test("the new gestures describe what they did")
+    func newGesturesDescribeTheirInput() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock)
+
+        let details = [
+            try await step(["double-tap", "414", "896"]).perform(on: session),
+            try await step(["drag", "414", "1500", "414", "400", "--hold", "0.6"]).perform(on: session),
+            try await step(["touch", "300,900+528,900", "0.5", "380,900+448,900", "0.2"]).perform(on: session),
+            try await step(["touch", "414,896", "0"]).perform(on: session),
+        ]
+
+        _ = transport.takeEvents()
+        #expect(details == [
+            "Double-tapped pixel (414.0, 896.0)",
+            "Dragged from pixel (414.0, 1500.0) to pixel (414.0, 400.0) after holding for 0.6 seconds",
+            "Touched with 2 fingers through 2 keyframes",
+            "Touched with 1 finger through 1 keyframe",
+        ])
+    }
+
     @Test("a step reports its subcommand's name as its action")
     func actionNameMatchesTheSubcommandName() {
         let actionNames = [
-            TapCommand.actionName, LongPressCommand.actionName, SwipeCommand.actionName, PinchCommand.actionName,
-            RotateCommand.actionName, ButtonCommand.actionName, TypeCommand.actionName, KeyCommand.actionName,
-            PasteCommand.actionName,
+            TapCommand.actionName, DoubleTapCommand.actionName, LongPressCommand.actionName, SwipeCommand.actionName,
+            DragCommand.actionName, PinchCommand.actionName, RotateCommand.actionName, TouchCommand.actionName,
+            ButtonCommand.actionName, TypeCommand.actionName, KeyCommand.actionName, PasteCommand.actionName,
         ]
-        #expect(actionNames == ["tap", "long-press", "swipe", "pinch", "rotate", "button", "type", "key", "paste"])
+        #expect(actionNames == [
+            "tap", "double-tap", "long-press", "swipe", "drag", "pinch", "rotate", "touch", "button", "type", "key", "paste",
+        ])
     }
 }

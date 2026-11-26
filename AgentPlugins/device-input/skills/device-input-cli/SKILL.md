@@ -1,8 +1,9 @@
 ---
 name: device-input-cli
 description: >-
-  Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, long-press,
-  swipe, pinch, rotate, hardware buttons (home, lock, volume), typing, keyboard shortcuts and
+  Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, double-tap,
+  long-press, swipe, drag, pinch, rotate, one- or two-finger keyframe touches, hardware buttons
+  (home, lock, volume), typing, keyboard shortcuts and
   exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses, one
   command at a time or as a script over one connection (device-input run). Use when
   asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
@@ -71,10 +72,13 @@ A command returns once the device has received the input, but the app may still 
 ```text
 device-input devices [--json]
 device-input tap <x> <y>
+device-input double-tap <x> <y>                                        two 50 ms touches, 150 ms apart
 device-input long-press <x> <y> [--duration <seconds>]                 default 0.8
 device-input swipe <from-x> <from-y> <to-x> <to-y> [--duration <s>]    default 0.3
+device-input drag <from-x> <from-y> <to-x> <to-y> [--hold <s>] [--duration <s>]   defaults 0.5, 1
 device-input pinch <x> <y> --scale <factor> [--duration <s>]           >1 zooms in, <1 zooms out
 device-input rotate <x> <y> --radians <angle> [--duration <s>]         positive = clockwise
+device-input touch <keyframe> <seconds> [<keyframe> <seconds> ...]     one or two fingers
 device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <s>]
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
@@ -86,6 +90,8 @@ Every input command also takes `--device <id>`, `--json`, and coordinate command
 
 - **Coordinates** are measured from the top-left corner of the device's native portrait orientation. `points` are UIKit points (pixels ÷ scale); `normalized` are fractions from 0 to 1. Locations off the screen fail with `locationOutOfBounds` and send nothing.
 - **Scrolling**: to move content down the page, swipe upwards (from a larger y to a smaller one). Paging sideways on the home screen: `swipe 700 900 100 900`.
+- **Drag versus swipe**: `drag` holds still first (`--hold`, default 0.5 s) so the app picks the item up, then moves without lifting; use it to reorder a list or move an icon. `swipe` starts moving at once; use it to scroll.
+- **Keyframes** for `touch`: `x,y` for one finger or `x,y+x,y` for two (no spaces), each followed by the seconds the fingers take to reach the next keyframe; after the last keyframe, the seconds before they lift (0 lifts at once). Every keyframe places the same number of fingers, at most two. Two fingers sliding up together: `touch 300,1400+528,1400 0.4 300,600+528,600 0`.
 - **Home** returns to the home screen from any app (also on devices without a Home button).
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-input type -- -flag`.
@@ -106,7 +112,7 @@ swipe 414 1500 414 600
 EOF
 ```
 
-- Each line is a subcommand without the `device-input` prefix: `tap`, `long-press`, `swipe`, `pinch`, `rotate`, `button`, `type`, `key`, `paste`, with the same arguments and options. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-input` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, with the same arguments and options. `wait <seconds>` pauses without sending input.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-input run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
@@ -151,4 +157,4 @@ More symptoms and their causes are in `references/troubleshooting.md`.
 
 ## 7. From Swift
 
-The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `swipe(from:to:duration:)`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.
+The same input is available as a library, `DeviceInput` from the swift-device-input package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.

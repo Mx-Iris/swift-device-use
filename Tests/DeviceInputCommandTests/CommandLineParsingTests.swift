@@ -37,6 +37,60 @@ struct CommandLineParsingTests {
         #expect(swipe.options.device == "Lab iPhone")
     }
 
+    @Test("a drag holds half a second and moves for a second unless told otherwise")
+    func parsesDragWithXcodeDefaults() throws {
+        let drag = try parse(["drag", "700", "600", "700", "1200"], as: DragCommand.self)
+        #expect(drag.space.location(x: drag.fromX, y: drag.fromY) == .pixels(x: 700, y: 600))
+        #expect(drag.space.location(x: drag.toX, y: drag.toY) == .pixels(x: 700, y: 1200))
+        #expect(drag.hold == 0.5)
+        #expect(drag.duration == 1)
+
+        let quickDrag = try parse(["drag", "0.1", "0.2", "0.3", "0.4", "--hold", "0.8", "--duration", "0.25", "--space", "normalized"], as: DragCommand.self)
+        #expect(quickDrag.hold == 0.8)
+        #expect(quickDrag.duration == 0.25)
+        #expect(quickDrag.space == .normalized)
+    }
+
+    @Test("touch takes keyframes and durations in turn, one or two fingers per keyframe")
+    func touchArgumentsAlternateKeyframesAndDurations() throws {
+        let touch = try parse(["touch", "300,900+528,900", "0.5", "380,900+448,900", "0", "--space", "points"], as: TouchCommand.self)
+        let keyframes = try TouchKeyframeArgument.keyframes(parsing: touch.keyframesAndDurations, in: touch.space)
+        #expect(keyframes == [
+            TouchKeyframe(.points(x: 300, y: 900), .points(x: 528, y: 900), duration: .milliseconds(500)),
+            TouchKeyframe(.points(x: 380, y: 900), .points(x: 448, y: 900), duration: .zero),
+        ])
+
+        let oneFinger = try TouchKeyframeArgument.keyframes(parsing: ["10.5,20", "1.25"], in: .pixels)
+        #expect(oneFinger == [TouchKeyframe(.pixels(x: 10.5, y: 20), duration: .milliseconds(1250))])
+    }
+
+    @Test("malformed touch arguments are usage errors that name the argument", arguments: [
+        (["300,900"], "touch takes keyframes and durations in turn, such as 300,900 0.5 500,900 0; got 1 arguments."),
+        (["300,900", "0.5", "380"], "touch takes keyframes and durations in turn, such as 300,900 0.5 500,900 0; got 3 arguments."),
+        (["300;900", "0.5"], #"argument 1: expected a keyframe like 300,900 or 300,900+528,900, not "300;900"."#),
+        (["1,2+3,4+5,6", "0.5"], #"argument 1: expected a keyframe like 300,900 or 300,900+528,900, not "1,2+3,4+5,6"."#),
+        (["1,2", "soon"], #"argument 2: expected the seconds until the next keyframe, such as 0.5 or 0, not "soon"."#),
+        (["1,2", "0.5", "3,4", "inf"], #"argument 4: expected the seconds until the next keyframe, such as 0.5 or 0, not "inf"."#),
+    ])
+    func rejectsMalformedTouchArguments(arguments: [String], message: String) {
+        #expect(exitCodeOfParsing(["touch"] + arguments) == .validationFailure)
+        #expect {
+            try TouchKeyframeArgument.keyframes(parsing: arguments, in: .pixels)
+        } throws: { error in
+            (error as? ValidationError)?.message == message
+        }
+    }
+
+    @Test("keyframes with different numbers of fingers are a usage error before anything connects")
+    func touchRejectsMixedFingerCountsBeforeConnecting() {
+        #expect(exitCodeOfParsing(["touch", "300,900+528,900", "0.5", "380,900", "0"]) == .validationFailure)
+        #expect {
+            try TouchKeyframeArgument.keyframes(parsing: ["300,900+528,900", "0.5", "380,900", "0"], in: .pixels)
+        } throws: { error in
+            (error as? ValidationError)?.message == "argument 3: every keyframe must place as many fingers as the first, 2."
+        }
+    }
+
     @Test("an unknown button name is a usage error with exit status 64")
     func rejectsUnknownButtonNames() {
         #expect(exitCodeOfParsing(["button", "power"]) == .validationFailure)
@@ -48,6 +102,8 @@ struct CommandLineParsingTests {
         ["swipe", "0", "0", "1", "1", "--duration", "-1"],
         ["button", "home", "--duration", "0"],
         ["pinch", "10", "10", "--scale", "0"],
+        ["drag", "0", "0", "1", "1", "--hold", "0"],
+        ["drag", "0", "0", "1", "1", "--duration", "0"],
     ])
     func rejectsNonPositiveDurations(arguments: [String]) {
         #expect(exitCodeOfParsing(arguments) == .validationFailure)

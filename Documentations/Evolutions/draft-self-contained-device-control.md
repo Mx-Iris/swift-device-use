@@ -1,6 +1,6 @@
 # Draft - device-input 自成闭环：截图、读界面、转方向、更多手势与 App 控制
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-11-26
 - **最后更新**: 2026-11-26
@@ -683,7 +683,7 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
 
 ## 落地步骤
 
-1. **双击、拖动、关键帧触摸** —— 改动地图里第 1 步的各行（含插件版本 0.3.0）
+1. **双击、拖动、关键帧触摸**（已完成） —— 改动地图里第 1 步的各行（含插件版本 0.3.0）
    - 行为：`doubleTapSendsTwoShortTouchesAtOnePoint`
    - 行为：`pressThenDragHoldsReportsTheStartThenMovesAndLifts`
    - 行为：`keyframesMoveInStraightLinesAndHoldTheLastFrame`
@@ -750,3 +750,4 @@ README 的命令列表与示例；使用指南每个功能一节；实现说明�
 | 2026-11-26 | `screenshot` 的路径必填，`ui` 在脚本里必须带 `--output` | agent 自己给路径，就不必从输出里解析；脚本每步只输出一行 |
 | 2026-11-26 | 用户批准，开始实现 | 状态改为 Accepted |
 | 2026-11-26 | 提案随功能分支提交，不先落到 `main` | 本地 `main` 上还有 `run` 提案没推送的提交，不能单独推送这份草案；放在功能分支上推送，另一台机器同样拿得到 |
+| 2026-11-26 | 第 1 步完成；`drag --hold` 必须为正数 | 按住时长为零的拖动就是 `swipe`，与其他时长参数一样要求为正；`touch` 的参数解析放在 `TouchKeyframeArgument` 这个只有静态方法的枚举里。全部 107 个测试通过，插件两项校验通过 |

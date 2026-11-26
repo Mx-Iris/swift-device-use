@@ -95,12 +95,64 @@ public actor InputSession {
         #log(.info, "Tapped at \(location.description, privacy: .public)")
     }
 
+    /// Touches `location` twice in quick succession, as a double tap.
+    public func doubleTap(at location: ScreenLocation) async throws {
+        let point = try screen.normalizedPoint(for: location)
+        try await perform(GesturePlanner.doubleTap(at: point))
+        #log(.info, "Double-tapped at \(location.description, privacy: .public)")
+    }
+
     /// Touches the screen at `location` and holds for `duration`, as a long press.
     public func press(at location: ScreenLocation, forDuration duration: Duration) async throws {
         precondition(duration > .zero, "A press must last longer than zero.")
         let point = try screen.normalizedPoint(for: location)
         try await perform(GesturePlanner.press(at: point, duration: duration))
         #log(.info, "Pressed at \(location.description, privacy: .public) for \(duration.description, privacy: .public)")
+    }
+
+    /// Touches `start`, holds for `holdDuration`, then drags to `end` over `duration` without lifting, as
+    /// for reordering a list or dragging an item.
+    public func press(
+        at start: ScreenLocation,
+        forDuration holdDuration: Duration = .milliseconds(500),
+        thenDragTo end: ScreenLocation,
+        duration: Duration = .seconds(1)
+    ) async throws {
+        precondition(holdDuration > .zero, "The hold before a drag must last longer than zero.")
+        precondition(duration > .zero, "A drag must last longer than zero.")
+        let origin = try screen.normalizedPoint(for: start)
+        let destination = try screen.normalizedPoint(for: end)
+        try await perform(GesturePlanner.pressThenDrag(
+            from: origin,
+            to: destination,
+            holdDuration: holdDuration,
+            duration: duration,
+            frameInterval: configuration.frameInterval))
+        #log(.info, "Dragged from \(start.description, privacy: .public) to \(end.description, privacy: .public)")
+    }
+
+    /// Moves one or two fingers through `keyframes` in straight lines, then lifts them.
+    ///
+    /// The fingers touch down at the first keyframe, move to each next keyframe over the earlier keyframe's
+    /// duration, and stay at the last keyframe for its duration before lifting. Every keyframe must place the
+    /// same number of fingers, one or two. Throws ``DeviceInputError/Code/locationOutOfBounds`` before
+    /// anything is sent when a location is off the screen.
+    public func touch(through keyframes: [TouchKeyframe]) async throws {
+        precondition(!keyframes.isEmpty, "A touch needs at least one keyframe.")
+        let fingerCount = keyframes[0].locations.count
+        precondition((1...2).contains(fingerCount), "A touch moves one or two fingers.")
+        precondition(
+            keyframes.allSatisfy { $0.locations.count == fingerCount },
+            "Every keyframe of a touch must place the same number of fingers.")
+        precondition(keyframes.allSatisfy { $0.duration >= .zero }, "A keyframe's duration cannot be negative.")
+        let plannedKeyframes = try keyframes.map { keyframe in
+            let points = try keyframe.locations.map { try screen.normalizedPoint(for: $0) }
+            return PlannedKeyframe(
+                contacts: TouchContacts(primary: points[0], secondary: points.count > 1 ? points[1] : nil),
+                duration: keyframe.duration)
+        }
+        try await perform(GesturePlanner.keyframes(plannedKeyframes, frameInterval: configuration.frameInterval))
+        #log(.info, "Touched with \(fingerCount) fingers through \(keyframes.count) keyframes")
     }
 
     /// Moves one finger from `start` to `end` in a straight line over `duration`.

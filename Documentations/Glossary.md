@@ -24,6 +24,12 @@ CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F
 
 - **主要出现在**：`Sources/DeviceInputCommand/Script/`、`Sources/DeviceInputCommand/Commands/RunCommand.swift`
 
+### keyframe（触摸关键帧）
+
+`touch` / `touch(through:)` 里的一个时刻：一到两根手指各在哪里，以及到下一时刻（最后一帧是到抬起）还有多久。命令行写成 `x,y` 或 `x,y+x,y`，后面跟秒数；手指在相邻两帧之间走直线。同一段触摸里每帧的手指数相同。
+
+- **主要出现在**：`Sources/DeviceInput/Gestures/TouchKeyframe.swift`、`Sources/DeviceInput/Gestures/GesturePlanner.swift`、`Sources/DeviceInputCommand/Options.swift`
+
 ### normalized coordinates（归一化坐标）
 
 屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。

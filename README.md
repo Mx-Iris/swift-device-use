@@ -35,10 +35,13 @@ ln -sf "$PWD/.build/release/device-input" ~/.local/bin/device-input
 ```text
 device-input devices [--json]
 device-input tap <x> <y> [--space pixels|points|normalized]
+device-input double-tap <x> <y>
 device-input long-press <x> <y> [--duration <seconds>]
 device-input swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
+device-input drag <from-x> <from-y> <to-x> <to-y> [--hold <seconds>] [--duration <seconds>]
 device-input pinch <x> <y> --scale <factor> [--duration <seconds>]
 device-input rotate <x> <y> --radians <angle> [--duration <seconds>]
+device-input touch <keyframe> <seconds> [<keyframe> <seconds> ...]
 device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>]
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
@@ -49,6 +52,8 @@ device-input run [<script> | -] [--device <id>] [--json]
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
 
 - **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1.
+- **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
+- **`touch` moves one or two fingers through keyframes**: `x,y` or `x,y+x,y`, each followed by the seconds until the next keyframe, or for the last one until the fingers lift. `touch 300,900+528,900 0.5 380,900+448,900 0` pinches two fingers in over half a second. Every keyframe places the same number of fingers.
 - **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
@@ -78,6 +83,8 @@ let session = try await InputSession(device: "My iPhone")
 try await session.press(.home)
 try await session.tap(at: .pixels(x: 509, y: 818))
 try await session.swipe(from: .normalized(x: 0.85, y: 0.5), to: .normalized(x: 0.15, y: 0.5))
+try await session.doubleTap(at: .pixels(x: 414, y: 896))
+try await session.press(at: .pixels(x: 700, y: 600), forDuration: .milliseconds(500), thenDragTo: .pixels(x: 700, y: 1200))
 try await session.typeKey(.return)
 
 do {

@@ -1,7 +1,7 @@
 # device-input 与 DeviceInput 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)、[device-input 自成闭环](../Evolutions/draft-self-contained-device-control.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -49,6 +49,32 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 **手势中途出错也会抬起手指与按键。**
 某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。
+
+## 双击、拖动与关键帧触摸
+
+```sh
+device-input double-tap 414 896                               # 例如放大地图
+device-input drag 700 600 700 1200 --hold 0.5 --duration 1    # 列表重排、拖放
+device-input touch 300,900+528,900 0.5 380,900+448,900 0.2    # 两指任意轨迹
+```
+
+```swift
+try await session.doubleTap(at: .pixels(x: 414, y: 896))
+try await session.press(at: .pixels(x: 700, y: 600), forDuration: .milliseconds(500), thenDragTo: .pixels(x: 700, y: 1200))
+try await session.touch(through: [
+    TouchKeyframe(.pixels(x: 300, y: 900), .pixels(x: 528, y: 900), duration: .milliseconds(500)),
+    TouchKeyframe(.pixels(x: 380, y: 900), .pixels(x: 448, y: 900), duration: .milliseconds(200)),
+])
+```
+
+**双击是两次各按住 50 ms 的触摸，两次按下相隔 150 ms。**
+时间与 Xcode 的设备交互相同。用两条 `tap` 代替不可靠：分成两条命令时各要约 1 秒建连接，写进 `run` 时两步之间隔着 barrier 和稳定时间。
+
+**`drag` 先按住不动，再不抬手地移到终点。**
+按住期间（`--hold`，默认 0.5 秒）手指不动，让 App 先把它识别为长按、拿起列表行或图标；按住结束时在起点报告一次位置，然后在 `--duration`（默认 1 秒）内逐帧移到终点再抬起。默认值与 Xcode 相同。只想滚动就用 `swipe`，它一落下就开始移动。
+
+**`touch` 的[关键帧](../Glossary.md)与时长交替出现，每帧的手指数相同，最多两根。**
+关键帧写成 `x,y`（一指）或 `x,y+x,y`（两指），中间不留空格；每个关键帧后面的秒数，是手指移到下一帧所用的时间，最后一帧后面的秒数是抬起前停留的时间，可以为 0（时长为 0 的段直接跳到下一帧）。手指在相邻两帧之间走直线，每 16 ms 报告一次位置。参数格式不对、手指数不一致都是用法错误（退出码 64），在连接设备之前就报出；库里的 `touch(through:)` 把它们当作编程错误（`precondition`）。远程 HID 一次只能报告两根手指，所以不支持三指以上，也不支持在一段触摸里中途增减手指。
 
 ## 一次连接执行多步：`run`
 
@@ -100,7 +126,7 @@ Ran 5 steps on Lab iPhone.
 ## 深入
 
 - `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
-- 时长：点击按住 80 ms；长按、滑动、按键、双指手势的时长都可传；时长为零或负数是编程错误（`precondition`）。命令行里非正的 `--duration`、`--scale` 是用法错误，退出码 64。
+- 时长：点击按住 80 ms，双击每次按住 50 ms；长按、滑动、拖动、关键帧、按键、双指手势的时长都可传；时长为零或负数是编程错误（`precondition`）。命令行里非正的 `--duration`、`--scale` 是用法错误，退出码 64。
 - 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
@@ -120,7 +146,7 @@ Ran 5 steps on Lab iPhone.
 
 ## 如何验证的
 
-- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势与按键的事件序列和时间、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
+- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
 - 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，目前只建会话与列设备，不发输入。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。

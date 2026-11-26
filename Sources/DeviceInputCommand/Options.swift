@@ -77,3 +77,43 @@ func readStandardInput() throws -> String {
     }
     return text
 }
+
+/// Reads the arguments of `touch`: keyframes and durations in turn, each keyframe `x,y` for one finger or
+/// `x,y+x,y` for two.
+enum TouchKeyframeArgument {
+    static func keyframes(parsing arguments: [String], in space: CoordinateSpace) throws -> [TouchKeyframe] {
+        guard !arguments.isEmpty, arguments.count.isMultiple(of: 2) else {
+            throw ValidationError(
+                "touch takes keyframes and durations in turn, such as 300,900 0.5 500,900 0; got \(arguments.count) arguments.")
+        }
+        var keyframes: [TouchKeyframe] = []
+        for pairStart in stride(from: 0, to: arguments.count, by: 2) {
+            let locations = try self.locations(parsing: arguments[pairStart], argumentNumber: pairStart + 1, in: space)
+            if let firstKeyframe = keyframes.first, firstKeyframe.locations.count != locations.count {
+                throw ValidationError(
+                    "argument \(pairStart + 1): every keyframe must place as many fingers as the first, \(firstKeyframe.locations.count).")
+            }
+            let durationArgument = arguments[pairStart + 1]
+            guard let seconds = Double(durationArgument), seconds >= 0, seconds.isFinite else {
+                throw ValidationError(
+                    "argument \(pairStart + 2): expected the seconds until the next keyframe, such as 0.5 or 0, not \"\(durationArgument)\".")
+            }
+            keyframes.append(TouchKeyframe(locations: locations, duration: .seconds(seconds)))
+        }
+        return keyframes
+    }
+
+    private static func locations(parsing argument: String, argumentNumber: Int, in space: CoordinateSpace) throws -> [ScreenLocation] {
+        let fingers = argument.split(separator: "+", omittingEmptySubsequences: false)
+        let coordinates = fingers.map { finger in
+            finger.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
+        }
+        guard (1...2).contains(fingers.count),
+              coordinates.allSatisfy({ $0.count == 2 && $0.allSatisfy { $0?.isFinite == true } })
+        else {
+            throw ValidationError(
+                "argument \(argumentNumber): expected a keyframe like 300,900 or 300,900+528,900, not \"\(argument)\".")
+        }
+        return coordinates.map { pair in space.location(x: pair[0]!, y: pair[1]!) }
+    }
+}

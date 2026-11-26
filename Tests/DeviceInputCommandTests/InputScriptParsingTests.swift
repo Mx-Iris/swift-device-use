@@ -74,6 +74,26 @@ struct InputScriptParsingTests {
         #expect(paste.text == "-starts with a hyphen")
     }
 
+    @Test("double-tap, drag and touch run as script steps with their command-line arguments")
+    func newGesturesRunAsScriptSteps() throws {
+        let script = try InputScript(parsing: """
+            double-tap 414 896
+            drag 414 1500 414 400 --hold 0.6
+            touch 300,900+528,900 0.5 380,900+448,900 0.2
+            """)
+
+        let doubleTap = try #require(inputStep(script.steps[0]) as? DoubleTapCommand)
+        #expect(doubleTap.location.location == .pixels(x: 414, y: 896))
+        let drag = try #require(inputStep(script.steps[1]) as? DragCommand)
+        #expect(drag.hold == 0.6)
+        #expect(drag.duration == 1)
+        let touch = try #require(inputStep(script.steps[2]) as? TouchCommand)
+        #expect(touch.keyframesAndDurations == ["300,900+528,900", "0.5", "380,900+448,900", "0.2"])
+
+        #expect(syntaxError("touch 300,900")?.lineNumber == 1)
+        #expect(syntaxError("tap 1 2\ntouch 300,900+528,900 0.5 380,900 0")?.lineNumber == 2)
+    }
+
     @Test("wait takes a positive number of seconds")
     func waitTakesPositiveSeconds() throws {
         let script = try InputScript(parsing: "wait 1.5")
@@ -92,7 +112,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, long-press, swipe, pinch, rotate, button, type, key, paste, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

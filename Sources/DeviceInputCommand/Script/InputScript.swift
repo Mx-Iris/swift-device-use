@@ -106,8 +106,9 @@ struct ScriptStepParser: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "step",
         subcommands: [
-            TapCommand.self, LongPressCommand.self, SwipeCommand.self, PinchCommand.self, RotateCommand.self,
-            ButtonCommand.self, TypeCommand.self, KeyCommand.self, PasteCommand.self, WaitStep.self,
+            TapCommand.self, DoubleTapCommand.self, LongPressCommand.self, SwipeCommand.self, DragCommand.self,
+            PinchCommand.self, RotateCommand.self, TouchCommand.self, ButtonCommand.self, TypeCommand.self,
+            KeyCommand.self, PasteCommand.self, WaitStep.self,
         ])
 }
 

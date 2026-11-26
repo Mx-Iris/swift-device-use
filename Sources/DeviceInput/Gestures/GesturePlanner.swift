@@ -31,6 +31,20 @@ package enum GesturePlanner {
         ]
     }
 
+    /// How long each touch of a double tap keeps the finger down. Xcode's device interaction uses the same.
+    package static let doubleTapHoldDuration = Duration.milliseconds(50)
+    /// The pause between the two touches of a double tap, so they start 150 ms apart.
+    package static let doubleTapGap = Duration.milliseconds(100)
+
+    /// Two short touches at one point: down at 0, up at 50 ms, down at 150 ms, up at 200 ms.
+    package static func doubleTap(at point: NormalizedPoint) -> [TimedTouch] {
+        let secondTouchStart = doubleTapHoldDuration + doubleTapGap
+        return press(at: point, duration: doubleTapHoldDuration)
+            + press(at: point, duration: doubleTapHoldDuration).map { touch in
+                TimedTouch(offset: secondTouchStart + touch.offset, contacts: touch.contacts, phase: touch.phase)
+            }
+    }
+
     /// Moves one finger in a straight line, reporting its position once per `frameInterval`, and lifts it
     /// at the destination when `duration` has passed.
     package static func swipe(
@@ -42,6 +56,55 @@ package enum GesturePlanner {
         movement(duration: duration, frameInterval: frameInterval) { fraction in
             TouchContacts(primary: origin.interpolated(towards: destination, fraction: fraction))
         }
+    }
+
+    /// Touches down at `origin` and stays there for `holdDuration`, reports the finger at `origin` once so
+    /// a long-press recognizer sees a held touch, then moves to `destination` over `duration`, reporting once
+    /// per `frameInterval`, and lifts there.
+    package static func pressThenDrag(
+        from origin: NormalizedPoint,
+        to destination: NormalizedPoint,
+        holdDuration: Duration,
+        duration: Duration,
+        frameInterval: Duration
+    ) -> [TimedTouch] {
+        let start = TouchContacts(primary: origin)
+        let moves = intermediatePositions(from: holdDuration, duration: duration, frameInterval: frameInterval) { fraction in
+            TouchContacts(primary: origin.interpolated(towards: destination, fraction: fraction))
+        }
+        return [
+            TimedTouch(offset: .zero, contacts: start, phase: .start),
+            TimedTouch(offset: holdDuration, contacts: start, phase: .move),
+        ] + moves + [
+            TimedTouch(offset: holdDuration + duration, contacts: TouchContacts(primary: destination), phase: .end),
+        ]
+    }
+
+    /// Touches down at the first keyframe, moves in a straight line to each next keyframe over the earlier
+    /// keyframe's duration, reporting once per `frameInterval`, stays at the last keyframe for its duration
+    /// and lifts. A keyframe of zero duration jumps to the next one without intermediate positions.
+    ///
+    /// Every keyframe must place the same number of fingers.
+    package static func keyframes(_ keyframes: [PlannedKeyframe], frameInterval: Duration) -> [TimedTouch] {
+        guard let firstKeyframe = keyframes.first, let lastKeyframe = keyframes.last else {
+            return []
+        }
+        var touches = [TimedTouch(offset: .zero, contacts: firstKeyframe.contacts, phase: .start)]
+        var segmentStart = Duration.zero
+        for (keyframe, nextKeyframe) in zip(keyframes, keyframes.dropFirst()) {
+            if keyframe.duration == .zero {
+                touches.append(TimedTouch(offset: segmentStart, contacts: nextKeyframe.contacts, phase: .move))
+            } else {
+                touches += intermediatePositions(
+                    from: segmentStart, duration: keyframe.duration, frameInterval: frameInterval
+                ) { fraction in
+                    keyframe.contacts.interpolated(towards: nextKeyframe.contacts, fraction: fraction)
+                }
+            }
+            segmentStart += keyframe.duration
+        }
+        touches.append(TimedTouch(offset: segmentStart + lastKeyframe.duration, contacts: lastKeyframe.contacts, phase: .end))
+        return touches
     }
 
     /// The largest distance from the center to either finger at the start or end of a pinch, as a fraction of
@@ -116,14 +179,37 @@ package enum GesturePlanner {
         frameInterval: Duration,
         contactsAt: (_ fraction: Double) -> TouchContacts
     ) -> [TimedTouch] {
+        [TimedTouch(offset: .zero, contacts: contactsAt(0), phase: .start)]
+            + intermediatePositions(from: .zero, duration: duration, frameInterval: frameInterval, contactsAt: contactsAt)
+            + [TimedTouch(offset: duration, contacts: contactsAt(1), phase: .end)]
+    }
+
+    /// The `.move` events of one straight movement that starts at `startOffset`: one per `frameInterval`,
+    /// the last at `startOffset + duration` with `contactsAt(1)`.
+    private static func intermediatePositions(
+        from startOffset: Duration,
+        duration: Duration,
+        frameInterval: Duration,
+        contactsAt: (_ fraction: Double) -> TouchContacts
+    ) -> [TimedTouch] {
         let stepCount = max(1, Int((duration / frameInterval).rounded()))
-        var touches = [TimedTouch(offset: .zero, contacts: contactsAt(0), phase: .start)]
-        for stepIndex in 1...stepCount {
+        return (1...stepCount).map { stepIndex in
             let fraction = Double(stepIndex) / Double(stepCount)
-            touches.append(TimedTouch(offset: duration * fraction, contacts: contactsAt(fraction), phase: .move))
+            return TimedTouch(offset: startOffset + duration * fraction, contacts: contactsAt(fraction), phase: .move)
         }
-        touches.append(TimedTouch(offset: duration, contacts: contactsAt(1), phase: .end))
-        return touches
+    }
+}
+
+/// One keyframe of a `touch(through:)` gesture after its locations became normalized points.
+package struct PlannedKeyframe: Hashable, Sendable {
+    package var contacts: TouchContacts
+    /// For every keyframe but the last, how long the fingers take to reach the next keyframe; for the last,
+    /// how long they stay before lifting.
+    package var duration: Duration
+
+    package init(contacts: TouchContacts, duration: Duration) {
+        self.contacts = contacts
+        self.duration = duration
     }
 }
 
@@ -132,5 +218,17 @@ extension NormalizedPoint {
         NormalizedPoint(
             horizontal: horizontal + (destination.horizontal - horizontal) * fraction,
             vertical: vertical + (destination.vertical - vertical) * fraction)
+    }
+}
+
+extension TouchContacts {
+    /// Moves every finger a `fraction` of the way to where it is in `destination`; both must place the same
+    /// number of fingers.
+    package func interpolated(towards destination: TouchContacts, fraction: Double) -> TouchContacts {
+        TouchContacts(
+            primary: primary.interpolated(towards: destination.primary, fraction: fraction),
+            secondary: secondary.flatMap { secondaryPoint in
+                destination.secondary.map { secondaryPoint.interpolated(towards: $0, fraction: fraction) }
+            })
     }
 }

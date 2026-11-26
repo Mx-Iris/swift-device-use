@@ -1,6 +1,6 @@
 {
   "name": "device-input",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-input CLI: touch, keyboard and hardware-button input over CoreDevice remote HID.",
   "author": {
     "name": "Mx-Iris",
