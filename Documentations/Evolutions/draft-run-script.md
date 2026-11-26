@@ -455,7 +455,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：sessionOptionsInsideAStepAreRejected
    - 行为：stdinInsideAStepIsRejected
    - 行为：syntaxErrorsCarryTheLineNumber
-3. **脚本执行** —— 第 8、15 行
+3. **脚本执行**（已完成） —— 第 8、15 行
    - 行为：stepsRunInOrderOnOneSession
    - 行为：waitSleepsOnTheClockWithoutSendingInput
    - 行为：theFirstFailingStepStopsTheRun
@@ -493,3 +493,4 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | `--help` 的处理与设计不同 | 实测 `parseAsRoot(["tap", "--help"])` 不抛 `CleanExit`，而是返回 ArgumentParser 内部的帮助命令；“不是 `WaitStep` 也不是 `InputStep`”的分支因此也报“脚本里不能看帮助” |
 | 2026-11-26 | 步骤名列表不用 key path | Swift 6.4.2 在 SILGen 里对根类型为 `any ParsableCommand.Type` 的 key path `\.configuration.commandName` 崩溃；`InputScript.stepNames` 改用闭包，代码注释写明原因 |
 | 2026-11-26 | 第 2 步完成 | 拆词与解析的测试全部通过；另加了 Windows 换行、单引号保留反斜杠、`wait -h` 等用例 |
+| 2026-11-26 | 第 3 步完成 | `ScriptRunner` 的 5 个行为都有测试；`wait` 的 `action` 取 `WaitStep` 的命令名，与其他步骤一样来自子命令配置 |
