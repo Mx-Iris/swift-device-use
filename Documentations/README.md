@@ -10,5 +10,5 @@
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
 | [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-input`，教 agent 用命令行操控真机 |
-| [Evolutions/draft-run-script.md](Evolutions/draft-run-script.md) | 提案（草稿）：`device-input run` 从脚本读多步输入，一次连接按序执行 |
-| [Evolutions/draft-self-contained-device-control.md](Evolutions/draft-self-contained-device-control.md) | 提案（草稿）：截图、转方向、装与启动 App 都由 device-input 自己完成，补上双击、拖动与关键帧触摸；读界面经探针证实走不通，移进后续工作 |
+| [Evolutions/0003-run-script.md](Evolutions/0003-run-script.md) | 提案：`device-input run` 从脚本读多步输入，一次连接按序执行 |
+| [Evolutions/0004-self-contained-device-control.md](Evolutions/0004-self-contained-device-control.md) | 提案：截图、转方向、装与启动 App 都由 device-input 自己完成，补上双击、拖动与关键帧触摸；读界面经探针证实走不通，移进后续工作 |

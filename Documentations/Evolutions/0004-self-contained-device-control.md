@@ -1,11 +1,11 @@
-# Draft - device-input 补齐截图、转方向、更多手势与 App 控制
+# 0004 - device-input 补齐截图、转方向、更多手势与 App 控制
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-11-26
 - **最后更新**: 2026-11-26
 - **所属愿景**: 无
-- **关联提案**: [0001 经 CoreDevice 远程 HID 控制真机输入的库与命令行](0001-physical-device-input.md)、[0002 随库发布的 agent 插件](0002-agent-plugin.md)、[`device-input run`：一次连接连续执行多步输入](draft-run-script.md)
+- **关联提案**: [0001 经 CoreDevice 远程 HID 控制真机输入的库与命令行](0001-physical-device-input.md)、[0002 随库发布的 agent 插件](0002-agent-plugin.md)、[0003 `device-input run`：一次连接连续执行多步输入](0003-run-script.md)
 - **实现分支 / PR**: `feature/self-contained-device-control`（从 `feature/run-script` 切出）
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”“设备方向”“安装、启动、结束 App”“双击、拖动与关键帧触摸”四节、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“keyframe”
 - **网页版**: 同目录同名的 `.html`
@@ -578,3 +578,4 @@ README 的命令列表与示例；使用指南新增四节；实现说明补新�
 | 2026-11-26 | 第 6 步完成；标题改为“补齐截图、转方向、更多手势与 App 控制” | 读界面没有做，原标题“自成闭环”言过其实；文件名 slug 不变。136 个单元测试通过，真机只读测试 4 个通过 |
 | 2026-11-26 | 实现完成，待用户看过后收尾 | 第 1、2、3、6 步交付，第 5 步移进后续工作；文档判断：使用指南新增四节、实现说明补新的决策与探针结论、术语表新增 keyframe，已登记在头部“配套文档”。要发输入的真机验证（双击、拖动、两指关键帧，装、启动、结束 App）另行征得用户同意 |
 | 2026-11-26 | 真机输入验证通过（用户同意后做） | 地图 App 里 `launch`、`double-tap`、两指 `touch`、`drag`、`terminate` 都按预期生效，`launch` 的 pid 字段与假设一致；`drag` 用 0.2 秒按住以免落下标记点。`install` 没有可装的 App，留作后续 |
+| 2026-11-26 | Implemented，编号 0004 | 实现合进 `main`，在 0003 之后落地。核心能力里读界面没有实现，已在摘要与非目标里写明并移进后续工作；交付的四块都有单元测试，并在真机上验证过。文档判断：使用指南四节、实现说明（输出选项顺序、`Info.plist` 取 bundle ID、按安装位置找进程、读界面探针结论、方向走 `devicectl`）、术语表 keyframe 已随实现提交并登记在头部；收尾时没有新术语。后续项：读界面（测试 runner App 或无障碍审计，各写提案）、横屏坐标换算、真机上的 `install`、默认按住时长的 `drag` 在可重排列表里的效果 |

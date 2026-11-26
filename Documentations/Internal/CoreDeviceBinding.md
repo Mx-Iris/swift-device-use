@@ -1,6 +1,6 @@
 # DeviceInput：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/draft-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/draft-self-contained-device-control.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标

@@ -1,7 +1,7 @@
 # device-input 与 DeviceInput 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/draft-self-contained-device-control.md)。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -223,6 +223,6 @@ Ran 5 steps on Lab iPhone.
 ## 延伸阅读
 
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
-- [`run` 的提案](../Evolutions/draft-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
+- [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

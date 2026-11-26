@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - device-input 补齐截图、转方向、更多手势与 App 控制</title>
+<title>0004 - device-input 补齐截图、转方向、更多手势与 App 控制</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,13 +160,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> device-input 补齐截图、转方向、更多手势与 App 控制</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">0004</span></p>
+  <h1><span class="proposal-number">0004</span> device-input 补齐截图、转方向、更多手势与 App 控制</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-11-26</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-self-contained-device-control.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0004-self-contained-device-control.md</code></dd></div>
   </dl>
 </header>
 
@@ -210,7 +210,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <div class="callout">
     <p class="callout-title">没有待定的事</p>
     <ol>
-      <li>实现完成，真机输入验证也已做完；用户看过后用 <code>finish-feature</code> 收尾。</li>
+      <li>已落地为 0004，实现合进 <code>main</code>。</li>
     </ol>
   </div>
   <div class="callout callout-note">
@@ -610,7 +610,7 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>18 条，最近一条：真机输入验证通过</summary>
+    <summary>19 条，最近一条：Implemented，编号 0004</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -634,6 +634,7 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
           <tr><td class="numeric">2026-11-26</td><td>第 6 步完成；标题改为“补齐截图、转方向、更多手势与 App 控制”</td><td>原标题言过其实，slug 不变；136 个测试、4 个真机只读测试通过</td></tr>
           <tr><td class="numeric">2026-11-26</td><td>实现完成，待用户看过后收尾</td><td>第 1、2、3、6 步交付，第 5 步移进后续工作；要发输入的真机验证另行征得用户同意</td></tr>
           <tr><td class="numeric">2026-11-26</td><td>真机输入验证通过（用户同意后做）</td><td>地图里 <code>launch</code>、双击、两指 <code>touch</code>、<code>drag</code>、<code>terminate</code> 都按预期生效；<code>install</code> 留作后续</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>Implemented，编号 0004</td><td>实现合进 <code>main</code>；读界面已写明移进后续工作；配套文档已登记，没有新术语</td></tr>
         </tbody>
       </table>
       </div>
