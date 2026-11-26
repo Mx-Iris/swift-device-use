@@ -13,8 +13,11 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             Coordinates are pixels of a full-resolution screenshot (for example from \
             `sim-use ios-device screenshot`) unless --space says otherwise, measured from the top-left \
             corner of the portrait screen.
+
+            Each command connects to the device on its own, which takes about a second. To send several \
+            steps over one connection, put them in a script for `run`.
             """,
-        version: "0.1.0",
+        version: "0.2.0",
         subcommands: [
             DevicesCommand.self,
             TapCommand.self,
@@ -26,6 +29,7 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             TypeCommand.self,
             KeyCommand.self,
             PasteCommand.self,
+            RunCommand.self,
         ]
     )
 }

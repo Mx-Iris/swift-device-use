@@ -97,13 +97,13 @@ Ran 5 steps on Lab iPhone.
 | 7 | `Sources/DeviceInputCommand/Script/InputScript.swift` · `InputScript`、`ScriptSyntaxError`、`ScriptStepParser`、`WaitStep` | 新增 | 逐行拆词、用只含输入命令加 `wait` 的根解析、检查禁止的写法，得到 `[InputScript.Step]` | 先校验后连接 | 2 |
 | 8 | `Sources/DeviceInputCommand/Script/ScriptRunner.swift` · `ScriptRunner`、`StepResult`、`ScriptFailure` | 新增 | 在一个会话上按序执行，`wait` 走注入的时钟，第一个失败即停，带上行号与已完成步骤 | 执行逻辑独立于命令，测试注入记录会话与立即时钟 | 3 |
 | 9 | `Sources/DeviceInputCommand/Commands/RunCommand.swift` · `RunCommand` | 新增 | 读脚本、解析、建会话、执行、输出 | 新子命令 | 4 |
-| 10 | `Sources/DeviceInputCommand/CommandOutput.swift` · `CommandEnvelope.Failure`、`ScriptResult` | 修改 / 新增 | `Failure` 加可选的 `line`、`completedSteps`（为 `nil` 时不编码）；新增 `ScriptResult { device, steps }` | `run` 的 JSON 输出 | 4 |
-| 11 | `Sources/DeviceInputCommand/DeviceInputCommandLine.swift` | 修改 | 子命令列表加 `RunCommand`；`version` 改 `0.2.0` | 注册新命令、标出新版本 | 4 |
+| 10 | `Sources/DeviceInputCommand/CommandOutput.swift` · `CommandEnvelope.Failure`、`ScriptResult`、`OutputStreams` | 修改 / 新增 | `Failure` 加可选的 `line`、`completedSteps`（为 `nil` 时不编码）；新增 `ScriptResult { device, steps }`；新增 `OutputStreams`（标准输出、标准错误两个闭包，进程版不经缓冲直接写），`performInput` 与 `run` 都经它输出 | `run` 的 JSON 输出；测试能截下输出；管道里也能逐步看到进度 | 4 |
+| 11 | `Sources/DeviceInputCommand/DeviceInputCommandLine.swift` | 修改 | 子命令列表加 `RunCommand`；`version` 改 `0.2.0`；总帮助里加一句“每条命令单独连接约 1 秒，多步请用 `run`” | 注册新命令、标出新版本 | 4 |
 | 12 | `Tests/DeviceInputCommandTests/InputStepTests.swift` | 新增 | 各命令的 `perform(on:)` 在记录会话上发出的事件 | 重构不改行为 | 1 |
 | 13 | `Tests/DeviceInputCommandTests/ScriptTokenizerTests.swift` | 新增 | 拆词规则 | 第 2 步的行为清单 | 2 |
 | 14 | `Tests/DeviceInputCommandTests/InputScriptParsingTests.swift` | 新增 | 解析与校验规则 | 同上 | 2 |
 | 15 | `Tests/DeviceInputCommandTests/ScriptRunnerTests.swift` | 新增 | 执行顺序、`wait`、失败即停 | 第 3 步的行为清单 | 3 |
-| 16 | `Tests/DeviceInputCommandTests/CommandLineParsingTests.swift` | 修改 | 加 `run` 的参数解析与输出渲染用例；原有用例不动 | 第 4 步的行为清单 | 4 |
+| 16 | `Tests/DeviceInputCommandTests/RunCommandTests.swift` | 新增 | `run` 的参数解析、读文件、先校验后连接、人类可读与 JSON 输出、连接失败；`CommandLineParsingTests.swift` 不动 | 第 4 步的行为清单 | 4 |
 | 17 | `Documentations/Guides/CommandLineUsage.md` | 修改 | 新增“连续执行多步：`run`”一节；“深入”里的耗时说明指向 `run` | 使用指南 | 5 |
 | 18 | `Documentations/Internal/CoreDeviceBinding.md` | 修改 | 模块结构加 `InputStep` 与 `Script/`；验证一节记录真机冒烟结果 | 实现说明 | 5 |
 | 19 | `Documentations/Glossary.md` | 修改 | 登记“输入脚本（input script）” | 新术语 | 5 |
@@ -355,16 +355,28 @@ struct RunCommand: AsyncParsableCommand {
     @OptionGroup var options: SessionOptions
 
     func run() async throws
+
+    /// The script from the file, or from standard input when no path or `-` is given.
+    func readScriptText() throws -> String
+
+    /// Everything `run` does once it has the script text; tests pass a recording session, an immediate
+    /// clock and recorded streams.
+    func execute(
+        scriptText: String,
+        startSession: () async throws -> InputSession,
+        clock: any Clock<Duration>,
+        streams: OutputStreams
+    ) async throws
 }
 ```
 
-`run()` 的步骤：
+`run()` 只是 `execute(scriptText: readScriptText(), startSession: { InputSession(device:configuration:) }, clock: ContinuousClock(), streams: .process)`。步骤：
 
 1. 读脚本文本：`scriptPath` 为 `nil` 或 `"-"` → `readStandardInput()`；否则 `String(contentsOf: URL(filePath: scriptPath), encoding: .utf8)`，失败 → `ValidationError("Cannot read the script at <path>: <reason>")`。
 2. `InputScript(parsing:)`，`ScriptSyntaxError` → `ValidationError(error.description)`；`steps` 为空 → `ValidationError("The script has no steps.")`。以上都以退出码 64 结束，此时还没建会话。
 3. 建 `InputSession(device: options.device, configuration: options.configuration)`；失败照单条命令输出，退出码 1。
 4. `ScriptRunner(session:clock: ContinuousClock(), stepFinished:)` 执行。不带 `--json` 时 `stepFinished` 打印 `line N: <detail>`；带 `--json` 时不打印，结束后一次输出。
-5. 成功：不带 `--json` 打印 `Ran K steps on <device>.`；带 `--json` 打印 `CommandEnvelope(ok: true, data: ScriptResult(device:steps:))`。
+5. 成功：不带 `--json` 打印 `Ran K steps on <device>.`（一步时写 `1 step`）；带 `--json` 打印 `CommandEnvelope(ok: true, data: ScriptResult(device:steps:))`。
 6. `ScriptFailure`：不带 `--json` 往标准错误打印 `Error: line N: <message> (M of K steps ran.)`；带 `--json` 打印失败信封，`error` 带 `line` 与 `completedSteps`（数字）。退出码 1。
 
 ### JSON 信封
@@ -461,7 +473,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：theFirstFailingStepStopsTheRun
    - 行为：failureReportsTheLineAndTheCompletedSteps
    - 行为：aFailedTouchStillLiftsTheFinger
-4. **`run` 子命令与输出** —— 第 9、10、11、16 行
+4. **`run` 子命令与输出**（已完成） —— 第 9、10、11、16 行
    - 行为：runReadsTheScriptFromAFileOrStandardInput
    - 行为：scriptErrorsExitWith64BeforeConnecting
    - 行为：anEmptyScriptIsAUsageError
@@ -494,3 +506,6 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | 步骤名列表不用 key path | Swift 6.4.2 在 SILGen 里对根类型为 `any ParsableCommand.Type` 的 key path `\.configuration.commandName` 崩溃；`InputScript.stepNames` 改用闭包，代码注释写明原因 |
 | 2026-11-26 | 第 2 步完成 | 拆词与解析的测试全部通过；另加了 Windows 换行、单引号保留反斜杠、`wait -h` 等用例 |
 | 2026-11-26 | 第 3 步完成 | `ScriptRunner` 的 5 个行为都有测试；`wait` 的 `action` 取 `WaitStep` 的命令名，与其他步骤一样来自子命令配置 |
+| 2026-11-26 | `run` 的测试缝与输出流 | 为了不连设备测完整的 `run`，读完脚本之后的流程放进 `RunCommand.execute(scriptText:startSession:clock:streams:)`，会话、时钟与输出流由调用方传入；输出经新的 `OutputStreams`，进程版用 `FileHandle` 直接写、不经 `print` 的缓冲，管道里也能逐步看到进度。`performInput` 一并改为经它输出，单条命令的输出文字不变 |
+| 2026-11-26 | `run` 的测试放进新文件 | 改动地图第 16 行原定往 `CommandLineParsingTests.swift` 里加，实际新建 `RunCommandTests.swift`，原文件不动 |
+| 2026-11-26 | 第 4 步完成 | 命令行测试 48 个通过；用编出的二进制实测：`--version` 为 0.2.0，脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。这几种用法错误的提示后面跟的是根命令的 `Usage: device-input <subcommand>`，因为 `ValidationError` 出自 `run()` 而不是解析阶段；与单条命令里 `--stdin` 读到非 UTF-8 时一致，不另处理 |

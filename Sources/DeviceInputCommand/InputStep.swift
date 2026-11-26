@@ -31,15 +31,16 @@ extension InputStep {
 
 /// Starts a session, performs one step and prints the outcome. Failures print to standard error (or as
 /// JSON to standard output with `--json`) and exit with status 1.
-func performInput(_ step: some InputStep) async throws {
+func performInput(_ step: some InputStep, to streams: OutputStreams = .process) async throws {
     let options = step.options
     do {
         let session = try await InputSession(device: options.device, configuration: options.configuration)
         let detail = try await step.perform(on: session)
         let result = ActionResult(action: type(of: step).actionName, device: session.device.name, detail: detail)
-        print(CommandOutput.render(success: result, humanReadable: "\(detail) on \(session.device.name).", json: options.json))
+        streams.standardOutput(
+            CommandOutput.render(success: result, humanReadable: "\(detail) on \(session.device.name).", json: options.json))
     } catch {
-        CommandOutput.reportFailure(error, json: options.json)
+        streams.writeFailure(CommandOutput.render(failure: error, json: options.json), json: options.json)
         throw ExitCode.failure
     }
 }
