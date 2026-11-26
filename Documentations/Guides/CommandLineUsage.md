@@ -1,7 +1,7 @@
 # device-input 与 DeviceInput 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -24,7 +24,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 ## 核心概念
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
-- **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话。
+- **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
 - **只管输入**：截图用 `xcrun devicectl device capture screenshot` 或 `sim-use ios-device screenshot`，读界面用 `sim-use ios-device ui`。
 
 ## 调用方必须遵守的契约
@@ -50,6 +50,53 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **手势中途出错也会抬起手指与按键。**
 某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。
 
+## 一次连接执行多步：`run`
+
+每条命令单独建会话，约 1 秒花在连接上。事先知道的固定几步（点输入框 → 打字 → 回车 → 等跳转 → 翻页）写成一份[输入脚本](../Glossary.md)交给 `device-input run`，整份脚本只连一次：
+
+```sh
+device-input run --device "Lab iPhone" <<'EOF'
+# Search for a city in Maps
+tap 414 120
+type "San Francisco"
+key return
+wait 1.5
+swipe 414 1500 414 600      # scroll the results
+EOF
+```
+
+```text
+line 2: Tapped pixel (414.0, 120.0)
+line 3: Typed 13 characters
+line 4: Pressed key return
+line 5: Waited 1.5 seconds
+line 6: Swiped from pixel (414.0, 1500.0) to pixel (414.0, 600.0)
+Ran 5 steps on Lab iPhone.
+```
+
+脚本从文件读（`device-input run steps.txt`），不给路径或写 `-` 时从标准输入读。
+
+**每行的写法与同名子命令完全相同，只是不写 `device-input`。**
+可用的步骤是 `tap`、`long-press`、`swipe`、`pinch`、`rotate`、`button`、`type`、`key`、`paste`，参数、选项与默认值都与子命令一致；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
+
+**拆词照 shell，但不做任何展开。**
+空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-input type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
+
+**`--device`、`--json` 写在 `run` 上，对整份脚本生效。**
+脚本行里不能写 `--device`、`--json`，也不能用 `--stdin`（标准输入可能正是脚本本身）；`devices`、`run`、`help` 不是步骤。写了会作为用法错误报出。
+
+**先检查整份脚本，再连接。**
+任何一行有错（引号没闭合、未知步骤、参数不对、上一条里禁止的写法），或脚本里没有步骤、文件读不到，都以退出码 64 报出 `line N: …`，此时还没连设备，一个输入都没发。
+
+**遇到第一个失败的步骤就停下。**
+后面的步骤不再发送，退出码 1。不带 `--json` 时，标准输出上已经打印了完成的那几步，标准错误上是 `Error: line N: <message> (M of K steps ran.)`。失败的手势照样会抬起手指与按键（见上文契约）。连接本身失败时，输出与单条命令完全相同。
+
+**每一步返回时输入已经送达，但界面未必已经变好。**
+和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己写 `wait`。脚本不读屏幕、没有条件判断：要看结果才能决定下一步时，把脚本分成几段，中间截图。
+
+**`--json` 在结束时输出一个信封。**
+成功：`{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}`。某一步失败：`{"error": {"code", "completedSteps", "line", "message"}, "ok": false}`，`line` 是失败的那一行，`completedSteps` 是之前完成的步数。连接失败时没有这两个键，与单条命令相同。
+
 ## 深入
 
 - `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
@@ -57,7 +104,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 - 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
-- 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；库里复用同一个 `InputSession` 时只有动作本身的时间。
+- 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；`run` 与库里复用同一个 `InputSession` 时，每步只有动作本身加 100 ms 稳定时间。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
 
 ## 已知限制
@@ -72,12 +119,13 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 ## 如何验证的
 
-- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势与按键的事件序列和时间、粘贴顺序、命令行解析与输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
+- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势与按键的事件序列和时间、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
 - 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，目前只建会话与列设备，不发输入。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 
 ## 延伸阅读
 
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
+- [`run` 的提案](../Evolutions/draft-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

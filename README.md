@@ -43,6 +43,7 @@ device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration 
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
+device-input run [<script> | -] [--device <id>] [--json]
 ```
 
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
@@ -51,6 +52,22 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
+
+### Several steps over one connection
+
+Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-input` prefix, and sends it all over one connection. `wait <seconds>` pauses between steps.
+
+```sh
+device-input run --device "My iPhone" <<'EOF'
+tap 414 120              # the search field
+type "San Francisco"
+key return
+wait 1.5
+swipe 414 1500 414 600
+EOF
+```
+
+The whole script is checked before anything is sent, and the run stops at the first step that fails, naming its line. Words split like a shell without expansions, and `#` starts a comment.
 
 ## Library
 

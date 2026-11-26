@@ -18,6 +18,12 @@ CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F
 
 - **主要出现在**：`Sources/DeviceInput/DeviceDescription.swift`、`Sources/DeviceInput/Devicectl/DeviceResolver.swift`
 
+### input script（输入脚本）
+
+`device-input run` 读入的文本：一行一步，写法是去掉 `device-input` 前缀的输入子命令（`tap 509 818`、`type "hello"`），外加只在脚本里有的 `wait <seconds>`；按 shell 规则拆词但不做展开，`#` 起注释。整份脚本先校验再连接，在同一个会话上按序执行，遇到第一个失败的步骤即停。
+
+- **主要出现在**：`Sources/DeviceInputCommand/Script/`、`Sources/DeviceInputCommand/Commands/RunCommand.swift`
+
 ### normalized coordinates（归一化坐标）
 
 屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。

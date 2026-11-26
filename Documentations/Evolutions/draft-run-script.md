@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0001 经 CoreDevice 远程 HID 控制真机输入的库与命令行](0001-physical-device-input.md)、[0002 随库发布的 agent 插件](0002-agent-plugin.md)
 - **实现分支 / PR**: `feature/run-script`
-- **配套文档**: 待定 —— 落地时更新使用指南（`Guides/CommandLineUsage.md`）与实现说明（`Internal/CoreDeviceBinding.md`）
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“一次连接执行多步：`run`”一节、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“input script”
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -481,7 +481,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：jsonSuccessListsEveryStep
    - 行为：jsonFailureCarriesLineAndCompletedSteps
    - 行为：singleCommandJsonIsUnchanged
-5. **文档、skill、插件版本与真机冒烟** —— 第 17–23 行
+5. **文档、skill、插件版本与真机冒烟**（文档、skill、插件已完成；真机冒烟待用户同意） —— 第 17–23 行
    - 行为：skillCommandsMatchDeviceInputHelp
    - 行为：bothPluginManifestsHaveTheSameVersion
    - 行为：claudePluginValidatePasses（用 `claude-isolated` 跑）
@@ -509,3 +509,5 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | `run` 的测试缝与输出流 | 为了不连设备测完整的 `run`，读完脚本之后的流程放进 `RunCommand.execute(scriptText:startSession:clock:streams:)`，会话、时钟与输出流由调用方传入；输出经新的 `OutputStreams`，进程版用 `FileHandle` 直接写、不经 `print` 的缓冲，管道里也能逐步看到进度。`performInput` 一并改为经它输出，单条命令的输出文字不变 |
 | 2026-11-26 | `run` 的测试放进新文件 | 改动地图第 16 行原定往 `CommandLineParsingTests.swift` 里加，实际新建 `RunCommandTests.swift`，原文件不动 |
 | 2026-11-26 | 第 4 步完成 | 命令行测试 48 个通过；用编出的二进制实测：`--version` 为 0.2.0，脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。这几种用法错误的提示后面跟的是根命令的 `Usage: device-input <subcommand>`，因为 `ValidationError` 出自 `run()` 而不是解析阶段；与单条命令里 `--stdin` 读到非 UTF-8 时一致，不另处理 |
+| 2026-11-26 | 第 5 步的文档部分完成；文档判断 | 使用指南加“一次连接执行多步：`run`”一节并同步会话、耗时与验证的说法；实现说明加四条设计决策（命令即步骤、脚本行用单独的根解析、步骤名不用 key path、输出经 `OutputStreams`）与模块结构；术语表登记“input script（输入脚本）”；README 的命令行一节加 `run`；skill 在命令一节加 `run` 小节、description 加 `device-input run` 触发词（823 字符，无尖括号、无预执行块），troubleshooting 的耗时一条指向 `run`；两份 `plugin.json` 提到 0.2.0。`claude-isolated plugin validate` 对插件目录与 marketplace（`--strict`）都通过 |
+| 2026-11-26 | 实现完成，待用户看过后收尾 | 全部 92 个测试通过。真机冒烟（五步脚本、`wait 30` 后仍送达、与分条命令比耗时）要往真机发输入，按项目规则等用户同意后再做 |

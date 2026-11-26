@@ -37,7 +37,7 @@ Messages such as "The tunnel connection failed while the system tried to connect
 
 ## Every command takes about a second
 
-Each command starts a new session: it lists devices, reads the screen size and opens the CoreDevice connection. The input itself takes milliseconds plus the gesture's duration. For long sequences, the Swift library reuses one session.
+Each command starts a new session: it lists devices, reads the screen size and opens the CoreDevice connection. The input itself takes milliseconds plus the gesture's duration. For a sequence of steps whose outcome you already know, put them in one script for `device-input run`, which connects once; the Swift library can also reuse one session.
 
 ## A binary built from the package fails at launch with a dyld "Symbol not found" error
 

@@ -1,6 +1,6 @@
 # DeviceInput：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/draft-run-script.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -36,6 +36,18 @@ CoreDevice 报告的 `connected` 只表示它此刻有一条到设备的隧道�
 **每个动作都以 barrier 加等待结束。**
 模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
 
+**每个输入子命令同时是一个脚本步骤。**
+九个输入子命令都遵循 `InputStep`（`Sources/DeviceInputCommand/InputStep.swift`）：动作写在 `perform(on: InputSession)` 里，`run()` 只调 `performInput(self)` 建会话、执行、输出。`device-input run` 的每一行解析成同一批子命令的实例，再在同一个会话上调 `perform(on:)`，所以单条命令和脚本行发出的输入一模一样，参数、默认值和校验也只有一份。
+
+**脚本行用另一个根命令解析。**
+`ScriptStepParser` 是一个只挂着九个输入命令加 `WaitStep` 的 `ParsableCommand`，从不运行，只用它的 `parseAsRoot(_:)` 解析拆好的词：`devices`、`run`、`help` 不在其中，自然解析不出来；而 `--help` / `-h` 不抛错，会解析成 ArgumentParser 内部的帮助命令，`InputScript` 把“既不是 `InputStep` 也不是 `WaitStep`”的结果当作帮助请求报错。拆词由自写的 `ScriptTokenizer` 按 POSIX 规则做、不做展开，不交给 `/bin/sh`，以免 `$`、`*` 被改掉。
+
+**步骤名列表不用 key path。**
+`InputScript.stepNames` 写成 `subcommands.compactMap { stepType in stepType.configuration.commandName }`。用 key path `\.configuration.commandName` 时，Swift 6.4.2 在 SILGen 里崩溃（根类型是元类型存在类型 `any ParsableCommand.Type`），代码里留了注释。
+
+**`run` 的输出经 `OutputStreams`。**
+`run` 每完成一步就打印一行进度；`print` 在标准输出是管道时整块缓冲，agent 会在最后才一起看到。`OutputStreams.process` 用 `FileHandle` 直接写，不经缓冲；测试换成记录行的实现。`RunCommand.execute(scriptText:startSession:clock:streams:)` 收下会话工厂、时钟和输出流，整个 `run` 因此能在记录会话上测，不连设备。
+
 ## 模块结构
 
 ```
@@ -52,6 +64,12 @@ Sources/DeviceInput/
 ├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配
 └── Transport/                           # InputTransport 协议与 CoreDevice 实现
 Sources/DeviceInputCommand/              # device-input 命令行
+├── DeviceInputCommandLine.swift         # 根命令与子命令列表
+├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
+├── CommandOutput.swift                  # --json 信封、ScriptResult、OutputStreams
+├── Options.swift                        # --device / --json / --space 等共用选项
+├── Commands/                            # 各子命令；RunCommand 读脚本、解析、建一个会话执行
+└── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
 Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、devicectl 样本
 ```
 
@@ -75,6 +93,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 2026-11-20 用 `device-input` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
 - 稳定时间：`--settle-duration 0` 下五个进程各打 `12345`，25 个数字全部上屏，说明 barrier 本身已保证送达；默认仍留 100 ms 余量，因为每条命令约 0.95 秒都花在建会话上，这 100 ms 无关紧要。
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
+- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机上的冒烟尚未做。
 
 ## 已知降级
 
@@ -88,6 +107,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）。
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
+- 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接；另写提案，复用 `InputStep`。
 
 ## 延伸阅读
 

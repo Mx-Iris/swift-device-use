@@ -163,7 +163,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
   <h1><span class="proposal-number">Draft</span> <code>device-input run</code>：一次连接连续执行多步输入</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-11-26</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>原文</dt><dd><code>draft-run-script.md</code></dd></div>
@@ -340,13 +340,13 @@ Ran 5 steps on Lab iPhone.</code></pre>
       <tr><td class="numeric">7</td><td><code>Script/InputScript.swift</code> · <code>InputScript</code>、<code>ScriptSyntaxError</code>、<code>ScriptStepParser</code>、<code>WaitStep</code></td><td><span class="tag tag-added">新增</span></td><td>逐行拆词、用只含输入命令加 <code>wait</code> 的根解析、检查禁止的写法，得到 <code>[InputScript.Step]</code></td><td>先校验后连接</td><td class="numeric">2</td></tr>
       <tr><td class="numeric">8</td><td><code>Script/ScriptRunner.swift</code> · <code>ScriptRunner</code>、<code>StepResult</code>、<code>ScriptFailure</code></td><td><span class="tag tag-added">新增</span></td><td>在一个会话上按序执行，<code>wait</code> 走注入的时钟，第一个失败即停，带上行号与已完成步骤</td><td>执行逻辑独立于命令，测试注入记录会话与立即时钟</td><td class="numeric">3</td></tr>
       <tr><td class="numeric">9</td><td><code>Commands/RunCommand.swift</code> · <code>RunCommand</code></td><td><span class="tag tag-added">新增</span></td><td>读脚本、解析、建会话、执行、输出</td><td>新子命令</td><td class="numeric">4</td></tr>
-      <tr><td class="numeric">10</td><td><code>CommandOutput.swift</code> · <code>CommandEnvelope.Failure</code>、<code>ScriptResult</code></td><td><span class="tag tag-changed">修改</span> <span class="tag tag-added">新增</span></td><td><code>Failure</code> 加可选的 <code>line</code>、<code>completedSteps</code>（为 <code>nil</code> 时不编码）；新增 <code>ScriptResult { device, steps }</code></td><td><code>run</code> 的 JSON 输出</td><td class="numeric">4</td></tr>
-      <tr><td class="numeric">11</td><td><code>DeviceInputCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>子命令列表加 <code>RunCommand</code>；<code>version</code> 改 <code>0.2.0</code></td><td>注册新命令、标出新版本</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">10</td><td><code>CommandOutput.swift</code> · <code>CommandEnvelope.Failure</code>、<code>ScriptResult</code>、<code>OutputStreams</code></td><td><span class="tag tag-changed">修改</span> <span class="tag tag-added">新增</span></td><td><code>Failure</code> 加可选的 <code>line</code>、<code>completedSteps</code>（为 <code>nil</code> 时不编码）；新增 <code>ScriptResult { device, steps }</code>；新增 <code>OutputStreams</code>（标准输出、标准错误两个闭包，进程版不经缓冲直接写），<code>performInput</code> 与 <code>run</code> 都经它输出</td><td><code>run</code> 的 JSON 输出；测试能截下输出；管道里也能逐步看到进度</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">11</td><td><code>DeviceInputCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>子命令列表加 <code>RunCommand</code>；<code>version</code> 改 <code>0.2.0</code>；总帮助里加一句“每条命令单独连接约 1 秒，多步请用 <code>run</code>”</td><td>注册新命令、标出新版本</td><td class="numeric">4</td></tr>
       <tr><td class="numeric">12</td><td><code>Tests/DeviceInputCommandTests/InputStepTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>各命令的 <code>perform(on:)</code> 在记录会话上发出的事件</td><td>重构不改行为</td><td class="numeric">1</td></tr>
       <tr><td class="numeric">13</td><td><code>Tests/DeviceInputCommandTests/ScriptTokenizerTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>拆词规则</td><td>第 2 步的行为清单</td><td class="numeric">2</td></tr>
       <tr><td class="numeric">14</td><td><code>Tests/DeviceInputCommandTests/InputScriptParsingTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>解析与校验规则</td><td>同上</td><td class="numeric">2</td></tr>
       <tr><td class="numeric">15</td><td><code>Tests/DeviceInputCommandTests/ScriptRunnerTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>执行顺序、<code>wait</code>、失败即停</td><td>第 3 步的行为清单</td><td class="numeric">3</td></tr>
-      <tr><td class="numeric">16</td><td><code>Tests/DeviceInputCommandTests/CommandLineParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>run</code> 的参数解析与输出渲染用例；原有用例不动</td><td>第 4 步的行为清单</td><td class="numeric">4</td></tr>
+      <tr><td class="numeric">16</td><td><code>Tests/DeviceInputCommandTests/RunCommandTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>run</code> 的参数解析、读文件、先校验后连接、人类可读与 JSON 输出、连接失败；<code>CommandLineParsingTests.swift</code> 不动</td><td>第 4 步的行为清单</td><td class="numeric">4</td></tr>
       <tr><td class="numeric">17</td><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“连续执行多步：<code>run</code>”一节；“深入”里的耗时说明指向 <code>run</code></td><td>使用指南</td><td class="numeric">5</td></tr>
       <tr><td class="numeric">18</td><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>模块结构加 <code>InputStep</code> 与 <code>Script/</code>；验证一节记录真机冒烟结果</td><td>实现说明</td><td class="numeric">5</td></tr>
       <tr><td class="numeric">19</td><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记“输入脚本（input script）”</td><td>新术语</td><td class="numeric">5</td></tr>
@@ -485,8 +485,8 @@ struct WaitStep: ParsableCommand {
         <li>拆词；失败 → <code>line N: &lt;tokenizer message&gt;</code>。</li>
         <li>词为空（空行、纯注释）→ 跳过。</li>
         <li>第一个词不是步骤名 → <code>line N: unknown step "devices"; steps are tap, long-press, swipe, pinch, rotate, button, type, key, paste, wait</code>。</li>
-        <li><code>ScriptStepParser.parseAsRoot(words)</code>；<code>--help</code> 之类的 <code>CleanExit</code> → <code>line N: help is not available inside a script; run device-input help &lt;command&gt;</code>；其他错误 → <code>line N: </code> 加 <code>ScriptStepParser.message(for: error)</code>。</li>
-        <li>结果是 <code>WaitStep</code> → <code>.wait(.seconds(seconds))</code>；是 <code>InputStep</code> → 再检查：
+        <li><code>ScriptStepParser.parseAsRoot(words)</code>；其他错误 → <code>line N: </code> 加 <code>ScriptStepParser.message(for: error)</code>。<code>--help</code>、<code>-h</code> 不抛错，而是解析成 ArgumentParser 自己的帮助命令（偶尔是 <code>CleanExit</code>），两种都报 <code>line N: help is not available inside a script; run device-input help &lt;step&gt;</code>。</li>
+        <li>结果是 <code>WaitStep</code> → <code>.wait(.seconds(seconds))</code>；是 <code>InputStep</code> → 再检查（其余类型只可能是上一条的帮助命令）：
           <ul>
             <li><code>options.device != nil</code>、<code>options.json</code>、<code>options.settleDuration != nil</code> → <code>line N: --device, --json and --settle-duration apply to the whole script; give them to device-input run</code>。</li>
             <li><code>readsStandardInput</code> → <code>line N: --stdin is not available inside a script; write the text on the line</code>。</li>
@@ -550,13 +550,26 @@ struct ScriptRunner {
     @OptionGroup var options: SessionOptions
 
     func run() async throws
+
+    /// The script from the file, or from standard input when no path or `-` is given.
+    func readScriptText() throws -&gt; String
+
+    /// Everything `run` does once it has the script text; tests pass a recording session, an immediate
+    /// clock and recorded streams.
+    func execute(
+        scriptText: String,
+        startSession: () async throws -&gt; InputSession,
+        clock: any Clock&lt;Duration&gt;,
+        streams: OutputStreams
+    ) async throws
 }</code></pre>
+      <p><code>run()</code> 只是 <code>execute(scriptText: readScriptText(), startSession: { InputSession(device:configuration:) }, clock: ContinuousClock(), streams: .process)</code>。步骤：</p>
       <ol>
         <li>读脚本文本：<code>scriptPath</code> 为 <code>nil</code> 或 <code>"-"</code> → <code>readStandardInput()</code>；否则 <code>String(contentsOf: URL(filePath: scriptPath), encoding: .utf8)</code>，失败 → <code>ValidationError("Cannot read the script at &lt;path&gt;: &lt;reason&gt;")</code>。</li>
         <li><code>InputScript(parsing:)</code>，<code>ScriptSyntaxError</code> → <code>ValidationError(error.description)</code>；<code>steps</code> 为空 → <code>ValidationError("The script has no steps.")</code>。以上都以退出码 64 结束，此时还没建会话。</li>
         <li>建 <code>InputSession(device: options.device, configuration: options.configuration)</code>；失败照单条命令输出，退出码 1。</li>
         <li><code>ScriptRunner(session:clock: ContinuousClock(), stepFinished:)</code> 执行。不带 <code>--json</code> 时 <code>stepFinished</code> 打印 <code>line N: &lt;detail&gt;</code>；带 <code>--json</code> 时不打印，结束后一次输出。</li>
-        <li>成功：不带 <code>--json</code> 打印 <code>Ran K steps on &lt;device&gt;.</code>；带 <code>--json</code> 打印 <code>CommandEnvelope(ok: true, data: ScriptResult(device:steps:))</code>。</li>
+        <li>成功：不带 <code>--json</code> 打印 <code>Ran K steps on &lt;device&gt;.</code>（一步时写 <code>1 step</code>）；带 <code>--json</code> 打印 <code>CommandEnvelope(ok: true, data: ScriptResult(device:steps:))</code>。</li>
         <li><code>ScriptFailure</code>：不带 <code>--json</code> 往标准错误打印 <code>Error: line N: &lt;message&gt; (M of K steps ran.)</code>；带 <code>--json</code> 打印失败信封，<code>error</code> 带 <code>line</code> 与 <code>completedSteps</code>（数字）。退出码 1。</li>
       </ol>
     </div>
@@ -673,7 +686,7 @@ struct ScriptResult: Encodable, Equatable {
 <section id="steps">
   <h2>落地步骤</h2>
   <ol>
-    <li><strong><code>InputStep</code> 重构，行为不变</strong> —— 改动地图第 1–5、12 行
+    <li><strong><code>InputStep</code> 重构，行为不变</strong>（已完成） —— 改动地图第 1–5、12 行
       <ul>
         <li>everyExistingCommandLineTestStillPasses</li>
         <li>tapStepPerformsATapOnTheGivenSession</li>
@@ -681,7 +694,7 @@ struct ScriptResult: Encodable, Equatable {
         <li>actionNameMatchesTheSubcommandName</li>
       </ul>
     </li>
-    <li><strong>拆词与脚本解析</strong> —— 第 6、7、13、14 行
+    <li><strong>拆词与脚本解析</strong>（已完成） —— 第 6、7、13、14 行
       <ul>
         <li>blanksSeparateWords</li>
         <li>quotedTextStaysOneWord</li>
@@ -697,7 +710,7 @@ struct ScriptResult: Encodable, Equatable {
         <li>syntaxErrorsCarryTheLineNumber</li>
       </ul>
     </li>
-    <li><strong>脚本执行</strong> —— 第 8、15 行
+    <li><strong>脚本执行</strong>（已完成） —— 第 8、15 行
       <ul>
         <li>stepsRunInOrderOnOneSession</li>
         <li>waitSleepsOnTheClockWithoutSendingInput</li>
@@ -706,7 +719,7 @@ struct ScriptResult: Encodable, Equatable {
         <li>aFailedTouchStillLiftsTheFinger</li>
       </ul>
     </li>
-    <li><strong><code>run</code> 子命令与输出</strong> —— 第 9、10、11、16 行
+    <li><strong><code>run</code> 子命令与输出</strong>（已完成） —— 第 9、10、11、16 行
       <ul>
         <li>runReadsTheScriptFromAFileOrStandardInput</li>
         <li>scriptErrorsExitWith64BeforeConnecting</li>
@@ -717,7 +730,7 @@ struct ScriptResult: Encodable, Equatable {
         <li>singleCommandJsonIsUnchanged</li>
       </ul>
     </li>
-    <li><strong>文档、skill、插件版本与真机冒烟</strong> —— 第 17–23 行
+    <li><strong>文档、skill、插件版本与真机冒烟</strong>（文档、skill、插件已完成；真机冒烟待用户同意） —— 第 17–23 行
       <ul>
         <li>skillCommandsMatchDeviceInputHelp</li>
         <li>bothPluginManifestsHaveTheSameVersion</li>
@@ -740,7 +753,7 @@ struct ScriptResult: Encodable, Equatable {
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>2 条，最近一条：先做批处理，常驻进程另写提案</summary>
+    <summary>13 条，最近一条：实现完成，待用户看过后收尾</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -748,6 +761,17 @@ struct ScriptResult: Encodable, Equatable {
         <tbody>
           <tr><td class="numeric">2026-11-26</td><td>Created as Draft</td><td>用户从候选功能里选定批处理：每条命令约 1 秒都花在建会话上，固定的几步操作可以一次连接跑完</td></tr>
           <tr><td class="numeric">2026-11-26</td><td>先做批处理，常驻进程另写提案</td><td>用户在“一次性批处理”与“后台常驻进程”之间选了前者：后者能让每条命令都变快，但要管进程生命周期，工作量约两三倍；本提案的 <code>InputStep</code> 重构留给它复用</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>Accepted</td><td>用户批准，开始实现；实现分支 <code>feature/run-script</code>，worktree <code>.worktrees/swift-device-input-RunScript</code></td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>第 1 步完成</td><td>九个输入命令遵循 <code>InputStep</code>，原有 54 个测试不变通过，新增 4 个</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td><code>--help</code> 的处理与设计不同</td><td>实测 <code>parseAsRoot(["tap", "--help"])</code> 不抛 <code>CleanExit</code>，而是返回 ArgumentParser 内部的帮助命令；“不是 <code>WaitStep</code> 也不是 <code>InputStep</code>”的分支因此也报“脚本里不能看帮助”</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>步骤名列表不用 key path</td><td>Swift 6.4.2 在 SILGen 里对根类型为 <code>any ParsableCommand.Type</code> 的 key path <code>\.configuration.commandName</code> 崩溃；<code>InputScript.stepNames</code> 改用闭包，代码注释写明原因</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>第 2 步完成</td><td>拆词与解析的测试全部通过；另加了 Windows 换行、单引号保留反斜杠、<code>wait -h</code> 等用例</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>第 3 步完成</td><td><code>ScriptRunner</code> 的 5 个行为都有测试；<code>wait</code> 的 <code>action</code> 取 <code>WaitStep</code> 的命令名，与其他步骤一样来自子命令配置</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td><code>run</code> 的测试缝与输出流</td><td>为了不连设备测完整的 <code>run</code>，读完脚本之后的流程放进 <code>RunCommand.execute(scriptText:startSession:clock:streams:)</code>，会话、时钟与输出流由调用方传入；输出经新的 <code>OutputStreams</code>，进程版用 <code>FileHandle</code> 直接写、不经 <code>print</code> 的缓冲，管道里也能逐步看到进度。<code>performInput</code> 一并改为经它输出，单条命令的输出文字不变</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td><code>run</code> 的测试放进新文件</td><td>改动地图第 16 行原定往 <code>CommandLineParsingTests.swift</code> 里加，实际新建 <code>RunCommandTests.swift</code>，原文件不动</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>第 4 步完成</td><td>命令行测试 48 个通过；用编出的二进制实测：<code>--version</code> 为 0.2.0，脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。这几种用法错误的提示后面跟的是根命令的 <code>Usage: device-input &lt;subcommand&gt;</code>，因为 <code>ValidationError</code> 出自 <code>run()</code> 而不是解析阶段；与单条命令里 <code>--stdin</code> 读到非 UTF-8 时一致，不另处理</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>第 5 步的文档部分完成；文档判断</td><td>使用指南加“一次连接执行多步：<code>run</code>”一节并同步会话、耗时与验证的说法；实现说明加四条设计决策（命令即步骤、脚本行用单独的根解析、步骤名不用 key path、输出经 <code>OutputStreams</code>）与模块结构；术语表登记“input script（输入脚本）”；README 的命令行一节加 <code>run</code>；skill 在命令一节加 <code>run</code> 小节、description 加 <code>device-input run</code> 触发词（823 字符，无尖括号、无预执行块），troubleshooting 的耗时一条指向 <code>run</code>；两份 <code>plugin.json</code> 提到 0.2.0。<code>claude-isolated plugin validate</code> 对插件目录与 marketplace（<code>--strict</code>）都通过</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>实现完成，待用户看过后收尾</td><td>全部 92 个测试通过。真机冒烟（五步脚本、<code>wait 30</code> 后仍送达、与分条命令比耗时）要往真机发输入，按项目规则等用户同意后再做</td></tr>
         </tbody>
       </table>
       </div>

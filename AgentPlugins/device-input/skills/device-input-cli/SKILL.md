@@ -3,12 +3,14 @@ name: device-input-cli
 description: >-
   Driving a physical iPhone or iPad from the Mac with the device-input CLI — tap, long-press,
   swipe, pinch, rotate, hardware buttons (home, lock, volume), typing, keyboard shortcuts and
-  exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses. Use when
+  exact-text paste over CoreDevice remote HID, the channel Xcode's Device Hub uses, one
+  command at a time or as a script over one connection (device-input run). Use when
   asked to tap, swipe or type on a real (physical) device, to automate a connected iPhone or
   iPad, or when sim-use reports that a verb is not supported on physical iOS devices. Covers
   the screenshot, coordinates, input, screenshot loop, coordinate spaces, type versus paste,
-  the system paste prompt and choosing the device. Triggers on device-input, physical device
-  input, real iPhone tap, tap on device, swipe on iPhone, type on iPad.
+  the system paste prompt, multi-step scripts and choosing the device. Triggers on
+  device-input, device-input run, physical device input, real iPhone tap, tap on device, swipe
+  on iPhone, type on iPad.
 ---
 
 # device-input
@@ -77,6 +79,7 @@ device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration 
 device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
+device-input run [<script-file> | -]                                   steps from a file or stdin
 ```
 
 Every input command also takes `--device <id>`, `--json`, and coordinate commands take `--space pixels|points|normalized` (default `pixels`).
@@ -87,7 +90,28 @@ Every input command also takes `--device <id>`, `--json`, and coordinate command
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-input type -- -flag`.
 
-With `--json`, each command prints `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status: 0 success, 64 usage error, 1 any other failure. Each command takes about one second, almost all of it spent connecting.
+With `--json`, each command prints `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status: 0 success, 64 usage error, 1 any other failure. Each command takes about one second, almost all of it spent connecting; `run` pays that once for a whole script.
+
+### Several steps over one connection: `run`
+
+When you already know the next few steps (tap a field, type, press return, wait, scroll), put them in a script for `device-input run`. It connects once, so each step costs only its own duration instead of about a second.
+
+```bash
+device-input run --device <udid> <<'EOF'
+tap 414 120              # the search field
+type "San Francisco"
+key return
+wait 1.5                 # let the results load
+swipe 414 1500 414 600
+EOF
+```
+
+- Each line is a subcommand without the `device-input` prefix: `tap`, `long-press`, `swipe`, `pinch`, `rotate`, `button`, `type`, `key`, `paste`, with the same arguments and options. `wait <seconds>` pauses without sending input.
+- Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
+- `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-input run steps.txt --device <udid>`.
+- The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
+- The run stops at the first step that fails (exit status 1); the error names the line and says how many steps ran. With `--json`, the error object adds `line` and `completedSteps`, and success lists every step.
+- A script cannot look at the screen. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, take a screenshot, and continue with a new one; put a `paste` last in its script.
 
 ## 4. Entering text
 
