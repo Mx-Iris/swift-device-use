@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - device-input 自成闭环：截图、读界面、转方向、更多手势与 App 控制</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-input</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> device-input 自成闭环：截图、读界面、转方向、更多手势与 App 控制</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-11-26</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-self-contained-device-control.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#alternatives">替代方案</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>让 <code>device-input</code> 不靠 sim-use、也不开 Xcode，就能走完“截图 → 读界面 → 操作 → 再截图”的整个循环，并补上 Xcode 27 设备交互有、本库还没有的操作：</p>
+  <ol>
+    <li><strong>手势</strong>：双击 <code>double-tap</code>、按住后拖动 <code>drag</code>、一到两根手指的关键帧触摸 <code>touch</code>，仍走远程 HID。</li>
+    <li><strong>截图</strong>：<code>screenshot &lt;path&gt;</code>，经 <code>devicectl device capture screenshot</code>。</li>
+    <li><strong>App 控制</strong>：<code>install</code>、<code>launch</code>（可带启动参数和环境变量）、<code>terminate</code>，都经 <code>devicectl</code>。</li>
+    <li><strong>读界面</strong>：<code>ui</code> 列出前台 App 的界面元素和可直接交给 <code>tap</code> 的点击点。做法与 Xcode 相同：在进程里加载所选 Xcode 自带的 XCTest 框架，经设备上的 testmanagerd 拿 <code>XCUIElementSnapshot</code>。</li>
+    <li><strong>转方向</strong>：<code>orientation</code> 读当前方向（经 <code>devicectl</code>），<code>orientation &lt;value&gt;</code> 设置模拟的设备方向（经 testmanagerd）。</li>
+  </ol>
+  <p>所有新命令同时是 <code>device-input run</code> 的脚本步骤。库 <code>DeviceInput</code> 只做纯新增。读界面和转方向依赖未公开的 XCTest 接口，实现前先用探针在真机上验证设备端是否接受本进程；探针不通，这两块移进后续项，前三块照常落地。命令行与插件版本都升到 0.3.0。</p>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout">
+    <p class="callout-title">批准后开工</p>
+    <ol>
+      <li>批准这份提案？批准后从 <code>feature/run-script</code> 切出 <code>feature/self-contained-device-control</code> 按落地步骤实现。</li>
+    </ol>
+  </div>
+  <div class="callout callout-note">
+    <p class="callout-title">用户已定</p>
+    <ul>
+      <li>读界面加载 Xcode 自带的 XCTest，不自己实现 testmanagerd 的协议。</li>
+      <li>全部放进一份提案，读界面和转方向排在最后，前面有探针把关。</li>
+      <li>App 安装、启动、结束一起做。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <h3>三条通道，各管一块</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>通道</th><th>负责</th><th>何时建立</th></tr></thead>
+    <tbody>
+      <tr><td>远程 HID（已有）</td><td>全部触摸、按键、键盘、粘贴里的 Command-V</td><td>建会话时连接，能力按需取得</td></tr>
+      <tr><td><code>devicectl</code> 公开 JSON（已有）</td><td>截图、读方向、App 安装/启动/结束、剪贴板、设备与屏幕信息</td><td>每次调用起一个子进程</td></tr>
+      <tr><td>XCTest 远程自动化（新增）</td><td>读界面、设置方向</td><td>会话里第一次读界面或设置方向时建立，之后复用</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>触摸不改走 XCTest：远程 HID 已经验证过，延迟低，也不依赖 Xcode 的私有 Objective-C 接口；读界面失败时，输入照样可用。</p>
+
+  <h3>命令行</h3>
+<pre><code><span class="token-comment"># See the screen</span>
+device-input screenshot /tmp/screen.png
+device-input ui                        <span class="token-comment"># foreground apps: elements and tap points, in screenshot pixels</span>
+device-input ui --json
+
+<span class="token-comment"># More gestures</span>
+device-input double-tap 414 896
+device-input drag 700 600 700 1200 --hold 0.5 --duration 1
+device-input touch 300,900+528,900 0.5 380,900+448,900 0.2   <span class="token-comment"># two fingers pinching in</span>
+
+<span class="token-comment"># Orientation</span>
+device-input orientation               <span class="token-comment"># the current device orientation</span>
+device-input orientation landscape-left
+
+<span class="token-comment"># Apps</span>
+device-input install Build/Products/Debug-iphoneos/MyApp.app
+device-input launch com.example.MyApp --terminate-existing --environment DEBUG_MODE=1 -- --reset-state
+device-input terminate com.example.MyApp</code></pre>
+  <p>脚本里同样能用；<code>screenshot</code> 照常写路径，<code>ui</code> 在脚本里必须带 <code>--output &lt;path&gt;</code>，保证每步只输出一行：</p>
+<pre><code>launch com.example.MyApp --terminate-existing
+wait 2
+screenshot /tmp/before.png
+ui --output /tmp/before.txt
+drag 414 1500 414 400 --hold 0.6
+screenshot /tmp/after.png</code></pre>
+
+  <h3>库</h3>
+<pre><code><span class="token-keyword">let</span> session = <span class="token-keyword">try await</span> <span class="token-type">InputSession</span>(device: <span class="token-string">"JH's Test iPhone"</span>)
+
+<span class="token-comment">// Simplest: look at the screen.</span>
+<span class="token-keyword">let</span> screenshot = <span class="token-keyword">try await</span> session.screenshot()
+<span class="token-keyword">try</span> screenshot.pngRepresentation.write(to: <span class="token-type">URL</span>(filePath: <span class="token-string">"/tmp/screen.png"</span>))
+
+<span class="token-comment">// Common: find an element and tap it.</span>
+<span class="token-keyword">let</span> interface = <span class="token-keyword">try await</span> session.userInterface()
+<span class="token-keyword">if let</span> login = interface.elements.first(where: { $0.label == <span class="token-string">"Log In"</span> }), <span class="token-keyword">let</span> hitPoint = login.hitPoint {
+    <span class="token-keyword">try await</span> session.tap(at: hitPoint)
+}
+
+<span class="token-comment">// Most involved: relaunch an app in landscape and reorder a list.</span>
+<span class="token-keyword">try await</span> session.launchApplication(
+    bundleIdentifier: <span class="token-string">"com.example.MyApp"</span>,
+    arguments: [<span class="token-string">"--reset-state"</span>],
+    environment: [<span class="token-string">"DEBUG_MODE"</span>: <span class="token-string">"1"</span>],
+    terminatingExisting: <span class="token-keyword">true</span>)
+<span class="token-keyword">try await</span> session.setOrientation(.landscapeLeft)
+<span class="token-keyword">try await</span> session.press(at: .pixels(x: <span class="token-number">700</span>, y: <span class="token-number">600</span>), forDuration: .milliseconds(<span class="token-number">600</span>), thenDragTo: .pixels(x: <span class="token-number">700</span>, y: <span class="token-number">1200</span>))
+<span class="token-keyword">try await</span> session.touch(through: [
+    <span class="token-type">TouchKeyframe</span>(.pixels(x: <span class="token-number">300</span>, y: <span class="token-number">900</span>), .pixels(x: <span class="token-number">528</span>, y: <span class="token-number">900</span>), duration: .milliseconds(<span class="token-number">500</span>)),
+    <span class="token-type">TouchKeyframe</span>(.pixels(x: <span class="token-number">380</span>, y: <span class="token-number">900</span>), .pixels(x: <span class="token-number">448</span>, y: <span class="token-number">900</span>), duration: .milliseconds(<span class="token-number">200</span>)),
+])</code></pre>
+
+  <h3>非目标</h3>
+  <ul>
+    <li>触摸改走 XCTest 的事件合成，或支持三根以上手指：远程 HID 最多两指，现有两指手势已覆盖缩放与旋转。</li>
+    <li>同一段 <code>touch</code> 里中途增减手指：每个关键帧的手指数必须相同。远程 HID 在“两指变一指”时的行为没有验证过，Xcode 的 <code>mt</code> 支持这种写法，本提案不支持。</li>
+    <li>编译 App：Xcode 的 InstallAndRun 会先构建，本库只安装已经构建好的 <code>.app</code>。</li>
+    <li>按标签点击、等元素出现（类似 <code>tap --label "Log In"</code>）：先由调用方读 <code>ui</code>、用点击点去点，按条件查找另写提案。</li>
+    <li>Xcode 的 <code>activationBundleId</code>（多个 App 窗口重叠时先激活哪个 App）：本提案列出全部前台 App，激活用 <code>launch</code>。</li>
+    <li>读界面与转方向支持 Xcode 26：所需接口 27 才有，低于 27 时报 <code>automationUnavailable</code>。</li>
+    <li>按截图坐标点击时做横屏换算：只有 <code>ui</code> 的点击点按界面方向换算成竖屏坐标；横屏截图怎么出图只在真机验证里核实并写进文档，换算本身留作后续项。</li>
+    <li>模拟器、Wi‑Fi 连接的设备、录屏、打开 URL、后台常驻进程。</li>
+  </ul>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 540" role="img" aria-label="What changes in device-input">
+    <rect class="group" x="10" y="10" width="980" height="150" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceInputCommand/</text>
+    <rect class="box-changed" x="25" y="42" width="300" height="50" rx="6"/><text x="35" y="62">TouchCommands</text><text class="caption" x="35" y="80">+ double-tap, drag, touch</text>
+    <rect class="box-added" x="345" y="42" width="300" height="50" rx="6"/><text x="355" y="62">ScreenshotCommand</text><text class="caption" x="355" y="80">screenshot &lt;path&gt;</text>
+    <rect class="box-added" x="665" y="42" width="310" height="50" rx="6"/><text x="675" y="62">ApplicationCommands</text><text class="caption" x="675" y="80">install, launch, terminate</text>
+    <rect class="box-added" x="25" y="100" width="300" height="50" rx="6"/><text x="35" y="120">UserInterfaceCommand</text><text class="caption" x="35" y="138">ui</text>
+    <rect class="box-added" x="345" y="100" width="300" height="50" rx="6"/><text x="355" y="120">OrientationCommand</text><text class="caption" x="355" y="138">orientation [value]</text>
+    <rect class="box-changed" x="665" y="100" width="310" height="50" rx="6"/><text x="675" y="120">InputScript</text><text class="caption" x="675" y="138">every new command is a step</text>
+
+    <rect class="group" x="10" y="180" width="980" height="200" rx="10"/>
+    <text class="group-label" x="22" y="200">DeviceInput/</text>
+    <rect class="box-changed" x="300" y="210" width="400" height="52" rx="6"/><text x="312" y="232">InputSession</text><text class="caption" x="312" y="251">+ gestures, screenshot, apps, ui, orientation</text>
+    <rect class="box-changed" x="25" y="300" width="180" height="66" rx="6"/><text x="35" y="322">GesturePlanner</text><text class="caption" x="35" y="340">+ doubleTap,</text><text class="caption" x="35" y="356">pressThenDrag, keyframes</text>
+    <rect class="box-changed" x="212" y="300" width="180" height="66" rx="6"/><text x="222" y="322">DevicectlClient</text><text class="caption" x="222" y="340">+ screenshot, apps,</text><text class="caption" x="222" y="356">processes, orientation</text>
+    <rect class="box-kept" x="399" y="300" width="190" height="66" rx="6"/><text x="409" y="322">CoreDeviceInputTransport</text><text class="caption" x="409" y="340">remote HID, unchanged</text>
+    <rect class="box-added" x="596" y="300" width="190" height="66" rx="6"/><text x="606" y="322">XCTestRemoteAutomation</text><text class="caption" x="606" y="340">the only file that</text><text class="caption" x="606" y="356">loads XCTest</text>
+    <rect class="box-added" x="793" y="300" width="182" height="66" rx="6"/><text x="803" y="322">SnapshotSummarizer</text><text class="caption" x="803" y="340">clip, hit points,</text><text class="caption" x="803" y="356">rotate to portrait</text>
+
+    <rect class="group" x="10" y="405" width="980" height="120" rx="10"/>
+    <text class="group-label" x="22" y="425">iPhone</text>
+    <rect class="box-kept" x="212" y="445" width="180" height="62" rx="6"/><text x="222" y="467">devicectl services</text><text class="caption" x="222" y="485">screenshot, apps,</text><text class="caption" x="222" y="500">processes</text>
+    <rect class="box-kept" x="399" y="445" width="190" height="62" rx="6"/><text x="409" y="467">remote HID</text><text class="caption" x="409" y="485">digitizer, keyboard,</text><text class="caption" x="409" y="500">buttons</text>
+    <rect class="box-added" x="596" y="445" width="190" height="62" rx="6"/><text x="606" y="467">testmanagerd</text><text class="caption" x="606" y="485">remote automation</text><text class="caption" x="606" y="500">over DTX</text>
+
+    <path class="arrow" d="M 500 160 L 500 210"/>
+    <path class="arrow" d="M 340 262 L 115 300"/>
+    <path class="arrow" d="M 420 262 L 302 300"/>
+    <path class="arrow" d="M 494 262 L 494 300"/>
+    <path class="arrow" d="M 580 262 L 691 300"/>
+    <path class="arrow" d="M 660 262 L 884 300"/>
+    <path class="arrow" d="M 302 366 L 302 445"/>
+    <path class="arrow" d="M 494 366 L 494 445"/>
+    <path class="arrow" d="M 691 366 L 691 445"/>
+  </svg>
+  </div>
+  <p class="figure-caption">每个新命令都遵循 <code>InputStep</code>，经 <code>InputSession</code> 执行。远程 HID 不变；XCTest 只在第一次读界面或设方向时加载。</p>
+
+  <div class="figure">
+  <svg viewBox="0 0 1000 250" role="img" aria-label="Call flow of device-input ui">
+    <rect class="box-added" x="15" y="30" width="190" height="66" rx="6"/><text x="25" y="52">device-input ui</text><text class="caption" x="25" y="71">UserInterfaceCommand</text>
+    <rect class="box-changed" x="235" y="30" width="225" height="66" rx="6"/><text x="245" y="52">InputSession</text><text class="caption" x="245" y="71">.userInterface()</text><text class="caption" x="245" y="87">automation on first use</text>
+    <rect class="box-added" x="490" y="30" width="240" height="66" rx="6"/><text x="500" y="52">XCTestRemoteAutomation</text><text class="caption" x="500" y="71">dlopen XCTest,</text><text class="caption" x="500" y="87">enable automation</text>
+    <rect class="box-added" x="760" y="30" width="225" height="66" rx="6"/><text x="770" y="52">testmanagerd</text><text class="caption" x="770" y="71">com.apple.dt.testmanagerd</text><text class="caption" x="770" y="87">.remote.automation</text>
+
+    <rect class="box-added" x="760" y="160" width="225" height="66" rx="6"/><text x="770" y="182">RawApplicationSnapshot</text><text class="caption" x="770" y="201">frames in app UI points</text>
+    <rect class="box-added" x="490" y="160" width="240" height="66" rx="6"/><text x="500" y="182">SnapshotSummarizer</text><text class="caption" x="500" y="201">clip, hit points,</text><text class="caption" x="500" y="217">to native portrait</text>
+    <rect class="box-added" x="235" y="160" width="225" height="66" rx="6"/><text x="245" y="182">UserInterfaceSnapshot</text><text class="caption" x="245" y="201">points, native portrait</text>
+    <rect class="box-added" x="15" y="160" width="190" height="66" rx="6"/><text x="25" y="182">text or JSON</text><text class="caption" x="25" y="201">in --space,</text><text class="caption" x="25" y="217">pixels by default</text>
+
+    <path class="arrow" d="M 205 63 L 235 63"/>
+    <path class="arrow" d="M 460 63 L 490 63"/>
+    <path class="arrow" d="M 730 63 L 760 63"/>
+    <path class="arrow arrow-weak" d="M 872 96 L 872 160"/>
+    <path class="arrow" d="M 760 193 L 730 193"/>
+    <path class="arrow" d="M 490 193 L 460 193"/>
+    <path class="arrow" d="M 235 193 L 205 193"/>
+  </svg>
+  </div>
+  <p class="figure-caption">读界面的调用链。虚线是设备返回的快照；换算后的点击点是竖屏的点，可以直接交给 <code>tap(at:)</code>。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Sources/DeviceInput/Gestures/GesturePlanner.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>doubleTap(at:)</code>、<code>pressThenDrag(…)</code>、<code>keyframes(_:frameInterval:)</code></td><td>新手势的触点表仍由纯函数排出，可单测</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceInput/Gestures/TouchKeyframe.swift</code></td><td><span class="tag tag-added">新增</span></td><td>公开值类型：一到两个 <code>ScreenLocation</code> 加一段时长</td><td><code>touch(through:)</code> 的参数</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceInput/InputSession.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>doubleTap(at:)</code>、<code>press(at:forDuration:thenDragTo:duration:)</code>、<code>touch(through:)</code></td><td>库的公开入口</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/TouchCommands.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>DoubleTapCommand</code>、<code>DragCommand</code>、<code>TouchCommand</code>，都遵循 <code>InputStep</code></td><td>命令行与脚本步骤</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Options.swift</code> · <code>TouchKeyframeArgument</code></td><td><span class="tag tag-changed">修改</span></td><td>解析 <code>x,y</code> 与 <code>x,y+x,y</code> 形式的关键帧</td><td><code>touch</code> 的参数格式</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Script/InputScript.swift</code> · <code>ScriptStepParser</code></td><td><span class="tag tag-changed">修改</span></td><td>子命令列表加入每一步的新命令</td><td>新命令都能写进脚本</td><td class="numeric">1–3, 5, 6</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/DeviceInputCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>注册新子命令；版本 0.3.0；说明里去掉 sim-use，改指 <code>screenshot</code> 与 <code>ui</code></td><td>根命令</td><td class="numeric">1–3, 5–7</td></tr>
+      <tr><td><code>Sources/DeviceInput/Screenshot.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>Screenshot</code>：<code>pngRepresentation</code>、<code>pixelWidth</code>、<code>pixelHeight</code></td><td><code>screenshot()</code> 的返回值</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceInput/Devicectl/DevicectlClient.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加截图、App 列表、进程列表、安装、启动、结束、读方向</td><td>都是 <code>devicectl</code> 的公开 JSON</td><td class="numeric">2, 3, 6</td></tr>
+      <tr><td><code>Sources/DeviceInput/Devicectl/DevicectlModels.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>对应的解码模型</td><td>同上</td><td class="numeric">2, 3, 6</td></tr>
+      <tr><td><code>Sources/DeviceInput/InputSession.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>screenshot()</code>、<code>installApplication(at:)</code>、<code>launchApplication(…)</code>、<code>terminateApplication(bundleIdentifier:)</code></td><td>库的公开入口</td><td class="numeric">2, 3</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/ScreenshotCommand.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>screenshot &lt;path&gt;</code></td><td>命令行与脚本步骤</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/ApplicationCommands.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>InstallCommand</code>、<code>LaunchCommand</code>、<code>TerminateCommand</code></td><td>命令行与脚本步骤</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceInput/DeviceInputError.swift</code> · <code>Code</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>applicationNotFound</code>（3）、<code>automationUnavailable</code>、<code>automationFailed</code>（5）</td><td>新的失败种类</td><td class="numeric">3, 5</td></tr>
+      <tr><td>探针（不进仓库，<code>/Volumes/DerivedData/Agents.noindex/claude/Probes/xctest-remote-automation/</code>）</td><td><span class="tag tag-added">新增</span></td><td>加载 XCTest、建远程自动化、截一次界面、打印耗时与概要</td><td>实现读界面前先证明设备端接受本进程</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceInput/Automation/UserInterfaceAutomation.swift</code></td><td><span class="tag tag-added">新增</span></td><td>package 协议，外加原始快照类型 <code>RawElementSnapshot</code>、<code>RawApplicationSnapshot</code></td><td>测试替换点，像 <code>InputTransport</code></td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceInput/Automation/XCTestRemoteAutomation.swift</code></td><td><span class="tag tag-added">新增</span></td><td>全包唯一碰 XCTest 的文件：找 Xcode、<code>dlopen</code>、检查接口、建会话、取快照、设方向，都在主线程</td><td>与 <code>CoreDeviceInputTransport</code> 隔离 CoreDevice 一样</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Sources/DeviceInput/UserInterface/UserInterfaceSnapshot.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>UserInterfaceSnapshot</code>、<code>ApplicationSnapshot</code>、<code>UserInterfaceElement</code>、<code>ElementType</code></td><td><code>userInterface()</code> 的返回值</td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceInput/UserInterface/SnapshotSummarizer.swift</code></td><td><span class="tag tag-added">新增</span></td><td>纯计算：窗口裁剪、点击点、远程叶子、按界面方向换算成竖屏点</td><td>移植 Xcode 的算法，可单测</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Sources/DeviceInput/InputSession.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>userInterface()</code>、<code>orientation</code>、<code>setOrientation(_:)</code>；<code>package init</code> 多收一个自动化工厂</td><td>库的公开入口，测试可注入</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Sources/DeviceInput/DeviceOrientation.swift</code></td><td><span class="tag tag-added">新增</span></td><td>公开枚举，六个方向</td><td>快照与 <code>orientation</code> 用</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/UserInterfaceCommand.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>ui [--output] [--space] [--json]</code>，文本与 JSON 两种输出</td><td>命令行与脚本步骤</td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/CommandOutput.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>ui --json</code> 的载荷 <code>UserInterfaceResult</code></td><td>结构化输出</td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/Commands/OrientationCommand.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>orientation [&lt;value&gt;]</code></td><td>命令行与脚本步骤</td><td class="numeric">6</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fakes/RecordingUserInterfaceAutomation.swift</code></td><td><span class="tag tag-added">新增</span></td><td>返回预置快照、记录方向设置</td><td>测试不连设备</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fixtures/</code></td><td><span class="tag tag-changed">修改</span></td><td><code>devicectl</code> 截图、App、进程、安装、启动、方向的样本 JSON；按真机快照整理的原始快照样本</td><td>解码与整理按真实数据测</td><td class="numeric">2, 3, 5, 6</td></tr>
+      <tr><td><code>Tests/DeviceInputTests/InputSessionGestureTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>双击、拖动、关键帧的事件与时间</td><td>第 1 步行为</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/DeviceInputTests/DevicectlClientTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>新命令的参数与解码</td><td>第 2、3、6 步行为</td><td class="numeric">2, 3, 6</td></tr>
+      <tr><td><code>Tests/DeviceInputTests/InputSessionApplicationTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>安装、启动、结束（含找 pid、没在运行）</td><td>第 3 步行为</td><td class="numeric">3</td></tr>
+      <tr><td><code>Tests/DeviceInputTests/SnapshotSummarizerTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>裁剪、点击点、省略规则、四种界面方向的换算</td><td>第 5、6 步行为</td><td class="numeric">5, 6</td></tr>
+      <tr><td><code>Tests/DeviceInputCommandTests/</code> 各文件</td><td><span class="tag tag-changed">修改</span></td><td>新命令的解析、校验、输出，脚本里的新步骤，<code>ui</code> 的文本与 JSON</td><td>命令行行为</td><td class="numeric">1–3, 5, 6</td></tr>
+      <tr><td><code>Tests/DeviceInputTests/OnDeviceTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>只读的真机测试：截图尺寸等于屏幕尺寸、读方向</td><td>不发输入，可随时跑</td><td class="numeric">2, 6</td></tr>
+      <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>每步一节；点击点的坐标约定；读界面的前提与主线程要求</td><td>调用方契约</td><td class="numeric">1–3, 5, 6</td></tr>
+      <tr><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“XCTest 远程自动化”一节</td><td>维护者会踩的决策</td><td class="numeric">5–7</td></tr>
+      <tr><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>testmanagerd、远程自动化、界面快照、点击点、触摸关键帧</td><td>新术语</td><td class="numeric">1, 5, 7</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令列表与示例</td><td>对外文档</td><td class="numeric">1–3, 5, 6</td></tr>
+      <tr><td>skill <code>SKILL.md</code>、<code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>每步同批更新；第 7 步把循环改成只用 <code>device-input</code></td><td>skill 与命令行同批更新是项目规则</td><td class="numeric">1–3, 5–7</td></tr>
+      <tr><td>两份 <code>plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>0.2.0 → 0.3.0（第 1 步改一次）</td><td>skill 有改动就要升版本</td><td class="numeric">1</td></tr>
+      <tr><td><code>Documentations/Evolutions/README.md</code>、<code>Documentations/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记本提案</td><td>文档索引</td><td class="numeric">建档</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary>新手势：双击、拖动、关键帧</summary>
+    <div class="details-body">
+      <ul>
+        <li>双击照抄 Xcode：按住 50 ms、间隔 100 ms，两次按下相隔 150 ms，落在系统双击识别的时间窗内；不复用单击的 80 ms。</li>
+        <li>拖动在按住期间不报告移动；按住结束时先在起点报告一次 <code>.move</code>（让长按识别器先判定为按住），再逐帧移到终点。</li>
+        <li>关键帧：时长为零的段直接跳到下一帧；最后一帧时长为零时立刻抬起。</li>
+        <li>关键帧为空、手指数不是 1 或 2、各帧手指数不同、时长为负，都用 <code>precondition</code>；命令行在建会话前先校验，报退出码 64。</li>
+        <li>命名照 XCTest 的 <code>doubleTap()</code> 与 <code>press(forDuration:thenDragTo:)</code>，和已有的 <code>press(at:forDuration:)</code> 组成一组重载。</li>
+      </ul>
+<pre><code><span class="token-keyword">public struct</span> <span class="token-type">TouchKeyframe</span>: <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public var</span> locations: [<span class="token-type">ScreenLocation</span>]
+    <span class="token-keyword">public var</span> duration: <span class="token-type">Duration</span>
+    <span class="token-keyword">public init</span>(<span class="token-keyword">_</span> locations: <span class="token-type">ScreenLocation</span>..., duration: <span class="token-type">Duration</span>)
+    <span class="token-keyword">public init</span>(locations: [<span class="token-type">ScreenLocation</span>], duration: <span class="token-type">Duration</span>)
+}
+
+<span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-keyword">public func</span> doubleTap(at location: <span class="token-type">ScreenLocation</span>) <span class="token-keyword">async throws</span>
+    <span class="token-keyword">public func</span> press(
+        at start: <span class="token-type">ScreenLocation</span>,
+        forDuration holdDuration: <span class="token-type">Duration</span> = .milliseconds(<span class="token-number">500</span>),
+        thenDragTo end: <span class="token-type">ScreenLocation</span>,
+        duration: <span class="token-type">Duration</span> = .seconds(<span class="token-number">1</span>)
+    ) <span class="token-keyword">async throws</span>
+    <span class="token-keyword">public func</span> touch(through keyframes: [<span class="token-type">TouchKeyframe</span>]) <span class="token-keyword">async throws</span>
+}</code></pre>
+<pre><code>device-input double-tap &lt;x&gt; &lt;y&gt; [--space &lt;space&gt;]
+device-input drag &lt;x1&gt; &lt;y1&gt; &lt;x2&gt; &lt;y2&gt; [--hold &lt;seconds&gt;] [--duration &lt;seconds&gt;] [--space &lt;space&gt;]
+device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;seconds&gt; ...] [--space &lt;space&gt;]</code></pre>
+      <p><code>drag</code> 默认 <code>--hold 0.5</code>、<code>--duration 1</code>，与 Xcode 相同。<code>touch</code> 的关键帧写成 <code>x,y</code> 或 <code>x,y+x,y</code>，不留空格，shell 和脚本里都不用引号；每个关键帧后面跟一个时长（秒，可以为 0）。解析出错时说明是第几个参数、期望什么。</p>
+    </div>
+  </details>
+  <details>
+    <summary>截图</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">public struct</span> <span class="token-type">Screenshot</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public var</span> pngRepresentation: <span class="token-type">Data</span>
+    <span class="token-keyword">public var</span> pixelWidth: <span class="token-type">Int</span>
+    <span class="token-keyword">public var</span> pixelHeight: <span class="token-type">Int</span>
+}
+<span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-keyword">public func</span> screenshot() <span class="token-keyword">async throws</span> -&gt; <span class="token-type">Screenshot</span>
+}</code></pre>
+      <ul>
+        <li><code>devicectl</code> 写到临时文件，解码 JSON 的 <code>width</code>、<code>height</code>；读出数据后删掉临时文件。名字照 <code>XCUIScreen.screenshot()</code> 与 <code>pngRepresentation</code>。</li>
+        <li><code>screenshot &lt;path&gt;</code> 的路径必填；父目录不存在时报退出码 64，文件已存在就覆盖。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>App 控制</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-macro">@discardableResult</span>
+    <span class="token-keyword">public func</span> installApplication(at applicationURL: <span class="token-type">URL</span>) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">String</span>
+    <span class="token-macro">@discardableResult</span>
+    <span class="token-keyword">public func</span> launchApplication(
+        bundleIdentifier: <span class="token-type">String</span>,
+        arguments: [<span class="token-type">String</span>] = [],
+        environment: [<span class="token-type">String</span>: <span class="token-type">String</span>] = [:],
+        terminatingExisting: <span class="token-type">Bool</span> = <span class="token-keyword">false</span>
+    ) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">Int32</span>
+    <span class="token-macro">@discardableResult</span>
+    <span class="token-keyword">public func</span> terminateApplication(bundleIdentifier: <span class="token-type">String</span>) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">Bool</span>
+}</code></pre>
+      <ul>
+        <li><code>install</code> 先检查路径是以 <code>.app</code> 结尾的目录，再调 <code>devicectl device install app</code>，从结果取 bundle ID；JSON 字段在第 3 步用真实安装核对。</li>
+        <li><code>launch</code>：<code>environment</code> 编成 JSON 交给 <code>-e</code>，<code>arguments</code> 放在 <code>--</code> 之后，<code>terminatingExisting</code> 对应 <code>--terminate-existing</code>，默认前台启动，返回 pid。</li>
+        <li><code>terminate</code>：用 <code>info apps --include-all-apps --bundle-id</code> 取 App 的 <code>url</code>（没有就报 <code>applicationNotFound</code>）；在 <code>info processes</code> 里找 <code>executable</code> 以它开头的进程，没有就返回 <code>false</code>、退出码 0；对每个 pid 调 <code>process terminate --pid</code>，默认 SIGTERM。</li>
+        <li><code>--environment KEY=VALUE</code> 可重复，等号左边不能为空。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>XCTest 远程自动化</summary>
+    <div class="details-body">
+<pre><code><span class="token-macro">@MainActor</span>
+<span class="token-keyword">final class</span> <span class="token-type">XCTestRemoteAutomation</span>: <span class="token-type">UserInterfaceAutomation</span> {
+    <span class="token-keyword">init</span>(coreDeviceIdentifier: <span class="token-type">UUID</span>) <span class="token-keyword">throws</span>
+    <span class="token-keyword">func</span> foregroundApplications() <span class="token-keyword">async throws</span> -&gt; [<span class="token-type">RawApplicationSnapshot</span>]
+    <span class="token-keyword">func</span> deviceOrientation() <span class="token-keyword">async throws</span> -&gt; <span class="token-type">DeviceOrientation</span>
+    <span class="token-keyword">func</span> interfaceOrientation() <span class="token-keyword">async throws</span> -&gt; <span class="token-type">DeviceOrientation</span>
+    <span class="token-keyword">func</span> setDeviceOrientation(<span class="token-keyword">_</span> orientation: <span class="token-type">DeviceOrientation</span>) <span class="token-keyword">async throws</span>
+}</code></pre>
+      <ul>
+        <li><strong>找 Xcode</strong>：<code>DEVELOPER_DIR</code>，否则 <code>/usr/bin/xcode-select -p</code>；拼出 <code>&lt;Xcode&gt;/Contents/SharedFrameworks/XCTest.framework/XCTest</code> 原地 <code>dlopen</code>（<code>XCTDaemonControl</code> 按相对路径找 <code>XCTDaemonControlMobileDevice</code>，不能拷走）。</li>
+        <li><strong>版本检查</strong>：找得到 <code>XCUIEnableRemoteAutomationNoTests</code>；<code>XCUIRemoteDeviceManager</code> 响应 <code>setPrefersDDIServices:</code> 与 <code>uncachedDeviceWithCoreDeviceIdentifier:name:platform:error:</code>；<code>XCUIElement</code> 响应 <code>snapshotForDeviceInteractionOrError:</code>。缺一件就报 <code>automationUnavailable</code>，说明要 Xcode 27 或更新的版本。</li>
+        <li><strong>怎么调</strong>：选择器在同一个文件里声明成 <code>@objc</code> 协议，对象经 <code>unsafeBitCast</code> 转成协议存在类型；带 <code>NSError **</code> 的方法用 <code>@objc(selector:)</code> 声明成 <code>throws</code>；C 函数用 <code>dlsym</code> 加 <code>@convention(c)</code>。确切签名由探针核对。</li>
+        <li><strong>调用顺序</strong>：每个进程一次 <code>XCUIEnableRemoteAutomationNoTests</code> → <code>setPrefersDDIServices: YES</code> → <code>uncachedDeviceWithCoreDeviceIdentifier:… platform:2</code> → <code>enableAutomationMode:</code> → <code>system</code>；每次读界面：<code>activeForegroundApplications</code> → 检查 <code>hasAutomationSession</code>（失败清缓存重试一次）→ <code>snapshotForDeviceInteractionOrError:</code>（带 <code>PreTransformFrames</code>）→ 转成 <code>RawElementSnapshot</code>。会话结束时调 <code>XCUIDisableRemoteAutomationNoTests</code>。</li>
+        <li><strong>线程</strong>：整个类型 <code>@MainActor</code>，XCTest 等待时自己转主线程的 run loop；使用方要让主线程保持空闲，写进使用指南。</li>
+        <li><strong>只建一次</strong>：第一次 <code>userInterface()</code> 或 <code>setOrientation(_:)</code> 时建立并缓存；只发输入的命令不加载 XCTest。<code>package init</code> 多收 <code>makeAutomation</code> 工厂，测试传 <code>RecordingUserInterfaceAutomation</code>。</li>
+        <li><strong>错误</strong>：建不起来报 <code>automationUnavailable</code>（附 XCTest 给的原因）；之后某次取快照或设方向失败报 <code>automationFailed</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>界面快照的整理与坐标</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">public struct</span> <span class="token-type">UserInterfaceSnapshot</span>: <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public var</span> deviceOrientation: <span class="token-type">DeviceOrientation</span>
+    <span class="token-keyword">public var</span> interfaceOrientation: <span class="token-type">DeviceOrientation</span>
+    <span class="token-keyword">public var</span> applications: [<span class="token-type">ApplicationSnapshot</span>]
+    <span class="token-keyword">public var</span> elements: [<span class="token-type">UserInterfaceElement</span>] { <span class="token-keyword">get</span> }
+}
+<span class="token-keyword">public struct</span> <span class="token-type">ApplicationSnapshot</span>: <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public var</span> bundleIdentifier: <span class="token-type">String</span>
+    <span class="token-keyword">public var</span> processIdentifier: <span class="token-type">Int32</span>
+    <span class="token-keyword">public var</span> root: <span class="token-type">UserInterfaceElement</span>
+}
+<span class="token-keyword">public struct</span> <span class="token-type">UserInterfaceElement</span>: <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span> {
+    <span class="token-keyword">public struct</span> <span class="token-type">ElementType</span>: <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span>, <span class="token-type">CustomStringConvertible</span> { … }
+    <span class="token-keyword">public var</span> elementType: <span class="token-type">ElementType</span>
+    <span class="token-keyword">public var</span> identifier, label, title: <span class="token-type">String</span>
+    <span class="token-keyword">public var</span> value, placeholderValue: <span class="token-type">String</span>?
+    <span class="token-keyword">public var</span> isEnabled, isSelected, hasFocus: <span class="token-type">Bool</span>
+    <span class="token-keyword">public var</span> frame: <span class="token-type">CGRect</span>                 <span class="token-comment">// points, native portrait</span>
+    <span class="token-keyword">public var</span> hitPoint: <span class="token-type">ScreenLocation</span>?
+    <span class="token-keyword">public var</span> hasUnexpandedRemoteContent: <span class="token-type">Bool</span>
+    <span class="token-keyword">public var</span> children: [<span class="token-type">UserInterfaceElement</span>]
+}
+<span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-keyword">public func</span> userInterface() <span class="token-keyword">async throws</span> -&gt; <span class="token-type">UserInterfaceSnapshot</span>
+}</code></pre>
+      <ol>
+        <li><strong>裁剪与点击点</strong>照 Xcode：从屏幕范围出发，每个尺寸为正的 <code>Window</code> 把裁剪收窄为“窗口 ∩ 当前裁剪”；点击点是“frame ∩ 裁剪”的中心。<code>Application</code>、远程叶子（类型 <code>0x1000</code> 且没有子元素）、交集为空的元素没有点击点。</li>
+        <li><strong>省略</strong>：完全在裁剪范围外、子元素也全被省略的元素不出现。</li>
+        <li><strong>换算</strong>到原生竖屏的点（W、H 为竖屏宽高）：竖屏不变；倒置 (W−x, H−y)；<code>landscapeRight</code> (W−y, x)；<code>landscapeLeft</code> (y, H−x)。frame 取四角的外接矩形；点击点存成 <code>.points(x:y:)</code>，可直接交给 <code>tap(at:)</code>。</li>
+        <li><strong>类型名</strong>按 <code>XCUIElementTypes.h</code> 的取值表；表里没有的记作 <code>Unknown(&lt;数值&gt;)</code>。<code>ElementType</code> 是开放结构体，和 <code>DeviceInputError.Code</code> 一样。</li>
+      </ol>
+    </div>
+  </details>
+  <details>
+    <summary><code>ui</code> 的输出</summary>
+    <div class="details-body">
+<pre><code>device-input ui [--space pixels|points|normalized] [--output &lt;path&gt;] [--json]
+
+Device orientation: portrait
+Interface orientation: portrait
+Application com.apple.springboard, pid 37
+  Application "SpringBoard"
+    Window {{0, 0}, {828, 1792}}, hitPoint: {414, 896}
+      Icon "Clock", identifier: "com.apple.mobiletimer" {{456, 760}, {106, 116}}, hitPoint: {509, 818}
+      Icon "Maps" {{604, 760}, {106, 116}}, hitPoint: {657, 818}, disabled
+      Other, remote content not expanded {{0, 1600}, {828, 192}}</code></pre>
+      <ul>
+        <li>每行：类型；有就写的 label、identifier、value、placeholder；frame；点击点；状态 <code>disabled</code>、<code>selected</code>、<code>focused</code>、<code>remote content not expanded</code>。子元素缩进两格。</li>
+        <li>像素与点坐标取整，<code>normalized</code> 保留三位小数。</li>
+        <li><code>--json</code> 输出 <code>{"ok":true,"data":{"device","deviceOrientation","interfaceOrientation","space","applications":[…]}}</code>，元素字段与库里同名。</li>
+        <li><code>--output</code> 写文件，标准输出只打印一行概要；脚本里的 <code>ui</code> 必须带 <code>--output</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>方向</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">public enum</span> <span class="token-type">DeviceOrientation</span>: <span class="token-type">String</span>, <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span>, <span class="token-type">CaseIterable</span> {
+    <span class="token-keyword">case</span> portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+}
+<span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-keyword">public var</span> orientation: <span class="token-type">DeviceOrientation</span> { <span class="token-keyword">get async throws</span> }
+    <span class="token-keyword">public func</span> setOrientation(<span class="token-keyword">_</span> orientation: <span class="token-type">DeviceOrientation</span>) <span class="token-keyword">async throws</span>
+}</code></pre>
+      <ul>
+        <li>读方向走 <code>devicectl device orientation get</code>（0.34 秒，不加载 XCTest）。第 6 步若发现它读不到模拟方向，就在已有自动化连接时改读 <code>XCUIDevice.orientation</code>，差异写进使用指南。</li>
+        <li>设置方向走 XCTest；探针一并确认 <code>devicectl orientation set</code> 在真机上是否可用，可用且更快就改用它，结论写进决策日志。</li>
+        <li>命令行取值用连字符（<code>landscape-left</code>），JSON 里用 camelCase。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>脚本步骤、错误码与探针</summary>
+    <div class="details-body">
+      <p><code>ScriptStepParser.subcommands</code> 加入 <code>double-tap</code>、<code>drag</code>、<code>touch</code>、<code>screenshot</code>、<code>install</code>、<code>launch</code>、<code>terminate</code>、<code>ui</code>、<code>orientation</code>。都在 <code>run</code> 的同一个会话上执行，读过一次界面后复用同一个自动化连接。</p>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>错误码</th><th>什么时候</th></tr></thead>
+        <tbody>
+          <tr><td><code>applicationNotFound</code></td><td><code>terminate</code> 的 bundle ID 没装；<code>launch</code> 时 <code>devicectl</code> 报找不到 App</td></tr>
+          <tr><td><code>automationUnavailable</code></td><td>找不到 Xcode 或低于 27、接口缺失、设备端拒绝自动化连接</td></tr>
+          <tr><td><code>automationFailed</code></td><td>自动化已建立，某次取快照或设方向失败</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p><strong>探针</strong>：不进仓库，用 <code>queued-build swiftc</code> 编在 agent 自己的目录。async 主函数，按上文顺序加载 XCTest、建自动化、截一次界面，打印每步耗时、App 数、元素总数和前 40 行概要，最后关闭自动化。不发输入；写完先给用户看，同意后才在真机上运行。转方向的检查会改变设备状态，另外单独征得同意。</p>
+      <p>要回答：设备端是否接受、有没有弹窗、建立连接与截一次界面各多久、SpringBoard 和第三方 App 能不能读、与远程 HID 同进程是否互相影响（后者只在用户另外同意发输入时才测）。</p>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <ul>
+    <li><strong>本库看不到屏幕</strong>：skill 让 agent 配合 sim-use 或 <code>devicectl</code> 截图（<code>SKILL.md:46</code>），根命令说明也指向 sim-use（<code>DeviceInputCommandLine.swift:12</code>）。每轮要切换两个工具，设备标识也要各写一遍。</li>
+    <li><strong>读界面只有残缺的替代</strong>：<code>sim-use ios-device ui</code> 只对开发签名的前台 App 有效、不带坐标（<code>SKILL.md:57</code>），点哪里只能从截图估；SpringBoard、系统 App、第三方 App 都读不到。</li>
+    <li><strong>缺手势</strong>：现在只有 <code>tap</code>、<code>long-press</code>、<code>swipe</code>、<code>pinch</code>、<code>rotate</code>。“按住不放再移动”做不出来；双击只能写两条 <code>tap</code>，间隔由实现决定；任意两指轨迹没有命令能表达。</li>
+    <li><strong>验证自己的 App 还得开 Xcode</strong>：装 App、带参数重启、结束进程要手写 <code>devicectl</code>，还得自己查 pid。</li>
+    <li><strong>转方向做不到</strong>：横屏界面没法从命令行触发，0001 记下的横屏坐标后续项也就没法核实。</li>
+  </ul>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details>
+    <summary><code>devicectl</code> 实测（iPhone 11，iOS 27.2.1，CoreDevice 689.2，不发输入）</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>capture screenshot</code>：0.84 秒，828×1792 PNG，与 <code>--space pixels</code> 同一坐标；JSON 有 <code>width</code>、<code>height</code>、<code>imageFormat</code>。</li>
+        <li><code>orientation get</code>：0.34 秒，<code>{deviceOrientation: faceUp, deviceOrientationNonFlat: landscapeRight, deviceIsOrientationLocked: false}</code>。<code>set</code> / <code>rotate</code> 存在，没有试。</li>
+        <li><code>info apps</code>：0.70 秒，默认只列开发者 App；<code>--include-all-apps</code>、<code>--bundle-id</code>；每项有 <code>bundleIdentifier</code>、<code>url</code>。</li>
+        <li><code>info processes</code>：0.38 秒，每项 <code>{executable, processIdentifier}</code>，按 App <code>url</code> 前缀可找到 pid。</li>
+        <li><code>process launch</code>、<code>process terminate --pid</code>、<code>install app</code>：读了帮助，没有运行。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>Xcode 27.2（27B52）设备交互的逆向结论（静态）</summary>
+    <div class="details-body">
+      <ul>
+        <li>设备交互插件不链接 CoreDevice；读界面、转方向、发触摸都经 XCUIAutomation 的远程自动化客户端与设备上的 testmanagerd 通信。</li>
+        <li>建会话：<code>setPrefersDDIServices:YES</code> → <code>uncachedDeviceWithCoreDeviceIdentifier:name:platform:2 error:</code> → <code>enableAutomationMode:</code> → <code>system</code>；进程里先调一次 <code>XCUIEnableRemoteAutomationNoTests</code>。全在主线程。</li>
+        <li>通道：<code>XCTDaemonControlMobileDevice</code> 调 <code>RemoteDevice.connect()</code>、等开发者磁盘映像服务就绪，用 <code>createServiceSocket</code> 打开 <code>com.apple.dt.testmanagerd.remote.automation</code>，跑 DTX。不需要测试 App、workspace 或 xctestrun。</li>
+        <li>截界面：<code>activeForegroundApplications</code> → <code>snapshotForDeviceInteractionOrError:</code>（<code>PreTransformFrames</code>）。宿主侧没有签名限制，SpringBoard 和第三方 App 应该都能读【推测】。</li>
+        <li>点击点由 Xcode 自己算：窗口逐层裁剪，取“frame ∩ 裁剪”的中心；远程叶子与交集为空的没有点击点。</li>
+        <li>方向：<code>_XCTD_getDeviceOrientation</code> / <code>_XCTD_getInterfaceOrientation</code> / <code>_XCTD_updateDeviceOrientation:</code>。CoreDevice 的方向能力只在模拟器插件和 <code>CoreDevicePopCoreDeviceExtension</code> 里，<code>devicectl orientation set</code> 在零售 iPhone 上多半不能用【推测】。</li>
+        <li>坐标换算表：倒置 (W−x, H−y)，landscapeRight (W−y, x)，landscapeLeft (y, H−x)。</li>
+        <li>触摸时间：单击 0.05 秒；双击 0–0.05、0.15–0.2 秒；拖动 hold 0.5、move 1.0 秒；<code>mt</code> 每指一条路径。</li>
+        <li>版本：Xcode 26.6 缺三个关键接口，27.3 beta 都有。本机实查 XCTest 导出 <code>_XCUIEnableRemoteAutomationNoTests</code>、<code>_XCUIDisableRemoteAutomationNoTests</code>，重导出 XCTestCore 与 XCUIAutomation。</li>
+        <li>宿主侧唯一的权限检查只决定 <code>prefersDDIServices</code> 的默认值，显式 setter 绕过它。</li>
+        <li>地址与调用链：<code>/Volumes/RE/Xcode/27.2-27B52/README.md</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>本库现状</summary>
+    <div class="details-body">
+      <ul>
+        <li>远程 HID 一次最多两指（<code>CoreDeviceInputTransport.swift:51</code>，<code>TouchContacts</code>）。</li>
+        <li>手势由纯计算的 <code>GesturePlanner</code> 排出触点表，<code>InputSession.perform(_:)</code> 发送并保证失败时抬起手指。</li>
+        <li><code>devicectl</code> 都经 <code>DevicectlClient.runJSONCommand</code>，测试替换这个闭包。</li>
+        <li><code>ScreenGeometry.rotationFromNativeOrientation</code> 已能读界面旋转角度，但坐标一律按原生竖屏解释。</li>
+      </ul>
+      <div class="callout callout-warning">
+        <p class="callout-title">没有验证的</p>
+        <ul>
+          <li>testmanagerd 接不接受非 Xcode 客户端；<code>enableAutomationMode</code> 会不会弹窗或要密码。</li>
+          <li>XCTest 在 Swift async 命令行（<code>dispatch_main</code> 驱动主线程）里能不能工作。</li>
+          <li>同进程里远程 HID 与 XCTest 自动化会不会互相干扰。</li>
+          <li><code>devicectl orientation set</code> 在这台 iPhone 上能不能用；设置后 <code>get</code> 读到的是不是模拟方向。</li>
+          <li>横屏 App 下截图按竖屏还是横屏出图。</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section id="alternatives">
+  <h2>替代方案</h2>
+  <details>
+    <summary>9 条被否的方案</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>直接实现 testmanagerd 的 DTX 协议</strong>：不依赖 XCTest，但要自己实现 DTX、NSKeyedArchiver 编解码与快照参数，工作量大很多，同样依赖未公开协议。用户选了加载 XCTest。</li>
+        <li><strong>无障碍审计守护进程</strong>（sim-use 的做法）：只对开发签名的前台 App 有效、不带坐标。</li>
+        <li><strong>触摸也改走 XCTest</strong>：能三指以上，但所有输入都依赖私有 Objective-C 接口与更重的连接，远程 HID 的验证作废。</li>
+        <li><strong>为 XCTest 写桩框架</strong>：要手写头文件与 <code>.tbd</code>，链接期依赖还会让只发输入的命令也加载 XCTest。</li>
+        <li><strong>单独的 Objective-C 桥 target</strong>：多一个 target 和一种语言；<code>@objc</code> 协议加 <code>unsafeBitCast</code> 已够用。</li>
+        <li><strong>截图在进程内调 CoreDevice</strong>：违背“私有 API 只用于发输入”的分工；0.84 秒可接受。</li>
+        <li><strong>截图、App 控制放进新类型</strong>：<code>run</code> 要同时管几个会话；改名 <code>InputSession</code> 又是破坏性变更。</li>
+        <li><strong>只截图时不连远程 HID</strong>：会改变 <code>InputSession.init</code> 报错的时机，留给常驻进程提案。</li>
+        <li><strong><code>screenshot</code> 路径可选</strong>：agent 还得从输出里解析路径。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <ul>
+    <li><strong>源码兼容性</strong>：纯新增，现有调用点都不用改；<code>Code</code> 的文档已说明会新增种类。</li>
+    <li><strong>ABI</strong>：不适用 —— 本库以 SPM 源码分发。</li>
+    <li><strong>下游</strong>：本仓库加子命令，插件 skill 改为只用 <code>device-input</code>；没有已知依赖 <code>DeviceInput</code> 的仓库。读界面与转方向要求选中的 Xcode 不低于 27。</li>
+    <li><strong>文档</strong>：README、使用指南每个功能一节、实现说明新增“XCTest 远程自动化”、术语表五个新词、skill 与 troubleshooting。</li>
+    <li><strong>版本</strong>：命令行与库 0.2.0 → 0.3.0，minor 升级；<code>ElementType</code> 与 <code>Code</code> 是开放结构体。</li>
+  </ul>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong>双击、拖动、关键帧触摸</strong>（含插件 0.3.0）：<code>doubleTapSendsTwoShortTouchesAtOnePoint</code>、<code>pressThenDragHoldsReportsTheStartThenMovesAndLifts</code>、<code>keyframesMoveInStraightLinesAndHoldTheLastFrame</code>、<code>zeroDurationKeyframeJumpsWithoutIntermediateFrames</code>、<code>touchLiftsEveryFingerWhenSendingFails</code>、<code>touchArgumentsAlternateKeyframesAndDurations</code>、<code>touchRejectsMixedFingerCountsBeforeConnecting</code>、<code>newGesturesRunAsScriptSteps</code></li>
+    <li><strong>截图</strong>：<code>screenshotWritesThePNGDevicectlCaptured</code>、<code>screenshotReportsPixelSizeFromDevicectl</code>、<code>screenshotCommandRequiresAPathWhoseDirectoryExists</code>、<code>screenshotRunsAsAScriptStep</code>；真机只读 <code>onDeviceScreenshotMatchesTheScreenSize</code></li>
+    <li><strong>安装、启动、结束 App</strong>：<code>installRejectsAPathThatIsNotAnAppBundle</code>、<code>installReturnsTheBundleIdentifierDevicectlReports</code>、<code>launchPassesArgumentsAfterTheTerminatorAndEnvironmentAsJSON</code>、<code>launchReturnsTheProcessIdentifier</code>、<code>terminateFindsTheProcessByTheAppBundleURL</code>、<code>terminateReportsNotRunningWithoutFailing</code>、<code>terminateUnknownBundleIdentifierThrowsApplicationNotFound</code>；真机核对 JSON（需用户另外同意）</li>
+    <li><strong>探针</strong>：写好先给用户看，同意后在真机运行；转方向另外征得同意。结论写进调研与决策日志；不通就把第 5、6 步移进后续项，直接做第 7 步。</li>
+    <li><strong>读界面 <code>ui</code></strong>：<code>automationLoadingReportsUnavailableWithoutXcode27</code>、<code>summarizerClipsToWindowsAndCentersHitPoints</code>、<code>summarizerOmitsElementsOutsideEveryWindow</code>、<code>summarizerMarksRemoteLeavesWithoutHitPoints</code>、<code>userInterfaceStartsAutomationOnceAndReusesIt</code>、<code>inputOnlyCommandsNeverLoadXCTest</code>、<code>uiTextPrintsHitPointsInTheChosenSpace</code>、<code>uiJSONMatchesTheLibraryFields</code>、<code>uiInsideAScriptNeedsOutput</code></li>
+    <li><strong>方向</strong>：<code>orientationReadsDevicectl</code>、<code>setOrientationGoesThroughAutomation</code>、<code>summarizerMapsEachInterfaceOrientationToNativePortrait</code>、<code>orientationCommandAcceptsHyphenatedNames</code>；真机只读 <code>onDeviceOrientationReadsAValue</code></li>
+    <li><strong>收尾</strong>：skill 的循环只用 <code>device-input</code>；实现说明与术语表；真机验证（要发输入，先征得同意）：地图双击、列表 <code>drag</code>、两指 <code>touch</code>、启动与结束自己的 App、<code>ui</code> 读 SpringBoard 并按点击点打开 App、横屏下点击点是否准与截图怎么出图。</li>
+  </ol>
+  <div class="callout callout-note">
+    <p class="callout-title">收尾时要判断的两件事</p>
+    <p>使用指南与实现说明按改动地图更新并登记进“配套文档”；新术语进 <code>Documentations/Glossary.md</code>。</p>
+  </div>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>7 条，最近一条：<code>screenshot</code> 路径必填，脚本里的 <code>ui</code> 必须带 <code>--output</code></summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-11-26</td><td>Created as Draft</td><td>让 <code>device-input</code> 不靠 sim-use、也不开 Xcode 走完整个循环，并补上 Xcode 27 设备交互有而本库缺的手势和 App 控制</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>读界面加载 Xcode 自带的 XCTest（用户决定）</td><td>和 Xcode 同一条路、代码量小；直接实现 DTX 工作量大很多。代价是要求 Xcode 27，私有接口随版本变化</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>一份提案，读界面和转方向排最后（用户决定）</td><td>低风险的先落地；探针不通就把读界面和转方向移进后续项</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>App 安装、启动、结束一起做（用户决定）</td><td>验证自己的 App 时不用再开 Xcode</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>触摸仍走远程 HID</td><td>已验证、延迟低、不依赖私有 Objective-C 接口；XCTest 只负责读界面和转方向</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>叠在 <code>feature/run-script</code> 上</td><td>新命令都是 <code>InputStep</code> 与脚本步骤，依赖还没落地的 <code>run</code> 提案</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td><code>screenshot</code> 路径必填，脚本里的 <code>ui</code> 必须带 <code>--output</code></td><td>agent 自己给路径，不必解析输出；脚本每步只输出一行</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

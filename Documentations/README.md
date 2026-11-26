@@ -11,3 +11,4 @@
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
 | [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-input`，教 agent 用命令行操控真机 |
 | [Evolutions/draft-run-script.md](Evolutions/draft-run-script.md) | 提案（草稿）：`device-input run` 从脚本读多步输入，一次连接按序执行 |
+| [Evolutions/draft-self-contained-device-control.md](Evolutions/draft-self-contained-device-control.md) | 提案（草稿）：不靠 sim-use 与 Xcode 完成截图、读界面、操作的循环，补上双击、拖动、关键帧触摸、转方向与 App 控制 |
