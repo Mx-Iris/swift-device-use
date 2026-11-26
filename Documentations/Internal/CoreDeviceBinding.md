@@ -1,11 +1,11 @@
 # DeviceInput：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/draft-run-script.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/draft-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/draft-self-contained-device-control.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
 
-把 Xcode 27 Device Hub 操控真机用的 CoreDevice 远程 HID 能力包成库和命令行。私有 API 只用于发输入；设备解析、屏幕尺寸、剪贴板走 `devicectl` 的公开 JSON。
+把 Xcode 27 Device Hub 操控真机用的 CoreDevice 远程 HID 能力包成库和命令行。私有 API 只用于发输入；设备解析、屏幕尺寸、剪贴板、截图、方向、App 的安装启动与结束走 `devicectl` 的公开 JSON。
 
 ## 关键设计决策
 
@@ -57,6 +57,21 @@ printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-input run --devic
 **`run` 的输出经 `OutputStreams`。**
 `run` 每完成一步就打印一行进度；`print` 在标准输出是管道时整块缓冲，agent 会在最后才一起看到。`OutputStreams.process` 用 `FileHandle` 直接写，不经缓冲；测试换成记录行的实现。`RunCommand.execute(scriptText:startSession:clock:streams:)` 收下会话工厂、时钟和输出流，整个 `run` 因此能在记录会话上测，不连设备。
 
+**`devicectl` 自己的输出选项插在 `--` 之前。**
+`device process launch` 把第一个 `--` 之后的词都交给 App。原先 `runInstalledDevicectl` 把 `--quiet --json-output <file>` 一律追加在末尾，带启动参数的 `launch` 会把它们当成 App 的参数、`devicectl` 也拿不到 JSON 输出位置。现在由 `DevicectlClient.arguments(_:writingJSONTo:)` 插在第一个 `--` 之前，有单元测试锁住。
+
+**`install` 的 bundle ID 读自 `.app` 的 `Info.plist`，不读 `devicectl` 的结果。**
+`devicectl device install app` 的结果字段没有核实过；`ApplicationBundle.bundleIdentifier(ofApplicationAt:)` 在连接之前读 `CFBundleIdentifier`，顺带判断路径是不是 App 包，库与命令行共用。`launch` 失败时才查一次 `info apps --bundle-id`，用来区分“没装”（`applicationNotFound`）和别的失败，成功路径不多调一次 `devicectl`。
+
+**`terminate` 按安装位置找进程。**
+`devicectl` 只能按 pid 结束进程，而进程列表只有可执行文件的 URL。`terminateApplication` 先用 `info apps --include-all-apps --bundle-id` 取 App 的 `url`，再在 `info processes` 里留下 `executable` 在这个包内的进程，逐个发 SIGTERM。比较前两边都去掉 `file:///private/` 里的 `/private`、补上结尾的 `/`，所以 `My%20App.app/` 不会误中 `My%20App.application/`；两边的百分号编码一致（2026-11-26 在 iPhone 11 上对照过 `info apps` 与 `info processes` 的真实输出）。App 扩展的进程也在包内，一并结束。
+
+**读界面不经 XCTest：`remoted` 只为 Xcode 开这条通道。**
+Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方向（`XCUIEnableRemoteAutomationNoTests` → `XCUIRemoteDeviceManager` → `enableAutomationMode:` → `snapshotForDeviceInteractionOrError:`，再经 CoreDevice 的 `createServiceSocket` 连设备上的 `com.apple.dt.testmanagerd.remote.automation`）。2026-11-26 的探针在独立进程里照做：XCTest 加载与启用都成功，但建 socket 时 CoreDevice 把请求转给 CoreDeviceService，`remoted` 记录 “Client lacks privilege to interact with service with name com.apple.dt.testmanagerd.remote.automation”，返回 POSIX 83。Xcode 带着 Apple 私有的测试权限（`com.apple.private.dt.xctest.interaction-client` 等），第三方签名的程序声明不了这类权限，本库也不去绕开。细节与调用签名记在配套提案的“探针结果”；探针源码不进仓库。
+
+**方向走 `devicectl device orientation`。**
+同一次探针里，CoreDeviceService 列出真机的开发者磁盘映像提供 `com.apple.coredevice.feature.remote.devicecontrol.orientation`。逆向时以为它只在模拟器插件里，实测 `orientation set` 在 iPhone 11 上 0.29 秒生效，`get` 读回设置的值（读到的是设置的方向，不是传感器的方向）。所以 `DeviceOrientation` 的原始值直接用 `devicectl` 的方向名。
+
 ## 模块结构
 
 ```
@@ -68,9 +83,12 @@ Sources/DeviceInput/
 ├── InputSession.swift                   # 公开入口 actor：手势、按键、键盘、粘贴，送达与失败时的收尾
 ├── ScreenLocation.swift                 # 三种坐标与换算成 0–1 比例
 ├── ScreenGeometry.swift / DeviceDescription.swift / HardwareButton.swift / KeyboardKey.swift / DeviceInputError.swift
-├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算）
+├── Screenshot.swift / DeviceOrientation.swift  # screenshot() 与 orientation 的公开值类型
+├── ApplicationBundle.swift              # 从 .app 的 Info.plist 读 bundle ID
+├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算），含双击、拖动、关键帧
+├── Gestures/TouchKeyframe.swift         # touch(through:) 的关键帧
 ├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
-├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配
+├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配；截图、方向、App 命令
 └── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（后取能力的等待）
 Sources/DeviceInputCommand/              # device-input 命令行
 ├── DeviceInputCommandLine.swift         # 根命令与子命令列表
@@ -79,7 +97,7 @@ Sources/DeviceInputCommand/              # device-input 命令行
 ├── Options.swift                        # --device / --json / --space 等共用选项
 ├── Commands/                            # 各子命令；RunCommand 读脚本、解析、建一个会话执行
 └── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
-Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、devicectl 样本
+Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、RecordingDevicectl、devicectl 样本
 ```
 
 ## 核心算法与数据流
@@ -104,16 +122,20 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
 - `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
 
+- 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。双击、拖动、关键帧触摸，以及真机上的安装与启动，要发输入或改设备状态，另行征得同意后验证。
+
 ## 已知降级
 
-- 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。
+- 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。`orientation` 只改变设备报告的方向，不改变坐标系。
+- `install`、`launch` 读的 `devicectl` 结果字段是按帮助与同类命令的输出写的，还没在真机上装、启动过 App 核实。
 - 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 
 ## 后续工作
 
-- 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）。
+- 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）；现在可以用 `orientation` 让一个会转横屏的 App 转过去再核实。
+- 读界面：XCTest 远程自动化走不通（见上文），可行的路是设备上的 UI 测试 runner App（由 `xcodebuild test-without-building` 启动），或核实无障碍审计通道对非 Xcode 进程开放到什么程度；各写一份提案。
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
 - 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接；另写提案，复用 `InputStep`。

@@ -136,6 +136,21 @@ struct InputStepTests {
         #expect(transport.takeEvents().isEmpty)
     }
 
+    @Test("orientation prints the current orientation or sets a new one")
+    func orientationStepReadsOrSets() async throws {
+        let devicectl = RecordingDevicectl { arguments in
+            DevicectlFixtures.orientationDocument(arguments.contains("set") ? arguments.last! : "faceUp")
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+
+        #expect(try await step(["orientation"]).perform(on: session) == "The orientation is face up")
+        #expect(try await step(["orientation", "landscape-left"]).perform(on: session) == "Set the orientation to landscape left")
+        #expect(devicectl.commands.last?.last == "landscapeLeft")
+        #expect(transport.takeEvents().isEmpty)
+    }
+
     @Test("a step reports its subcommand's name as its action")
     func actionNameMatchesTheSubcommandName() {
         let actionNames = [

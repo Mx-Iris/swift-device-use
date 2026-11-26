@@ -143,3 +143,9 @@ package struct DevicectlLaunchedProcess: Decodable, Sendable {
 
     package var process: Process?
 }
+
+/// The result of `devicectl device orientation get` and `set`.
+package struct DevicectlOrientation: Decodable, Sendable {
+    /// `portrait`, `portraitUpsideDown`, `landscapeLeft`, `landscapeRight`, `faceUp` or `faceDown`.
+    package var deviceOrientation: String?
+}

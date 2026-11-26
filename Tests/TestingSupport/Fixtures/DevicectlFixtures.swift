@@ -149,6 +149,16 @@ package enum DevicectlFixtures {
         ])
     }
 
+    /// `device orientation get` or `set`, with the fields devicectl 689.2 reports on an iPhone 11.
+    package static func orientationDocument(_ deviceOrientation: String) -> Data {
+        document(result: [
+            "deviceIdentifier": "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44",
+            "deviceIsOrientationLocked": false,
+            "deviceOrientation": deviceOrientation,
+            "deviceOrientationNonFlat": "landscapeLeft",
+        ])
+    }
+
     private static func document(result: [String: Any]) -> Data {
         let object: [String: Any] = [
             "info": ["outcome": "success", "jsonVersion": 6, "version": "689.2"],

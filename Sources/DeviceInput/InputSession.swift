@@ -212,6 +212,27 @@ public actor InputSession {
         return Screenshot(pngRepresentation: pngData, pixelWidth: size.width, pixelHeight: size.height)
     }
 
+    /// The device's orientation: the one it was last set to with ``setOrientation(_:)``, or else how the
+    /// device is physically held.
+    public var orientation: DeviceOrientation {
+        get async throws {
+            let name = try await devicectl.deviceOrientation(ofDevice: device.coreDeviceIdentifier.uuidString)
+            guard let orientation = DeviceOrientation(rawValue: name) else {
+                throw DeviceInputError(.devicectlFailed, "devicectl reported an orientation this package does not know: \(name).")
+            }
+            return orientation
+        }
+    }
+
+    /// Makes the device report `orientation`, as if it were turned that way, so apps that follow the device
+    /// rotate their interface. The device keeps reporting it until it is set again.
+    ///
+    /// Screen locations stay in the native portrait orientation whatever the device reports.
+    public func setOrientation(_ orientation: DeviceOrientation) async throws {
+        try await devicectl.setDeviceOrientation(orientation.rawValue, ofDevice: device.coreDeviceIdentifier.uuidString)
+        #log(.info, "Set the orientation to \(orientation.rawValue, privacy: .public)")
+    }
+
     // MARK: - Apps
 
     /// Installs a built app bundle, a `.app` folder built and signed for this device, and returns its bundle

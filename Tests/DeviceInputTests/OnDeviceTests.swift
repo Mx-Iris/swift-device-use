@@ -33,6 +33,12 @@ struct OnDeviceTests {
         #expect(screenshot.pixelHeight == session.screen.pixelHeight)
     }
 
+    @Test("the orientation reads as one of the six names, without changing it")
+    func onDeviceOrientationReadsAValue() async throws {
+        let session = try await InputSession(device: OnDeviceTesting.deviceIdentifier)
+        #expect(DeviceOrientation.allCases.contains(try await session.orientation))
+    }
+
     @Test("the device is listed among the available devices")
     func listsTheDevice() async throws {
         let devices = try await InputSession.availableDevices()

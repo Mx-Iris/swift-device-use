@@ -62,6 +62,22 @@ struct DevicectlClientTests {
         ])
     }
 
+    @Test("the orientation is read from and set through devicectl device orientation")
+    func readsAndSetsTheOrientation() async throws {
+        let devicectl = RecordingDevicectl { arguments in
+            DevicectlFixtures.orientationDocument(arguments.last == "landscapeRight" ? "landscapeRight" : "faceUp")
+        }
+
+        let name = try await devicectl.client.deviceOrientation(ofDevice: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44")
+        try await devicectl.client.setDeviceOrientation("landscapeRight", ofDevice: "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44")
+
+        #expect(name == "faceUp")
+        #expect(devicectl.commands == [
+            ["device", "orientation", "get", "--device", "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44"],
+            ["device", "orientation", "set", "--device", "0D9C1B3A-7E54-4F2B-8A61-3C2E9F0B7A44", "landscapeRight"],
+        ])
+    }
+
     @Test("the captured display list gives the primary display's pixel size and point scale")
     func decodesPrimaryDisplayPixelSizeAndPointScale() async throws {
         let client = DevicectlClient { _, _ in DevicectlFixtures.capturedDisplayListDocument }

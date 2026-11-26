@@ -129,6 +129,19 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(["install", "/tmp"]) == .validationFailure)
     }
 
+    @Test("orientation takes an optional hyphenated name")
+    func orientationCommandAcceptsHyphenatedNames() throws {
+        #expect(try parse(["orientation"], as: OrientationCommand.self).orientationName == nil)
+        for name in OrientationName.allCases {
+            let command = try parse(["orientation", name.rawValue], as: OrientationCommand.self)
+            #expect(command.orientationName == name)
+            #expect(OrientationName(name.orientation) == name)
+        }
+        #expect(try parse(["orientation", "landscape-left"], as: OrientationCommand.self).orientationName?.orientation == .landscapeLeft)
+        #expect(exitCodeOfParsing(["orientation", "landscapeLeft"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["orientation", "sideways"]) == .validationFailure)
+    }
+
     @Test("an unknown button name is a usage error with exit status 64")
     func rejectsUnknownButtonNames() {
         #expect(exitCodeOfParsing(["button", "power"]) == .validationFailure)

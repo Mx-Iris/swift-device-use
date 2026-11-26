@@ -119,6 +119,14 @@ struct InputScriptParsingTests {
         #expect(syntaxError("install /no-such-folder-for-device-input/MyApp.app")?.lineNumber == 1)
     }
 
+    @Test("orientation runs as a script step")
+    func orientationRunsAsAScriptStep() throws {
+        let script = try InputScript(parsing: "orientation landscape-right\norientation")
+        #expect((inputStep(script.steps[0]) as? OrientationCommand)?.orientationName == .landscapeRight)
+        #expect((inputStep(script.steps[1]) as? OrientationCommand)?.orientationName == nil)
+        #expect(syntaxError("orientation upside-down")?.lineNumber == 1)
+    }
+
     @Test("wait takes a positive number of seconds")
     func waitTakesPositiveSeconds() throws {
         let script = try InputScript(parsing: "wait 1.5")
@@ -137,7 +145,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, install, launch, terminate, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, install, launch, terminate, orientation, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

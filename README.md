@@ -1,6 +1,6 @@
 # swift-device-input
 
-Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac — from Swift with the `DeviceInput` library, or from a shell with the `device-input` command.
+Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac, take its screenshots, set its orientation and install, launch or end its apps — from Swift with the `DeviceInput` library, or from a shell with the `device-input` command.
 
 Input travels over CoreDevice's remote HID channel, the same one Xcode 27's Device Hub uses when you drive a connected device with the mouse and keyboard. Nothing is installed on the device and no entitlements are needed.
 
@@ -47,6 +47,7 @@ device-input type <text> | --stdin
 device-input key <key> [--modifiers command,shift,option,control]
 device-input paste <text> | --stdin
 device-input screenshot <path>
+device-input orientation [portrait|portrait-upside-down|landscape-left|landscape-right|face-up|face-down]
 device-input install <app-bundle>
 device-input launch <bundle-id> [--terminate-existing] [--environment <name=value> ...] [-- <argument> ...]
 device-input terminate <bundle-id>
@@ -58,6 +59,7 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
 - **`touch` moves one or two fingers through keyframes**: `x,y` or `x,y+x,y`, each followed by the seconds until the next keyframe, or for the last one until the fingers lift. `touch 300,900+528,900 0.5 380,900+448,900 0` pinches two fingers in over half a second. Every keyframe places the same number of fingers.
+- **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. Coordinates stay in the native portrait orientation.
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running.
 - **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
@@ -128,7 +130,7 @@ The repository is private, so installing needs git access to it.
 
 ## How it works and what can break
 
-CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size and the pasteboard go through `devicectl`'s versioned JSON output instead of private API.
+CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size, the pasteboard, screenshots, orientation and apps go through `devicectl`'s versioned JSON output instead of private API.
 
 Because the API is private, an Xcode update can rename or remove what the stub declares; a binary built against a missing symbol then fails at launch with a dyld error rather than misbehaving. After updating Xcode, run:
 

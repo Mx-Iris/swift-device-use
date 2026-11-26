@@ -1,7 +1,7 @@
 # device-input 与 DeviceInput 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)、[device-input 自成闭环](../Evolutions/draft-self-contained-device-control.md)。
+> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/draft-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/draft-self-contained-device-control.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -25,7 +25,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
 - **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
-- **发输入，也截图**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标。读界面目前仍用 `sim-use ios-device ui`。
+- **发输入，也截图、转方向、装 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`install`、`launch`、`terminate` 也都经 `devicectl`。读界面仍用 `sim-use ios-device ui`：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
 
 ## 调用方必须遵守的契约
 
@@ -67,6 +67,27 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。横屏时截图怎么出图、坐标要不要换算，还没有在真机上核实，见“已知限制”。
+
+## 设备方向
+
+```sh
+device-input orientation                    # The orientation is face up on Lab iPhone.
+device-input orientation landscape-left     # 让设备报告横屏
+device-input orientation portrait           # 用完改回竖屏
+```
+
+```swift
+let current = try await session.orientation
+try await session.setOrientation(.landscapeLeft)
+```
+
+**设置的是设备报告的方向，不是坐标系。**
+`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。不管设备报告什么方向，坐标仍按原生竖屏计算（见上文契约与“已知限制”）。
+
+**取值用连字符**：`portrait`、`portrait-upside-down`、`landscape-left`、`landscape-right`、`face-up`、`face-down`；库里是 `DeviceOrientation` 的同名 case（`landscapeLeft` 等），与 `devicectl` 的写法相同。不带参数时只读不改。
+
+**用完改回去。**
+设备会一直报告设置的方向，用完请设回 `portrait`，别给设备的主人留下一个“转不回来”的设备。读、写方向在 iPhone 11 上各约 0.3 秒，都不发触摸或按键。
 
 ## 安装、启动、结束 App
 
@@ -193,7 +214,8 @@ Ran 5 steps on Lab iPhone.
 ## 如何验证的
 
 - 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
-- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸），都不发输入。
+- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
+- 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 

@@ -3,8 +3,8 @@ import os.log
 import FoundationToolbox
 
 /// Runs `devicectl` for everything that has a public, versioned interface: finding devices, reading the
-/// screen size, taking screenshots, writing the pasteboard, and installing, launching and ending apps. Only
-/// remote HID input goes through the private CoreDevice API.
+/// screen size, taking screenshots, reading and setting the orientation, writing the pasteboard, and
+/// installing, launching and ending apps. Only remote HID input goes through the private CoreDevice API.
 @Loggable(subsystem: loggingSubsystem)
 package struct DevicectlClient: Sendable {
     /// Runs devicectl with `arguments` (without the output options) and optional standard input, and returns
@@ -54,6 +54,22 @@ package struct DevicectlClient: Sendable {
                 "device", "capture", "screenshot", "--device", coreDeviceIdentifier,
                 "--destination", destination.path(percentEncoded: false),
             ])
+    }
+
+    /// The device's orientation as devicectl names it: the simulated one once it has been set.
+    package func deviceOrientation(ofDevice coreDeviceIdentifier: String) async throws -> String {
+        let orientation = try await decodedResult(
+            of: DevicectlOrientation.self,
+            arguments: ["device", "orientation", "get", "--device", coreDeviceIdentifier])
+        guard let name = orientation.deviceOrientation else {
+            throw DeviceInputError(.devicectlFailed, "devicectl reported no orientation for device \(coreDeviceIdentifier).")
+        }
+        return name
+    }
+
+    /// Makes the device report the orientation devicectl calls `name`.
+    package func setDeviceOrientation(_ name: String, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome(["device", "orientation", "set", "--device", coreDeviceIdentifier, name])
     }
 
     /// Replaces the device's general pasteboard with `text`, written as UTF-8 plain text.
