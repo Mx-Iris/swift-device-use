@@ -105,6 +105,7 @@ Ran 5 steps on Lab iPhone.
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
 - 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；`run` 与库里复用同一个 `InputSession` 时，每步只有动作本身加 100 ms 稳定时间。
+- 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
 
 ## 已知限制
@@ -122,6 +123,7 @@ Ran 5 steps on Lab iPhone.
 - 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势与按键的事件序列和时间、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
 - 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，目前只建会话与列设备，不发输入。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
+- `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
 ## 延伸阅读
 

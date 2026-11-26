@@ -12,7 +12,7 @@
 
 ## 摘要
 
-给命令行加一个子命令 `device-input run [<script>]`：从文件或标准输入读一份脚本，一行一步，每行的写法就是现有子命令去掉 `device-input` 前缀（`tap 509 818`、`type "hello"`、`key return`……），另加一个只在脚本里有的 `wait <seconds>`。整份脚本先全部解析、校验，有错就以退出码 64 报出行号，不连设备、不发任何输入；校验通过后只建一次 `InputSession`，按顺序执行每一步，遇到第一个失败的步骤就停下，报告失败的行号与已完成的步数。`--device`、`--json` 只写在 `run` 上，对整份脚本生效。库 `DeviceInput` 的公开 API 不变；命令行内部把每个输入子命令的动作抽成“在给定会话上执行”的 `InputStep`，单条命令和脚本共用这一份实现。
+给命令行加一个子命令 `device-input run [<script>]`：从文件或标准输入读一份脚本，一行一步，每行的写法就是现有子命令去掉 `device-input` 前缀（`tap 509 818`、`type "hello"`、`key return`……），另加一个只在脚本里有的 `wait <seconds>`。整份脚本先全部解析、校验，有错就以退出码 64 报出行号，不连设备、不发任何输入；校验通过后只建一次 `InputSession`，按顺序执行每一步，遇到第一个失败的步骤就停下，报告失败的行号与已完成的步数。`--device`、`--json` 只写在 `run` 上，对整份脚本生效。库 `DeviceInput` 的公开 API 不变；命令行内部把每个输入子命令的动作抽成“在给定会话上执行”的 `InputStep`，单条命令和脚本共用这一份实现。真机冒烟时发现库里一个从第一版就有的问题（会话里后取到的输入能力会丢掉第一组事件），在本提案里一并修掉。
 
 ## 动机
 
@@ -112,6 +112,9 @@ Ran 5 steps on Lab iPhone.
 | 22 | `AgentPlugins/device-input/skills/device-input-cli/references/troubleshooting.md` | 修改 | “Every command takes about a second”改为指向 `run` | 同上 | 5 |
 | 23 | `AgentPlugins/device-input/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | `version` 0.1.0 → 0.2.0 | 两个工具只在版本变化时更新插件 | 5 |
 | 24 | `Documentations/Evolutions/README.md`、`Documentations/README.md` | 修改 | 登记本提案 | 文档索引 | 起草时 |
+| 25 | `Sources/DeviceInput/Transport/CapabilityLookupSettling.swift` · `CapabilityLookupSettling` | 新增 | 记下会话里第几次取能力，第一次之后的每次返回 0.5 秒等待 | 设备会丢掉后取到的能力刚取到就发的事件 | 5 |
+| 26 | `Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift` · `CoreDeviceInputTransport` | 修改 | 取到能力后按 `CapabilityLookupSettling` 等待再返回 | 同上 | 5 |
+| 27 | `Tests/DeviceInputTests/CapabilityLookupSettlingTests.swift` | 新增 | 第一次取能力不等、之后每次等 0.5 秒 | 回归测试；设备上的复现命令写在实现说明里 | 5 |
 
 ## 架构图
 
@@ -134,7 +137,10 @@ DeviceInputCommand
     ├── InputScript                      + lines -> [Step]; ScriptStepParser root = input commands + WaitStep
     └── ScriptRunner                     + steps in order on one session; first failure stops
 
-DeviceInput (library)                    unchanged
+DeviceInput (library)                    public API unchanged
+└── Transport/
+    ├── CapabilityLookupSettling         + every capability lookup but the first waits 0.5 s
+    └── CoreDeviceInputTransport         ~ asks CapabilityLookupSettling after each lookup
 ```
 
 `device-input run` 的流程：
@@ -411,6 +417,25 @@ struct ScriptResult: Encodable, Equatable {
 {"error":{"code":"locationOutOfBounds","completedSteps":3,"line":6,"message":"…"},"ok":false}
 ```
 
+### 会话里混用多种输入（真机冒烟后加入）
+
+真机冒烟发现：一个会话里**不是第一个**取到的能力，刚取到就发出的第一组事件会被设备丢掉，调用照样成功返回。`run` 让一个会话混用触摸、按键、键盘成了常态，所以在库里修：
+
+```swift
+/// How long to wait after looking up a remote HID capability before sending input through it.
+package struct CapabilityLookupSettling: Sendable {
+    /// The wait after every lookup but the first.
+    package static let settleDuration = Duration.milliseconds(500)
+
+    package init()
+
+    /// Records one capability lookup and returns how long to wait before sending through that capability.
+    package mutating func recordLookup() -> Duration
+}
+```
+
+`CoreDeviceInputTransport` 仍在第一次用到某种输入时才取能力，取到后问 `CapabilityLookupSettling`：会话里第一个取到的能力不等，之后每个先等 0.5 秒再发第一组事件。只用一种输入的单条命令因此一点不变慢；混用多种输入的会话，每多一种输入多付一次 0.5 秒。库的公开 API 不变。
+
 ## 替代方案考量
 
 - **后台常驻进程（像 sim-use 的 `daemon`）**：每条命令都变快，“截图 → 操作 → 再截图”循环也受益；但要管启停、闲置退出、断线重连与多设备，工作量约两三倍。用户决定先做批处理，常驻进程另写提案；本提案的 `InputStep` 正是它也要的那层抽象，不白做。
@@ -433,7 +458,8 @@ struct ScriptResult: Encodable, Equatable {
 
 ### 下游影响
 
-- 本仓库：`DeviceInputCommand` 与 `DeviceInputCommandTests`；`DeviceInput` 与 `DeviceInputTests` 不动。
+- 本仓库：`DeviceInputCommand` 与 `DeviceInputCommandTests`；`DeviceInput` 只改内部的 `CoreDeviceInputTransport` 并新增 `CapabilityLookupSettling`，公开 API 不变。
+- 库的调用方：同一个会话里混用多种输入时，第一组事件不再丢失；代价是每多一种输入，第一次用到时多等 0.5 秒。只用一种输入的会话行为与耗时不变。
 - agent 插件 `device-input`：skill 增加 `run` 的用法，版本提到 0.2.0；已安装插件的会话要更新插件才看得到。
 - 已知下游仓库：无。
 
@@ -481,13 +507,17 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：jsonSuccessListsEveryStep
    - 行为：jsonFailureCarriesLineAndCompletedSteps
    - 行为：singleCommandJsonIsUnchanged
-5. **文档、skill、插件版本与真机冒烟**（文档、skill、插件已完成；真机冒烟发现会话混用按键与触摸时丢事件，待定） —— 第 17–23 行
+5. **文档、skill、插件版本与真机冒烟**（已完成；冒烟中发现并修复会话里后取到的能力丢事件） —— 第 17–23、25–27 行
    - 行为：skillCommandsMatchDeviceInputHelp
    - 行为：bothPluginManifestsHaveTheSameVersion
    - 行为：claudePluginValidatePasses（用 `claude-isolated` 跑）
    - 行为：aFiveStepScriptRunsOnTheDeviceOverOneConnection（**要先取得用户同意再往真机发输入**）
    - 行为：inputStillArrivesAfterAThirtySecondWait（同上；验证长时间闲置后连接仍可用）
    - 行为：runIsFasterThanSeparateCommandsForTheSameSteps（同上；记录两种方式的耗时）
+   - 行为：laterLookupsWaitBeforeTheirFirstEvent（单元测试）
+   - 行为：aSwipeAfterAHomePressOrAKeyArrives（真机）
+   - 行为：aHomePressAfterATouchArrives（真机）
+   - 行为：aSingleCommandIsNoSlowerThanBefore（真机）
 
 **收尾时必须判断两件事**（判断结果写进决策日志）：
 
@@ -513,3 +543,8 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | 实现完成，待用户看过后收尾 | 全部 92 个测试通过。真机冒烟（五步脚本、`wait 30` 后仍送达、与分条命令比耗时）要往真机发输入，按项目规则等用户同意后再做 |
 | 2026-11-26 | 真机冒烟：`run` 本身可用，耗时符合预期 | 用户同意后在 iOS 27.2.1 的 iPhone 11（有线）上，只在桌面按 Home 与左右翻页。只用触摸的五步脚本五次滑动全部生效（截图停在预期的第二页），耗时 3.0 秒；同样五步分成五条命令 5.6 秒。闲置测试（Home → 等 30 秒 → 滑动）被下一行的问题挡住，没有得出结论，要等问题解决后重测 |
 | 2026-11-26 | 发现：会话里先用按键、后用触摸时，第一组触摸悄悄丢失 | 复现命令：从桌面第一页跑 `printf 'button home\nwait 1\nswipe 700 900 100 900\n' \| device-input run --device <udid>`，截图仍在第一页（应为第二页），命令却报成功；把等待改成 30 秒结果相同。对照：只有一次滑动的脚本能翻页；“滑动 → Home → 滑动”两次滑动都生效；“Home → 滑动 → 滑动”只有第二次生效。推断与 `CoreDeviceInputTransport` 按需取能力有关：先取了按键能力，后取触摸能力时，刚取到就发出的事件丢失。这是 0001 起库里就有的问题，以前每条命令只用一种输入所以没暴露；`run` 和复用会话的库调用方都会踩到。键盘与其他顺序没有验证（验证要往设备打字，未经同意不做） |
+| 2026-11-26 | 用户决定在本分支上修 | 问题会让 `run` 最常见的用法（先点再打字、先按 Home 再滑动）悄悄丢输入，修复改到库的内部实现，用户批准扩大到这一处 |
+| 2026-11-26 | 查清规律：后取到的能力刚取到就发的事件会丢 | 加测“先按 Esc 再滑动”，滑动同样丢失，不止按键之后。试过在建会话时一次取齐三种能力：复现用例都通过，但取键盘能力要约 0.5 秒，单条命令从约 1.0 秒涨到 1.7–2.0 秒，否掉。改为只预取触摸能力：滑动不再丢，但之后取到的按键能力第一次按 Home 又丢了（两次截图确认），同时只按键的命令慢约 0.2 秒，也否掉。取齐三种能力那次能通过，是因为键盘那 0.5 秒恰好把前面取到的能力和第一组事件隔开了 |
+| 2026-11-26 | 修法：会话里第一个之后取到的能力先等 0.5 秒 | 新增 `CapabilityLookupSettling`，`CoreDeviceInputTransport` 取到能力后按它等待。真机逐项截图验证全部符合预期：Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动都送达，单独按 Home 正常。新旧版本交替各按三次 Home，单条命令都在 1.0 秒左右，没有变慢。全部 94 个测试通过 |
+| 2026-11-26 | 第 5 步完成 | 闲置 30 秒后连接仍能送达，前面那次“没有结论”的闲置测试以此为准 |
+| 2026-11-26 | 实现完成，待用户看过后收尾 | 使用指南、实现说明随修复一起更新；skill 不用改（等待对调用方透明），插件版本不再提升 |

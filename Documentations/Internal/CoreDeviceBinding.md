@@ -33,6 +33,15 @@ CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压�
 **“已连接”指隧道，不指数据线；会话自己连接设备。**
 CoreDevice 报告的 `connected` 只表示它此刻有一条到设备的隧道。隧道在 devicectl 或 CoreDevice 客户端需要时建立，空闲一段时间后关闭；插着线的 iPhone 空闲时报 `disconnected`（`devicectl list devices` 的文本输出显示为 “available (paired)”）。`transportType` 是上一条隧道走的方式，不是插线状态：同一台插着线的 iPhone 实测既出现过 `wired`，也出现过 `localNetwork`。所以 `DeviceResolver` 不要求 `connected`：给了标识就按标识匹配；没给时在“已连接或上次经数据线连接”的真机里挑唯一一台，这只是线索，挑不中时提示调用方指明设备。字段因此命名为 `wasLastConnectedByCable`（最初叫 `isAttachedByCable`，夸大了含义）。`CoreDeviceInputTransport` 拿到 `RemoteDevice` 后先调 `connect()` 建立隧道。会话建立时也不再检查能力清单，因为 CoreDevice 只在隧道建立时才列出远程 HID 能力；真的不可用时，第一个动作报 `inputUnavailable`。这个问题是真机冒烟时发现的：不带 `--device` 的命令在设备空闲时报“没有已连接的真机”。
 
+**会话里第一个之后取到的能力，先等 0.5 秒再发。**
+设备会丢掉一个能力刚取到就发出的第一组事件，除非它是这条连接上第一个取到的能力；调用照样成功返回，没有任何报错。2026-11-26 在 iOS 27.2.1 的 iPhone 11 上用 `device-input run` 发现：“Home → 滑动”“Esc → 滑动”里的滑动没送达，只预取触摸能力时之后的第一次 Home 也没送达；隔开 0.5 秒就都送达。复现命令（从桌面第一页开始，修复前截图仍在第一页，修复后在第二页）：
+
+```sh
+printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-input run --device <udid>
+```
+
+`CapabilityLookupSettling` 记下这是连接上第几次取能力，`CoreDeviceInputTransport` 取到能力后照它等待：第一次不等，之后每次等 0.5 秒。没有选择建会话时一次取齐：取键盘能力要约 0.5 秒，每条命令都要多付；只预取触摸能力又让后取到的按键丢事件，而且只按键的命令也慢 0.2 秒。现在只用一种输入的单条命令耗时不变，混用多种输入的会话每多一种输入多付一次 0.5 秒。键盘作为后取到的能力没有单独验证（要往设备打字），按同一规律处理。
+
 **每个动作都以 barrier 加等待结束。**
 模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
 
@@ -62,7 +71,7 @@ Sources/DeviceInput/
 ├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算）
 ├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
 ├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配
-└── Transport/                           # InputTransport 协议与 CoreDevice 实现
+└── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（后取能力的等待）
 Sources/DeviceInputCommand/              # device-input 命令行
 ├── DeviceInputCommandLine.swift         # 根命令与子命令列表
 ├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
@@ -93,7 +102,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 2026-11-20 用 `device-input` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
 - 稳定时间：`--settle-duration 0` 下五个进程各打 `12345`，25 个数字全部上屏，说明 barrier 本身已保证送达；默认仍留 100 ms 余量，因为每条命令约 0.95 秒都花在建会话上，这 100 ms 无关紧要。
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
-- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。
+- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
 
 ## 已知降级
 
@@ -101,7 +110,6 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
-- 同一会话里先发过硬件按键、再第一次发触摸时，这第一组触摸会悄悄丢失，调用照样成功返回（2026-11-26 用 `run` 在 iPhone 11 上发现，复现命令见 `run` 提案的决策日志）。先触摸后按键没有问题。推断与 `CoreDeviceInputTransport` 按需取能力有关，键盘与其他顺序未验证。
 
 ## 后续工作
 

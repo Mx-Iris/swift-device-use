@@ -10,12 +10,14 @@ import FoundationToolbox
 ///
 /// The capability implementations (`IndigoHIDDigitizer`, `UniversalHIDKeyboard`, `IndigoHIDButton` on
 /// iOS 27) are looked up the first time each kind of input is sent and kept for the life of the transport.
+/// Every lookup after the first waits before its first event; see ``CapabilityLookupSettling``.
 @Loggable(subsystem: loggingSubsystem)
 actor CoreDeviceInputTransport: InputTransport {
     private let remoteDevice: RemoteDevice
     private var digitizer: (any HIDDigitizer)?
     private var keyboard: (any HIDKeyboard)?
     private var buttons: (any HIDButton)?
+    private var lookupSettling = CapabilityLookupSettling()
 
     /// Finds the device CoreDevice knows under `coreDeviceIdentifier`.
     init(coreDeviceIdentifier: UUID) async throws {
@@ -119,6 +121,10 @@ actor CoreDeviceInputTransport: InputTransport {
         do {
             let implementation = try await lookUp(remoteDevice)
             #log(.info, "Using \(String(describing: type(of: implementation)), privacy: .public) for \(inputKind, privacy: .public) input")
+            let settleDuration = lookupSettling.recordLookup()
+            if settleDuration > .zero {
+                try? await Task.sleep(for: settleDuration)
+            }
             return implementation
         } catch {
             throw DeviceInputError(
