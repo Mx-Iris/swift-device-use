@@ -1,0 +1,139 @@
+import Testing
+import DeviceInput
+@testable import DeviceInputCommand
+
+@Suite("Script parsing")
+struct InputScriptParsingTests {
+    private func syntaxError(_ script: String) -> ScriptSyntaxError? {
+        do {
+            _ = try InputScript(parsing: script)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    private func inputStep(_ step: InputScript.Step) -> (any InputStep)? {
+        if case .input(let inputStep) = step.action {
+            return inputStep
+        }
+        return nil
+    }
+
+    @Test("blank lines and comment lines are skipped; steps keep their line numbers")
+    func blankAndCommentLinesAreSkipped() throws {
+        let script = try InputScript(parsing: "\n# open the search field\n   \ntap 414 120\n\nkey return\n")
+
+        #expect(script.steps.map(\.lineNumber) == [4, 6])
+        #expect(script.steps.map { inputStep($0).map { type(of: $0).actionName } } == ["tap", "key"])
+    }
+
+    @Test("Windows line endings split lines like Unix ones")
+    func windowsLineEndingsSplitLines() throws {
+        let script = try InputScript(parsing: "tap 1 2\r\nkey return\r\n")
+
+        #expect(script.steps.map(\.lineNumber) == [1, 2])
+        let key = try #require(script.steps.last.flatMap(inputStep) as? KeyCommand)
+        #expect(key.key.key == .return)
+    }
+
+    @Test("every input command parses as a step, with the same arguments as on the command line")
+    func everyInputCommandParsesAsAStep() throws {
+        let script = try InputScript(parsing: """
+            tap 509 818
+            long-press 100 200 --duration 1.5
+            swipe 700 900 100 900 --space points
+            pinch 0.5 0.5 --scale 2 --space normalized
+            rotate 414 896 --radians 1.57
+            button volume-up
+            type "San Francisco"
+            key v --modifiers command
+            paste -- "-starts with a hyphen"
+            wait 1.5
+            """)
+
+        let actionNames = script.steps.map { step in
+            switch step.action {
+            case .input(let inputStep): type(of: inputStep).actionName
+            case .wait: "wait"
+            }
+        }
+        #expect(actionNames == ["tap", "long-press", "swipe", "pinch", "rotate", "button", "type", "key", "paste", "wait"])
+
+        let tap = try #require(inputStep(script.steps[0]) as? TapCommand)
+        #expect(tap.location.location == .pixels(x: 509, y: 818))
+        let longPress = try #require(inputStep(script.steps[1]) as? LongPressCommand)
+        #expect(longPress.duration == 1.5)
+        let swipe = try #require(inputStep(script.steps[2]) as? SwipeCommand)
+        #expect(swipe.space == .points)
+        let typeStep = try #require(inputStep(script.steps[6]) as? TypeCommand)
+        #expect(typeStep.text == "San Francisco")
+        let key = try #require(inputStep(script.steps[7]) as? KeyCommand)
+        #expect(key.modifiers?.flags == [.command])
+        let paste = try #require(inputStep(script.steps[8]) as? PasteCommand)
+        #expect(paste.text == "-starts with a hyphen")
+    }
+
+    @Test("wait takes a positive number of seconds")
+    func waitTakesPositiveSeconds() throws {
+        let script = try InputScript(parsing: "wait 1.5")
+        guard case .wait(let duration) = try #require(script.steps.first).action else {
+            Issue.record("Expected a wait step.")
+            return
+        }
+        #expect(duration == .milliseconds(1500))
+
+        #expect(syntaxError("wait 0")?.lineNumber == 1)
+        #expect(syntaxError("wait")?.lineNumber == 1)
+        #expect(syntaxError("wait soon")?.lineNumber == 1)
+    }
+
+    @Test("a line that starts with anything but a step names the available steps", arguments: ["devices", "run", "help", "--help", "Tap"])
+    func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
+        let error = try #require(syntaxError("\(firstWord) 1 2"))
+
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, long-press, swipe, pinch, rotate, button, type, key, paste, wait"#)
+    }
+
+    @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [
+        "tap 1 2 --device Lab",
+        "tap 1 2 --json",
+        "button home --settle-duration 0",
+    ])
+    func sessionOptionsInsideAStepAreRejected(line: String) throws {
+        let error = try #require(syntaxError(line))
+
+        #expect(error.message == "--device, --json and --settle-duration apply to the whole script; give them to device-input run")
+    }
+
+    @Test("--stdin is not available inside a script")
+    func stdinInsideAStepIsRejected() throws {
+        #expect(syntaxError("type --stdin")?.message == "--stdin is not available inside a script; write the text on the line")
+        #expect(syntaxError("paste --stdin")?.message == "--stdin is not available inside a script; write the text on the line")
+    }
+
+    @Test("asking for help inside a script is an error that points at device-input help")
+    func helpInsideAStepIsRejected() throws {
+        #expect(syntaxError("tap --help")?.message == "help is not available inside a script; run device-input help tap")
+        #expect(syntaxError("wait -h")?.message == "help is not available inside a script; run device-input help wait")
+    }
+
+    @Test("a syntax error names the first bad line and the reason")
+    func syntaxErrorsCarryTheLineNumber() throws {
+        let error = try #require(syntaxError("tap 1 2\nkey return\ntap 1\nbutton power"))
+
+        #expect(error.lineNumber == 3)
+        #expect(error.message.contains("<y>"))
+        #expect(error.description == "line 3: \(error.message)")
+
+        #expect(syntaxError("tap 1 2\ntype \"unfinished")?.description == "line 2: unterminated double quote")
+        #expect(syntaxError("button power")?.lineNumber == 1)
+        #expect(syntaxError("swipe 0 0 1 1 --duration -1")?.lineNumber == 1)
+    }
+
+    @Test("a script without steps parses to no steps")
+    func aScriptWithOnlyCommentsHasNoSteps() throws {
+        #expect(try InputScript(parsing: "# nothing yet\n\n").steps.isEmpty)
+        #expect(try InputScript(parsing: "").steps.isEmpty)
+    }
+}

@@ -296,8 +296,8 @@ struct WaitStep: ParsableCommand {
 1. 拆词；失败 → `line N: <tokenizer message>`。
 2. 词为空（空行、纯注释）→ 跳过。
 3. 第一个词不是步骤名 → `line N: unknown step "devices"; steps are tap, long-press, swipe, pinch, rotate, button, type, key, paste, wait`。
-4. `ScriptStepParser.parseAsRoot(words)`；`--help` 之类的 `CleanExit` → `line N: help is not available inside a script; run device-input help <command>`；其他错误 → `line N: ` 加 `ScriptStepParser.message(for: error)`。
-5. 结果是 `WaitStep` → `.wait(.seconds(seconds))`；是 `InputStep` → 再检查：
+4. `ScriptStepParser.parseAsRoot(words)`；其他错误 → `line N: ` 加 `ScriptStepParser.message(for: error)`。`--help`、`-h` 不抛错，而是解析成 ArgumentParser 自己的帮助命令（偶尔是 `CleanExit`），两种都报 `line N: help is not available inside a script; run device-input help <step>`。
+5. 结果是 `WaitStep` → `.wait(.seconds(seconds))`；是 `InputStep` → 再检查（其余类型只可能是上一条的帮助命令）：
    - `options.device != nil`、`options.json`、`options.settleDuration != nil` → `line N: --device, --json and --settle-duration apply to the whole script; give them to device-input run`。
    - `readsStandardInput` → `line N: --stdin is not available inside a script; write the text on the line`。
 6. 所有行处理完，`steps` 为空 → 由 `RunCommand` 报 `The script has no steps.`。
@@ -442,7 +442,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
    - 行为：tapStepPerformsATapOnTheGivenSession
    - 行为：typeStepReadsStandardInputOnlyWithTheStdinFlag
    - 行为：actionNameMatchesTheSubcommandName
-2. **拆词与脚本解析** —— 第 6、7、13、14 行
+2. **拆词与脚本解析**（已完成） —— 第 6、7、13、14 行
    - 行为：blanksSeparateWords
    - 行为：quotedTextStaysOneWord
    - 行为：backslashOutsideQuotesKeepsTheNextCharacter
@@ -489,3 +489,7 @@ README 的命令列表与示例、使用指南、实现说明、术语表、skil
 | 2026-11-26 | Created as Draft | 用户从候选功能里选定批处理：每条命令约 1 秒都花在建会话上，固定的几步操作可以一次连接跑完 |
 | 2026-11-26 | 先做批处理，常驻进程另写提案 | 用户在“一次性批处理”与“后台常驻进程”之间选了前者：后者能让每条命令都变快，但要管进程生命周期，工作量约两三倍；本提案的 `InputStep` 重构留给它复用 |
 | 2026-11-26 | Accepted | 用户批准，开始实现；实现分支 `feature/run-script`，worktree `.worktrees/swift-device-input-RunScript` |
+| 2026-11-26 | 第 1 步完成 | 九个输入命令遵循 `InputStep`，原有 54 个测试不变通过，新增 4 个 |
+| 2026-11-26 | `--help` 的处理与设计不同 | 实测 `parseAsRoot(["tap", "--help"])` 不抛 `CleanExit`，而是返回 ArgumentParser 内部的帮助命令；“不是 `WaitStep` 也不是 `InputStep`”的分支因此也报“脚本里不能看帮助” |
+| 2026-11-26 | 步骤名列表不用 key path | Swift 6.4.2 在 SILGen 里对根类型为 `any ParsableCommand.Type` 的 key path `\.configuration.commandName` 崩溃；`InputScript.stepNames` 改用闭包，代码注释写明原因 |
+| 2026-11-26 | 第 2 步完成 | 拆词与解析的测试全部通过；另加了 Windows 换行、单引号保留反斜杠、`wait -h` 等用例 |
