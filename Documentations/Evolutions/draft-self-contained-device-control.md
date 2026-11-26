@@ -97,11 +97,22 @@
 - `device info displays` 仍是 828×1792、`rot0`，截图也仍是 828×1792：iPhone 的桌面不转横屏，所以这次看不出横屏 App 的截图怎么出图。
 - `orientation set portrait` 后读回 `portrait`，设备留在竖屏。
 
+### 真机输入验证（2026-11-26，经用户同意）
+
+用这个分支编出的 `device-input`，在 iPhone 11 的地图 App 里逐步截图确认（截图在 `/Volumes/DerivedData/Agents.noindex/claude/Logs/self-contained-device-control/verify-*.png`，不进仓库）：
+
+- `launch com.apple.Maps --json`：1.1 秒，返回 `Launched com.apple.Maps (pid 640)`，地图到了前台。`devicectl` 的 `result.process.processIdentifier` 与实现假设的一致。
+- `double-tap 560 640`（公园空地）：地图放大一级，地名与楼块明显变大，底部搜索面板随之收起。
+- `touch 164,900+664,900 0.5 364,900+464,900 0`：两指捏合，地图缩小好几级。
+- `drag 414 1150 414 550 --hold 0.2 --duration 0.6`：地图上移，定位点从 y≈820 到 y≈182（拖动 600 像素加少许惯性）。按住时间特意缩短到 0.2 秒：地图里按住 0.5 秒会落下标记点。
+- `terminate com.apple.Maps`：约 2 秒，地图结束、回到桌面；再执行一次输出 `com.apple.Maps was not running`，退出码 0；`terminate com.example.NotInstalled --json` 报 `applicationNotFound`，退出码 1。
+- 结束后设备停在桌面第一页、竖屏。
+
 ### 还没有验证的
 
 - 横屏 App 下 `devicectl` 截图是按竖屏还是横屏出图，以及截图坐标与远程 HID 坐标在横屏下的关系（0001 留下的后续项）。
-- `devicectl install app` 与 `process launch` 返回的 JSON 字段，以及对已在运行的 App 再 `launch` 的表现（要在设备上装、启动 App）。
-- 双击、拖动、关键帧触摸在真机上的效果（要发输入）。
+- `devicectl install app` 的实际效果（没有可装的 `.app`），以及对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现。
+- `drag` 用默认 0.5 秒按住时，能否在可重排的列表里拿起一行（这次只在地图里用 0.2 秒验证了“按住后不抬手地移动”）。
 
 ## 提议方案
 
@@ -514,7 +525,7 @@ README 的命令列表与示例；使用指南新增四节；实现说明补新�
    - 行为：`screenshotCommandRequiresAPathWhoseDirectoryExists`
    - 行为：`screenshotRunsAsAScriptStep`
    - 行为（真机只读测试）：`onDeviceScreenshotMatchesTheScreenSize`
-3. **安装、启动、结束 App**（已完成；真机上的安装与启动核对待用户同意） —— 第 3 步的各行
+3. **安装、启动、结束 App**（已完成；`launch` 与 `terminate` 已在真机上验证，`install` 没有可装的 App 未验证） —— 第 3 步的各行
    - 行为：`installRejectsAPathThatIsNotAnAppBundle`
    - 行为：`installReturnsTheBundleIdentifierFromTheInfoPropertyList`
    - 行为：`launchPassesArgumentsAfterTheTerminatorAndEnvironmentAsJSON`
@@ -535,13 +546,13 @@ README 的命令列表与示例；使用指南新增四节；实现说明补新�
    - 真机上设横屏再改回竖屏，读回的值与设置的一致（用户同意后做过）
 7. **收尾**
    - 根命令概述、实现说明与术语表；按改后的提案重新生成网页版。
-   - 真机验证要发输入，另外征得用户同意：地图里双击、可重排列表上 `drag`、两指 `touch`；装、启动、结束一个自己的 App。
+   - 真机验证（已完成，用户同意后在地图 App 里做）：`launch`、`double-tap`、两指 `touch`、`drag`、`terminate`，见“真机输入验证”。
 
 ### 后续工作
 
 - **读界面**：两条可能的路，各需一份新提案。一是在设备上装一个 UI 测试 runner App，由 `xcodebuild test-without-building` 启动，从它读界面（类似 Appium 的 WebDriverAgent）；二是验证无障碍审计通道对非 Xcode 进程开放到什么程度（只对开发签名的前台 App 有效、不带坐标）。
 - **横屏坐标换算**：有了 `orientation`，可以找一个会转横屏的 App，在真机上核实横屏截图怎么出图、截图坐标与远程 HID 坐标的关系（0001 的后续项）。
-- 真机上 `install`、`launch` 返回的 JSON 字段，以及对已在运行的 App 再 `launch` 的表现，第 7 步没做的话留在这里。
+- 真机上的 `install`、对已在运行的 App 再 `launch` 的表现，以及默认 0.5 秒按住的 `drag` 在可重排列表里的效果。
 
 **收尾时要判断的两件事**：使用指南与实现说明的相应小节已登记在头部“配套文档”；新术语 keyframe 已进 `Documentations/Glossary.md`，探针相关的名词（testmanagerd、remoted）只出现在提案与实现说明里，不进术语表。
 
@@ -566,3 +577,4 @@ README 的命令列表与示例；使用指南新增四节；实现说明补新�
 | 2026-11-26 | 转方向改走 `devicectl`，真机验证通过（用户同意后实测） | 设 `landscapeLeft` 0.29 秒，读回 `landscapeLeft`，改回 `portrait` 后读回 `portrait`；桌面不转横屏，所以截图与显示仍是竖屏。不再需要 XCTest，错误码 `automationUnavailable`、`automationFailed` 不加 |
 | 2026-11-26 | 第 6 步完成；标题改为“补齐截图、转方向、更多手势与 App 控制” | 读界面没有做，原标题“自成闭环”言过其实；文件名 slug 不变。136 个单元测试通过，真机只读测试 4 个通过 |
 | 2026-11-26 | 实现完成，待用户看过后收尾 | 第 1、2、3、6 步交付，第 5 步移进后续工作；文档判断：使用指南新增四节、实现说明补新的决策与探针结论、术语表新增 keyframe，已登记在头部“配套文档”。要发输入的真机验证（双击、拖动、两指关键帧，装、启动、结束 App）另行征得用户同意 |
+| 2026-11-26 | 真机输入验证通过（用户同意后做） | 地图 App 里 `launch`、`double-tap`、两指 `touch`、`drag`、`terminate` 都按预期生效，`launch` 的 pid 字段与假设一致；`drag` 用 0.2 秒按住以免落下标记点。`install` 没有可装的 App，留作后续 |

@@ -122,12 +122,12 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - `device-input devices` 实测列出本机全部真机并标出可输入的一台。
 - `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
 
-- 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。双击、拖动、关键帧触摸，以及真机上的安装与启动，要发输入或改设备状态，另行征得同意后验证。
+- 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。之后经用户同意，在地图 App 里逐步截图确认了 `launch`（返回 pid，`result.process.processIdentifier` 与假设一致）、`double-tap`、两指 `touch`、`drag`（0.2 秒按住，以免地图落下标记点）与 `terminate`（含“没在运行”与“没装”两种情况）。`install` 没有可装的 App，没有验证。
 
 ## 已知降级
 
 - 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。`orientation` 只改变设备报告的方向，不改变坐标系。
-- `install`、`launch` 读的 `devicectl` 结果字段是按帮助与同类命令的输出写的，还没在真机上装、启动过 App 核实。
+- `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
 - 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。

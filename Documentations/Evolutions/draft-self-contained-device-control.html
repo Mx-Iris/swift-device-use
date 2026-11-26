@@ -208,9 +208,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="decide">
   <h2>要你定</h2>
   <div class="callout">
-    <p class="callout-title">还差真机上要发输入的验证</p>
+    <p class="callout-title">没有待定的事</p>
     <ol>
-      <li>双击、拖动、两指关键帧，以及装、启动、结束一个自己的 App，要在真机上发输入或改设备状态，等用户同意后再做。</li>
+      <li>实现完成，真机输入验证也已做完；用户看过后用 <code>finish-feature</code> 收尾。</li>
     </ol>
   </div>
   <div class="callout callout-note">
@@ -219,7 +219,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <li>读界面加载 Xcode 自带的 XCTest（探针后证实走不通），随后决定移进后续工作。</li>
       <li>全部放进一份提案，读界面和转方向排在最后，前面有探针把关。</li>
       <li>App 安装、启动、结束一起做。</li>
-      <li>同意在真机上运行探针，以及用 <code>devicectl</code> 试转方向。</li>
+      <li>同意在真机上运行探针、用 <code>devicectl</code> 试转方向，以及在地图 App 里验证新输入。</li>
     </ul>
   </div>
 </section>
@@ -511,6 +511,17 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
     </div>
   </details>
   <details>
+    <summary>真机输入验证（地图 App，经用户同意）</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>launch com.apple.Maps</code>：1.1 秒，返回 pid 640，地图到了前台。</li>
+        <li><code>double-tap 560 640</code>：放大一级；两指 <code>touch</code> 捏合：缩小好几级。</li>
+        <li><code>drag 414 1150 414 550 --hold 0.2</code>：定位点从 y≈820 到 y≈182。只按住 0.2 秒，因为地图里按住 0.5 秒会落下标记点。</li>
+        <li><code>terminate</code>：结束地图回到桌面；再执行一次是 “was not running”、退出码 0；没装的 bundle ID 报 <code>applicationNotFound</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
     <summary>Xcode 27.2 设备交互的逆向结论（静态）</summary>
     <div class="details-body">
       <ul>
@@ -535,8 +546,8 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
         <p class="callout-title">还没有验证的</p>
         <ul>
           <li>横屏 App 下截图怎么出图，截图坐标与远程 HID 坐标在横屏下的关系。</li>
-          <li><code>install</code>、<code>launch</code> 返回的 JSON 字段，以及对已在运行的 App 再 <code>launch</code> 的表现。</li>
-          <li>双击、拖动、关键帧触摸在真机上的效果。</li>
+          <li><code>install</code> 的实际效果（没有可装的 <code>.app</code>），以及对已在运行的 App 再 <code>launch</code> 的表现。</li>
+          <li>默认 0.5 秒按住的 <code>drag</code> 能否在可重排列表里拿起一行。</li>
         </ul>
       </div>
     </div>
@@ -580,18 +591,18 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
   <ol>
     <li><strong>双击、拖动、关键帧触摸</strong>（已完成，含插件 0.3.0）</li>
     <li><strong>截图</strong>（已完成；真机只读测试通过）</li>
-    <li><strong>安装、启动、结束 App</strong>（已完成；真机核对待用户同意）</li>
+    <li><strong>安装、启动、结束 App</strong>（已完成；<code>launch</code>、<code>terminate</code> 已在真机验证，<code>install</code> 未验证）</li>
     <li><strong>探针</strong>（已完成：独立进程不能经 XCTest 读界面）</li>
     <li><strong>读界面 <code>ui</code></strong>（不做，移进后续工作，用户决定）</li>
     <li><strong>方向</strong>（已完成，改走 <code>devicectl</code>；真机上设横屏再改回竖屏验证通过）</li>
-    <li><strong>收尾</strong>：根命令概述、实现说明、术语表、网页版；要发输入的真机验证另外征得用户同意。</li>
+    <li><strong>收尾</strong>（已完成）：根命令概述、实现说明、术语表、网页版；真机输入验证在地图 App 里做完。</li>
   </ol>
   <div class="callout callout-note">
     <p class="callout-title">后续工作</p>
     <ul>
       <li>读界面：设备上的 UI 测试 runner App（由 <code>xcodebuild test-without-building</code> 启动），或核实无障碍审计通道对非 Xcode 进程的开放程度；各写一份提案。</li>
       <li>横屏坐标换算：用 <code>orientation</code> 让一个会转横屏的 App 转过去再核实。</li>
-      <li>真机上 <code>install</code>、<code>launch</code> 的返回字段与已运行 App 再启动的表现（若第 7 步没做）。</li>
+      <li>真机上的 <code>install</code>、已运行 App 再 <code>launch</code> 的表现、默认按住时长的 <code>drag</code> 在可重排列表里的效果。</li>
     </ul>
   </div>
 </section>
@@ -599,7 +610,7 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>17 条，最近一条：实现完成，待用户看过后收尾</summary>
+    <summary>18 条，最近一条：真机输入验证通过</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -622,6 +633,7 @@ device-input touch &lt;keyframe&gt; &lt;seconds&gt; [&lt;keyframe&gt; &lt;second
           <tr><td class="numeric">2026-11-26</td><td>转方向改走 <code>devicectl</code>，真机验证通过</td><td>设横屏 0.29 秒、读回一致、改回竖屏；不加 <code>automation*</code> 错误码</td></tr>
           <tr><td class="numeric">2026-11-26</td><td>第 6 步完成；标题改为“补齐截图、转方向、更多手势与 App 控制”</td><td>原标题言过其实，slug 不变；136 个测试、4 个真机只读测试通过</td></tr>
           <tr><td class="numeric">2026-11-26</td><td>实现完成，待用户看过后收尾</td><td>第 1、2、3、6 步交付，第 5 步移进后续工作；要发输入的真机验证另行征得用户同意</td></tr>
+          <tr><td class="numeric">2026-11-26</td><td>真机输入验证通过（用户同意后做）</td><td>地图里 <code>launch</code>、双击、两指 <code>touch</code>、<code>drag</code>、<code>terminate</code> 都按预期生效；<code>install</code> 留作后续</td></tr>
         </tbody>
       </table>
       </div>

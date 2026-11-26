@@ -205,7 +205,7 @@ Ran 5 steps on Lab iPhone.
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
 - 横屏坐标不换算，见上文契约。
-- `install` 与 `launch` 读的 `devicectl` 结果字段、对已在运行的 App 再 `launch` 的表现，是按 `devicectl` 的帮助与同类命令的输出写的，还没有在真机上实际装、启动过 App 来核实。
+- `install` 还没有在真机上装过 App 来核实；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
@@ -216,6 +216,7 @@ Ran 5 steps on Lab iPhone.
 - 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
 - 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
+- 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
