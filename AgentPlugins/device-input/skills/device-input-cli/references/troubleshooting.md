@@ -2,6 +2,10 @@
 
 Symptoms seen while driving real devices, with what causes them. Verified on iOS 27.2.1 (iPhone 11) with CoreDevice 689.2.
 
+## A subcommand from the skill is rejected
+
+`device-input screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`: the `device-input` on the PATH is older than the skill and does not have that subcommand. `device-input --version` shows which one it is; the skill needs 0.3.0 or later. Ask the user to rebuild it from their swift-device-input checkout (`Install device-input.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`.
+
 ## The command says no device is connected, but the iPhone is plugged in
 
 CoreDevice reports a device as connected only while it has a tunnel to it. The tunnel opens on demand (any device-targeted devicectl command, or an input session) and closes after a while idle, so a plugged-in iPhone usually lists as not connected. With `--device <udid>` the command reconnects it. Without `--device`, the automatic choice uses "connected now, or last connected by cable"; if CoreDevice last reached the device over the network, it is not a candidate. Pass `--device`.
@@ -23,7 +27,7 @@ The device's active keyboard is a Chinese or Japanese input method, and `type` p
 ## A tap landed in the wrong place
 
 - The coordinates came from a downscaled image. Re-read them on the full-resolution screenshot, cropping the region with `sips -c <height> <width> --cropOffset <top> <left>`.
-- The interface is in landscape. Coordinates are interpreted in the native portrait orientation.
+- The interface is in landscape: the screenshot is landscape (1792 × 828 on iPhone 11), but coordinates are interpreted in the native portrait orientation. Convert with the table under Landscape in the skill; with the device in `landscape-left`, a landscape point (X, Y) is (W − Y, X) in portrait, W being the portrait width.
 - `--space` does not match the numbers: points are pixels divided by the screen scale (2 or 3).
 
 ## A shortcut did nothing

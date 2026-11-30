@@ -39,4 +39,28 @@ struct DeviceInputCommandLine: AsyncParsableCommand {
             RunCommand.self,
         ]
     )
+
+    /// Runs the command line, first reporting a first word that names no subcommand as exactly that.
+    static func main() async {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if let error = unknownSubcommandError(in: arguments) {
+            exit(withError: error)
+        }
+        await main(arguments)
+    }
+
+    /// The usage error for arguments whose first word is not a subcommand, or `nil` when the parser should
+    /// handle them.
+    ///
+    /// ArgumentParser treats such a word as an argument of `device-input` itself and reports whatever it
+    /// trips over next, so `device-input screenshotx /tmp/screen.png --device <id>` said only
+    /// "Unknown option '--device'" and never mentioned the misspelled subcommand.
+    static func unknownSubcommandError(in arguments: [String]) -> ValidationError? {
+        guard let firstWord = arguments.first, !firstWord.hasPrefix("-") else { return nil }
+        let subcommandNames = configuration.subcommands.compactMap { $0.configuration.commandName }
+        // `help` is ArgumentParser's own subcommand: `device-input help tap`.
+        guard !subcommandNames.contains(firstWord), firstWord != "help" else { return nil }
+        return ValidationError(
+            "Unknown subcommand '\(firstWord)'; the subcommands are \(subcommandNames.joined(separator: ", ")).")
+    }
 }

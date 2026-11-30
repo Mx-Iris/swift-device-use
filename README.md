@@ -30,6 +30,8 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-input" ~/.local/bin/device-input
 ```
 
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-input --version` shows which version is installed; the agent plugin needs 0.3.0 or later.
+
 ## Command line
 
 ```text
@@ -56,7 +58,7 @@ device-input run [<script> | -] [--device <id>] [--json]
 
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
 
-- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1.
+- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too, and a point on it must be converted to portrait first; the usage guide lists the conversion for each orientation.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
 - **`touch` moves one or two fingers through keyframes**: `x,y` or `x,y+x,y`, each followed by the seconds until the next keyframe, or for the last one until the fingers lift. `touch 300,900+528,900 0.5 380,900+448,900 0` pinches two fingers in over half a second. Every keyframe places the same number of fingers.
 - **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. Coordinates stay in the native portrait orientation.

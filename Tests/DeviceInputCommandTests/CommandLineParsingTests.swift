@@ -20,6 +20,32 @@ struct CommandLineParsingTests {
         }
     }
 
+    @Test("a first word that names no subcommand is a usage error that says so, whatever follows it", arguments: [
+        ["screenshotx", "/tmp/screen.png", "--device", "Lab iPhone"],
+        ["screenshotx", "/tmp/screen.png"],
+        ["screenshotx", "--json"],
+        ["screenshotx"],
+    ])
+    func reportsUnknownSubcommands(arguments: [String]) throws {
+        let error = try #require(DeviceInputCommandLine.unknownSubcommandError(in: arguments))
+        #expect(DeviceInputCommandLine.exitCode(for: error) == .validationFailure)
+        #expect(error.message.hasPrefix("Unknown subcommand 'screenshotx'; the subcommands are devices, tap, double-tap, "))
+        #expect(error.message.hasSuffix(", run."))
+    }
+
+    @Test("every subcommand, help, a leading option and no arguments at all are left to the parser")
+    func leavesKnownSubcommandsToTheParser() {
+        let subcommands = DeviceInputCommandLine.configuration.subcommands
+        let subcommandNames = subcommands.compactMap { $0.configuration.commandName }
+        #expect(subcommandNames.count == subcommands.count)
+        for name in subcommandNames {
+            #expect(DeviceInputCommandLine.unknownSubcommandError(in: [name, "--device", "Lab iPhone"]) == nil)
+        }
+        for arguments in [["help", "tap"], ["--help"], ["--version"], ["--device", "Lab iPhone", "tap", "1", "2"], []] {
+            #expect(DeviceInputCommandLine.unknownSubcommandError(in: arguments) == nil)
+        }
+    }
+
     @Test("coordinates are pixels unless --space says otherwise")
     func parsesCoordinatesInPixelsByDefault() throws {
         let tap = try parse(["tap", "509", "818"], as: TapCommand.self)

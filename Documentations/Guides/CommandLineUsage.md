@@ -25,12 +25,12 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
 - **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
-- **发输入，也截图、转方向、装 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`install`、`launch`、`terminate` 也都经 `devicectl`。读界面仍用 `sim-use ios-device ui`：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
+- **发输入，也截图、转方向、装 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`install`、`launch`、`terminate` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
 
 ## 调用方必须遵守的契约
 
 **坐标按设备的原生竖屏方向计算。**
-`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在竖屏左上角。设备横屏时第一版不做换算：横屏截图里的坐标直接传进来会点错位置。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
+`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在竖屏左上角。界面横屏时不自动换算：横屏截图里的坐标直接传进来会点错位置，要先按下文“横屏截图的坐标换算”换成竖屏坐标。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
 
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
@@ -66,7 +66,20 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 已有的文件会被覆盖；文件夹不存在是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（加上建会话约 1 秒）。
 
 **截图的像素就是默认坐标。**
-竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。横屏时截图怎么出图、坐标要不要换算，还没有在真机上核实，见“已知限制”。
+竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
+
+**横屏截图的坐标换算。**
+前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正），输入命令却仍按原生竖屏取坐标，所以要先换算。设竖屏尺寸为 W × H（iPhone 11 是 828 × 1792），横屏截图上的点 (X, Y) 对应：
+
+| 设备方向 | 传给命令的竖屏坐标 |
+|---|---|
+| `landscape-left`（顶边在左、底边在右） | (W − Y, X) |
+| `landscape-right`（顶边在右、底边在左） | (Y, H − X) |
+| `portrait-upside-down`（iPad） | (W − X, H − Y) |
+
+- 这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-11-30 有 agent 在 iOS 27.2.1 的 iPhone 11 上用一次试探点击确认了 (W − Y, X)，但没记下当时设备朝哪边，所以哪一行都还不算完整核实。agent 在横屏下第一次真正点击之前，应先点一个无害的位置，截图看落点。
+- 设备平放时 `orientation` 读到的是 `face up`，看不出界面转向哪边；需要横屏时自己设一个方向，就知道该用哪一行。
+- `--space points` 时 W × H 换成以 point 计的竖屏尺寸；`--space normalized` 时 X、Y 取横屏截图上的比例，W × H 取 1 × 1。
 
 ## 设备方向
 
@@ -82,7 +95,7 @@ try await session.setOrientation(.landscapeLeft)
 ```
 
 **设置的是设备报告的方向，不是坐标系。**
-`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。不管设备报告什么方向，坐标仍按原生竖屏计算（见上文契约与“已知限制”）。
+`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。不管设备报告什么方向，坐标仍按原生竖屏计算，横屏截图上的点按上文“横屏截图的坐标换算”换过再传。
 
 **取值用连字符**：`portrait`、`portrait-upside-down`、`landscape-left`、`landscape-right`、`face-up`、`face-down`；库里是 `DeviceOrientation` 的同名 case（`landscapeLeft` 等），与 `devicectl` 的写法相同。不带参数时只读不改。
 
@@ -197,14 +210,15 @@ Ran 5 steps on Lab iPhone.
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
 - 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；`run` 与库里复用同一个 `InputSession` 时，每步只有动作本身加 100 ms 稳定时间。
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
-- `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。
+- `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
+- 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-input --version` 看装的是哪一版。
 - 耗时：`install`、`launch` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程。
 
 ## 已知限制
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
-- 横屏坐标不换算，见上文契约。
+- 横屏坐标不自动换算，要调用方按“横屏截图的坐标换算”自己换；换算表还没有在真机上逐个方向核实。
 - `install` 还没有在真机上装过 App 来核实；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。

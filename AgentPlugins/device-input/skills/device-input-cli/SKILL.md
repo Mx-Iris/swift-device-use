@@ -27,6 +27,8 @@ device-input --version
 device-input devices
 ```
 
+**`--version` must print 0.3.0 or later**; this skill describes 0.3.0. An older binary lacks subcommands used below (0.1.0 has no `screenshot`, `orientation`, `install`, `launch`, `terminate`, `run`, `double-tap`, `drag` or `touch`) and rejects them with misleading errors such as `Unknown option '--device'`. Do not work around a missing subcommand with other tools: stop and ask the user to rebuild it, by double-clicking `Install device-input.command` in their swift-device-input checkout or running `swift build -c release` there.
+
 `devices` prints one line per known iPhone or iPad:
 
 | Label | Meaning |
@@ -54,9 +56,9 @@ device-input tap 509 818 --device <udid>
 device-input screenshot /tmp/screen.png --device <udid>
 ```
 
-`sim-use ios-device ui --device <udid>` can add an accessibility outline, but only for a development-signed foreground app and without geometry, so the screenshot stays the source of coordinates.
+`device-input` cannot read the view hierarchy; the screenshot is the only source of what is on screen and of coordinates.
 
-**Read coordinates off the full-resolution image.** The screenshot is in device pixels (for example 828 × 1792 on iPhone 11), which is exactly what `device-input` expects by default. If you inspect a downscaled copy, multiply back carefully — estimating on a 480-pixel-tall thumbnail once missed a dialog button by about 100 pixels. To look closely at one region, crop the original instead of shrinking it:
+**Read coordinates off the full-resolution image.** The screenshot is in device pixels (for example 828 × 1792 on iPhone 11), which is exactly what `device-input` expects by default — while the interface is in portrait. If `screenshot` reports a landscape size (1792 × 828), convert first: see [Landscape](#landscape). If you inspect a downscaled copy, multiply back carefully — estimating on a 480-pixel-tall thumbnail once missed a dialog button by about 100 pixels. To look closely at one region, crop the original instead of shrinking it:
 
 ```bash
 # Rows 640-1160 at full width: -c <height> <width> --cropOffset <top> <left>
@@ -65,6 +67,20 @@ sips -c 520 828 --cropOffset 640 0 /tmp/screen.png --out /tmp/region.png
 ```
 
 A command returns once the device has received the input, but the app may still be animating or loading. Wait (`sleep 1` is usually enough for a navigation) and take a new screenshot rather than assuming the result.
+
+### Landscape
+
+While the foreground app is in landscape, the screenshot is landscape too (1792 × 828 on iPhone 11, upright as the user sees it), but every input command still takes coordinates in the native portrait orientation. Convert a point (X, Y) read off the landscape screenshot, where W × H is the portrait size (828 × 1792 on iPhone 11):
+
+| Device orientation | Portrait point to pass |
+|---|---|
+| `landscape-left` (top edge on the left, bottom edge on the right) | (W − Y, X) |
+| `landscape-right` (top edge on the right, bottom edge on the left) | (Y, H − X) |
+| `portrait-upside-down` (iPad) | (W − X, H − Y) |
+
+- `device-input orientation` prints the orientation the device reports; after you set one (`orientation landscape-left`) it reports that one until set again. A device lying flat reports `face up` and does not tell which way the interface turned, so set the orientation yourself when you need landscape.
+- The table follows from the screen geometry and matches how XCTest converts landscape points. On an iPhone 11 running iOS 27.2.1, a test tap confirmed (W − Y, X) for one landscape app, without recording which way the device was turned; no row is fully verified yet. Before the first real tap in landscape, tap a spot that does nothing and check on a new screenshot where it landed.
+- With `--space points` use the portrait size in points for W × H; with `--space normalized`, read X and Y as fractions of the landscape screenshot and use 1 × 1.
 
 ## 3. Commands
 
@@ -97,7 +113,7 @@ Every input command also takes `--device <id>`, `--json`, and coordinate command
 - **Drag versus swipe**: `drag` holds still first (`--hold`, default 0.5 s) so the app picks the item up, then moves without lifting; use it to reorder a list or move an icon. `swipe` starts moving at once; use it to scroll.
 - **Keyframes** for `touch`: `x,y` for one finger or `x,y+x,y` for two (no spaces), each followed by the seconds the fingers take to reach the next keyframe; after the last keyframe, the seconds before they lift (0 lifts at once). Every keyframe places the same number of fingers, at most two. Two fingers sliding up together: `touch 300,1400+528,1400 0.4 300,600+528,600 0`.
 - **Home** returns to the home screen from any app (also on devices without a Home button).
-- **Orientation**: `orientation landscape-left` makes the device report landscape so the foreground app rotates (the iPhone home screen never does); `orientation` alone prints it. The device keeps the set orientation, so set `portrait` again when you are done. Coordinates stay in the native portrait orientation.
+- **Orientation**: `orientation landscape-left` makes the device report landscape so the foreground app rotates (the iPhone home screen never does); `orientation` alone prints it. The device keeps the set orientation, so set `portrait` again when you are done. Coordinates stay in the native portrait orientation; convert as in [Landscape](#landscape).
 - **Apps**: `launch` brings a running app to the foreground and ignores new arguments and environment; pass `--terminate-existing` for a fresh start. Words after `--` go to the app, so put `--device` before it. `install` replaces an installed copy of the same app.
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-input type -- -flag`.
@@ -157,8 +173,8 @@ More symptoms and their causes are in `references/troubleshooting.md`.
 
 ## 6. What it cannot do
 
-- The view hierarchy and element lookup: use `sim-use ios-device ui`.
-- Landscape coordinates: coordinates are always in the native portrait orientation and are not rotated; with the interface in landscape, map the point yourself or go back with `orientation portrait`.
+- The view hierarchy and element lookup: work from screenshots.
+- Landscape coordinates: coordinates are always in the native portrait orientation and are not rotated; with the interface in landscape, convert the point as in [Landscape](#landscape) or go back with `orientation portrait`.
 - Simulators: use `sim-use`.
 - iPad pointer and trackpad, Digital Crown, or devices reached only over Wi‑Fi (untested).
 
