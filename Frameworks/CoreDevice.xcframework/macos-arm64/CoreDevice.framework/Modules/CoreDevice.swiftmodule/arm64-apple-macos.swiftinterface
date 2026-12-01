@@ -3,7 +3,7 @@
 //
 // Hand-written subset of the private CoreDevice framework that Xcode installs at
 // /Library/Developer/PrivateFrameworks/CoreDevice.framework (written against CoreDevice 689.2).
-// The framework ships without a Swift module, so this file declares only what swift-device-input calls.
+// The framework ships without a Swift module, so this file declares only what swift-device-use calls.
 // CoreDevice is built with library evolution: calls go through dispatch thunks, resilient metadata and
 // exported enum-case symbols, so only names and signatures have to match the binary, not layouts.
 // Every symbol these declarations make the compiler reference is listed in

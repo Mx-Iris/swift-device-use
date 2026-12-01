@@ -1,4 +1,4 @@
-import DeviceInput
+import DeviceUse
 import Synchronization
 import Testing
 
@@ -48,7 +48,7 @@ package final class RecordingInputTransport: InputTransport {
 
     package func sendTouch(_ contacts: TouchContacts, phase: TouchPhase) async throws {
         if phase == failingTouchPhase {
-            throw DeviceInputError(.coreDeviceFailed, "RecordingInputTransport was told to fail \(phase) touches.")
+            throw DeviceUseError(.coreDeviceFailed, "RecordingInputTransport was told to fail \(phase) touches.")
         }
         record(.touch(contacts, phase, at: clock.elapsed))
     }

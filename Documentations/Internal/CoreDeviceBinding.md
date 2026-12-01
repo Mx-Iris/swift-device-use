@@ -1,6 +1,6 @@
-# DeviceInput：实现说明
+# DeviceUse：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-input run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -34,10 +34,10 @@ CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压�
 CoreDevice 报告的 `connected` 只表示它此刻有一条到设备的隧道。隧道在 devicectl 或 CoreDevice 客户端需要时建立，空闲一段时间后关闭；插着线的 iPhone 空闲时报 `disconnected`（`devicectl list devices` 的文本输出显示为 “available (paired)”）。`transportType` 是上一条隧道走的方式，不是插线状态：同一台插着线的 iPhone 实测既出现过 `wired`，也出现过 `localNetwork`。所以 `DeviceResolver` 不要求 `connected`：给了标识就按标识匹配；没给时在“已连接或上次经数据线连接”的真机里挑唯一一台，这只是线索，挑不中时提示调用方指明设备。字段因此命名为 `wasLastConnectedByCable`（最初叫 `isAttachedByCable`，夸大了含义）。`CoreDeviceInputTransport` 拿到 `RemoteDevice` 后先调 `connect()` 建立隧道。会话建立时也不再检查能力清单，因为 CoreDevice 只在隧道建立时才列出远程 HID 能力；真的不可用时，第一个动作报 `inputUnavailable`。这个问题是真机冒烟时发现的：不带 `--device` 的命令在设备空闲时报“没有已连接的真机”。
 
 **会话里第一个之后取到的能力，先等 0.5 秒再发。**
-设备会丢掉一个能力刚取到就发出的第一组事件，除非它是这条连接上第一个取到的能力；调用照样成功返回，没有任何报错。2026-11-26 在 iOS 27.2.1 的 iPhone 11 上用 `device-input run` 发现：“Home → 滑动”“Esc → 滑动”里的滑动没送达，只预取触摸能力时之后的第一次 Home 也没送达；隔开 0.5 秒就都送达。复现命令（从桌面第一页开始，修复前截图仍在第一页，修复后在第二页）：
+设备会丢掉一个能力刚取到就发出的第一组事件，除非它是这条连接上第一个取到的能力；调用照样成功返回，没有任何报错。2026-11-26 在 iOS 27.2.1 的 iPhone 11 上用 `device-use run` 发现：“Home → 滑动”“Esc → 滑动”里的滑动没送达，只预取触摸能力时之后的第一次 Home 也没送达；隔开 0.5 秒就都送达。复现命令（从桌面第一页开始，修复前截图仍在第一页，修复后在第二页）：
 
 ```sh
-printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-input run --device <udid>
+printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-use run --device <udid>
 ```
 
 `CapabilityLookupSettling` 记下这是连接上第几次取能力，`CoreDeviceInputTransport` 取到能力后照它等待：第一次不等，之后每次等 0.5 秒。没有选择建会话时一次取齐：取键盘能力要约 0.5 秒，每条命令都要多付；只预取触摸能力又让后取到的按键丢事件，而且只按键的命令也慢 0.2 秒。现在只用一种输入的单条命令耗时不变，混用多种输入的会话每多一种输入多付一次 0.5 秒。键盘作为后取到的能力没有单独验证（要往设备打字），按同一规律处理。
@@ -46,7 +46,7 @@ printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-input run --devic
 模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
 
 **每个输入子命令同时是一个脚本步骤。**
-九个输入子命令都遵循 `InputStep`（`Sources/DeviceInputCommand/InputStep.swift`）：动作写在 `perform(on: InputSession)` 里，`run()` 只调 `performInput(self)` 建会话、执行、输出。`device-input run` 的每一行解析成同一批子命令的实例，再在同一个会话上调 `perform(on:)`，所以单条命令和脚本行发出的输入一模一样，参数、默认值和校验也只有一份。
+九个输入子命令都遵循 `InputStep`（`Sources/DeviceUseCommand/InputStep.swift`）：动作写在 `perform(on: InputSession)` 里，`run()` 只调 `performInput(self)` 建会话、执行、输出。`device-use run` 的每一行解析成同一批子命令的实例，再在同一个会话上调 `perform(on:)`，所以单条命令和脚本行发出的输入一模一样，参数、默认值和校验也只有一份。
 
 **脚本行用另一个根命令解析。**
 `ScriptStepParser` 是一个只挂着九个输入命令加 `WaitStep` 的 `ParsableCommand`，从不运行，只用它的 `parseAsRoot(_:)` 解析拆好的词：`devices`、`run`、`help` 不在其中，自然解析不出来；而 `--help` / `-h` 不抛错，会解析成 ArgumentParser 内部的帮助命令，`InputScript` 把“既不是 `InputStep` 也不是 `WaitStep`”的结果当作帮助请求报错。拆词由自写的 `ScriptTokenizer` 按 POSIX 规则做、不做展开，不交给 `/bin/sh`，以免 `$`、`*` 被改掉。
@@ -79,10 +79,10 @@ Frameworks/
 ├── CoreDevice.xcframework/              # 桩：.tbd + 手写 .swiftinterface
 └── CoreDeviceRequiredSymbols.txt        # 本包引用的 44 个 CoreDevice 修饰名，供脚本核对
 Scripts/GenerateCoreDeviceStub.sh        # verify：核对符号；generate：重新生成 .tbd 后核对
-Sources/DeviceInput/
+Sources/DeviceUse/
 ├── InputSession.swift                   # 公开入口 actor：手势、按键、键盘、粘贴，送达与失败时的收尾
 ├── ScreenLocation.swift                 # 三种坐标与换算成 0–1 比例
-├── ScreenGeometry.swift / DeviceDescription.swift / HardwareButton.swift / KeyboardKey.swift / DeviceInputError.swift
+├── ScreenGeometry.swift / DeviceDescription.swift / HardwareButton.swift / KeyboardKey.swift / DeviceUseError.swift
 ├── Screenshot.swift / DeviceOrientation.swift  # screenshot() 与 orientation 的公开值类型
 ├── ApplicationBundle.swift              # 从 .app 的 Info.plist 读 bundle ID
 ├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算），含双击、拖动、关键帧
@@ -90,8 +90,8 @@ Sources/DeviceInput/
 ├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
 ├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配；截图、方向、App 命令
 └── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（后取能力的等待）
-Sources/DeviceInputCommand/              # device-input 命令行
-├── DeviceInputCommandLine.swift         # 根命令与子命令列表
+Sources/DeviceUseCommand/                # device-use 命令行
+├── DeviceUseCommandLine.swift           # 根命令与子命令列表
 ├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
 ├── CommandOutput.swift                  # --json 信封、ScriptResult、OutputStreams
 ├── Options.swift                        # --device / --json / --space 等共用选项
@@ -106,21 +106,21 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 与提案的差异
 
-- `InputTransport`、`CoreDeviceInputTransport`、`DeviceInputError` 提前到第 1 步落地：骨架需要一个真正引用 CoreDevice 的文件来验证编译、链接与运行时加载。
+- `InputTransport`、`CoreDeviceInputTransport`、`DeviceUseError` 提前到第 1 步落地：骨架需要一个真正引用 CoreDevice 的文件来验证编译、链接与运行时加载。
 - `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）：角度与界面方向的对应尚未在真机上核实。
 - `KeyModifierFlags` 去掉了 `capsLock`：它是切换键，不是按住生效的修饰键。
 - 核对脚本读独立的符号清单 `Frameworks/CoreDeviceRequiredSymbols.txt`，而不是接口里逐条注释。
-- 命令行入口文件叫 `DeviceInputCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
+- 命令行入口文件叫 `DeviceUseCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
 - `DeviceDescription` 多了 `Codable`，用于 `devices --json`。
 
 ## 验证
 
 - 53 个单元测试（`swift test`），覆盖坐标、设备匹配、devicectl 解码（含按真实输出整理的样本）、各手势与按键的事件序列与时间、失败收尾、粘贴顺序、命令行解析与 JSON 输出，以及 `precondition` 的退出测试。
-- 真机测试（`DEVICE_INPUT_TEST_DEVICE`）在 iOS 27.2.1 的 iPhone 11 上通过：建会话约 0.7 秒、列设备。
-- 2026-11-20 用 `device-input` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
+- 真机测试（`DEVICE_USE_TEST_DEVICE`）在 iOS 27.2.1 的 iPhone 11 上通过：建会话约 0.7 秒、列设备。
+- 2026-11-20 用 `device-use` 在同一台 iPhone 上做了真机冒烟，逐步截图确认：点击打开时钟、Home 回桌面、左右滑动翻页、搜索框打字（拼音输入法下成为待选拼音，符合预期）、粘贴中文与 emoji（先弹出“想从 dtpasteboardd 粘贴”的系统确认框，点允许后原样上屏）、Command-A 加删除清空输入框、地图里双指放大与旋转。
 - 稳定时间：`--settle-duration 0` 下五个进程各打 `12345`，25 个数字全部上屏，说明 barrier 本身已保证送达；默认仍留 100 ms 余量，因为每条命令约 0.95 秒都花在建会话上，这 100 ms 无关紧要。
-- `device-input devices` 实测列出本机全部真机并标出可输入的一台。
-- `device-input run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
+- `device-use devices` 实测列出本机全部真机并标出可输入的一台。
+- `device-use run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
 
 - 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。之后经用户同意，在地图 App 里逐步截图确认了 `launch`（返回 pid，`result.process.processIdentifier` 与假设一致）、`double-tap`、两指 `touch`、`drag`（0.2 秒按住，以免地图落下标记点）与 `terminate`（含“没在运行”与“没装”两种情况）。`install` 没有可装的 App，没有验证。
 

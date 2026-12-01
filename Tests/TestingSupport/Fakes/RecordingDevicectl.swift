@@ -1,4 +1,4 @@
-import DeviceInput
+import DeviceUse
 import Foundation
 import Synchronization
 

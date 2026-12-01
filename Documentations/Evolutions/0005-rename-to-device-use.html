@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>0005 - 项目与产品改名为 device-use</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0005</span></p>
+  <h1><span class="proposal-number">0005</span> 项目与产品改名为 <code>device-use</code></h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-01</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>0005-rename-to-device-use.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#alternatives">替代方案</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>把项目和它的产品从 <code>device-input</code> 改名为 <code>device-use</code>，名字里的每一种写法一起改。行为不变；命令行版本从 0.3.0 升到 0.4.0，插件版本从 0.3.1 升到 0.4.0。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>对象</th><th>改前</th><th>改后</th></tr></thead>
+    <tbody>
+      <tr><td>SwiftPM 包、GitHub 仓库、两个插件 marketplace</td><td><code>swift-device-input</code></td><td><code>swift-device-use</code></td></tr>
+      <tr><td>可执行 product 与命令名</td><td><code>device-input</code></td><td><code>device-use</code></td></tr>
+      <tr><td>库 product 与模块</td><td><code>DeviceInput</code></td><td><code>DeviceUse</code></td></tr>
+      <tr><td>命令行 target 与入口类型</td><td><code>DeviceInputCommand</code>、<code>DeviceInputCommandLine</code></td><td><code>DeviceUseCommand</code>、<code>DeviceUseCommandLine</code></td></tr>
+      <tr><td>错误类型</td><td><code>DeviceInputError</code></td><td><code>DeviceUseError</code></td></tr>
+      <tr><td>测试 target</td><td><code>DeviceInputTests</code>、<code>DeviceInputCommandTests</code></td><td><code>DeviceUseTests</code>、<code>DeviceUseCommandTests</code></td></tr>
+      <tr><td>agent 插件与 skill</td><td><code>device-input</code>、<code>device-input-cli</code></td><td><code>device-use</code>、<code>device-use-cli</code></td></tr>
+      <tr><td>日志 subsystem</td><td><code>com.mxiris.DeviceInput</code></td><td><code>com.mxiris.DeviceUse</code></td></tr>
+      <tr><td>真机测试的环境变量</td><td><code>DEVICE_INPUT_TEST_DEVICE</code></td><td><code>DEVICE_USE_TEST_DEVICE</code></td></tr>
+      <tr><td>安装脚本</td><td><code>Install device-input.command</code></td><td><code>Install device-use.command</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>动机</h3>
+  <ul>
+    <li><strong>名字只说了一半</strong>：0004 之后，这个工具除了发输入，还截图、转方向、安装/启动/结束 App。<code>device-input</code> 让人以为它只管输入。</li>
+    <li><strong>和模拟器那边的工具对上</strong>：skill 里写着「模拟器用 <code>sim-use</code>」，真机这边叫 <code>device-use</code>，agent 按名字就能选对工具。</li>
+    <li><strong>改名由用户决定</strong>：Swift 层、GitHub 仓库、全局 agent 指令一起改，都经用户确认。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li>不改以 <code>Input</code> 开头的类型：<code>InputSession</code>、<code>InputTransport</code>、<code>InputStep</code>、<code>InputScript</code>、<code>CoreDeviceInputTransport</code>。</li>
+    <li>不改历史提案 0001–0004 及其网页版；其他文档引用旧提案文件名与标题的地方保持原文。</li>
+    <li>不留旧名的过渡别名（<code>typealias</code> 或 <code>device-input</code> 链接）。</li>
+    <li>不改本地检出目录名，由用户自己改。</li>
+  </ul>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-changed"></i>改名</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 330" role="img" aria-label="Renamed package, products and targets">
+    <rect class="group" x="10" y="10" width="980" height="310" rx="10"/>
+    <text class="group-label" x="22" y="32">package swift-device-input → swift-device-use</text>
+
+    <rect class="box-changed" x="30" y="50" width="300" height="44" rx="6"/><text x="42" y="69">library DeviceUse</text><text class="caption" x="42" y="86">was DeviceInput</text>
+    <rect class="box-changed" x="50" y="104" width="280" height="44" rx="6"/><text x="62" y="123">DeviceUseError</text><text class="caption" x="62" y="140">was DeviceInputError</text>
+    <rect class="box-kept" x="50" y="158" width="280" height="34" rx="6"/><text x="62" y="180">InputSession</text>
+    <rect class="box-kept" x="50" y="202" width="280" height="34" rx="6"/><text x="62" y="224">CoreDeviceInputTransport</text>
+
+    <rect class="box-changed" x="390" y="50" width="300" height="44" rx="6"/><text x="402" y="69">executable device-use</text><text class="caption" x="402" y="86">was device-input · version 0.4.0</text>
+    <rect class="box-changed" x="410" y="104" width="280" height="44" rx="6"/><text x="422" y="123">DeviceUseCommandLine</text><text class="caption" x="422" y="140">target DeviceUseCommand</text>
+
+    <rect class="box-changed" x="750" y="50" width="220" height="44" rx="6"/><text x="762" y="69">plugin device-use</text><text class="caption" x="762" y="86">0.4.0 · was device-input</text>
+    <rect class="box-changed" x="750" y="104" width="220" height="44" rx="6"/><text x="762" y="123">skill device-use-cli</text><text class="caption" x="762" y="140">was device-input-cli</text>
+    <rect class="box-changed" x="750" y="158" width="220" height="44" rx="6"/><text x="762" y="177">marketplace</text><text class="caption" x="762" y="194">swift-device-use</text>
+
+    <rect class="box-changed" x="390" y="202" width="300" height="34" rx="6"/><text x="402" y="224">DeviceUseTests, DeviceUseCommandTests</text>
+    <rect class="box-kept" x="390" y="246" width="300" height="34" rx="6"/><text x="402" y="268">TestingSupport</text>
+
+    <path class="arrow" d="M 410 126 L 330 76"/>
+    <path class="arrow arrow-weak" d="M 750 72 L 690 72"/>
+  </svg>
+  </div>
+  <p class="figure-caption">只改名，依赖关系不变：命令行依赖库，插件的 skill 教 agent 用命令行。</p>
+  <pre><code>- ~/.local/bin/device-input -&gt; &lt;checkout&gt;/.build/release/device-input
++ ~/.local/bin/device-use   -&gt; &lt;checkout&gt;/.build/release/device-use      (Install device-use.command)
+- plugin device-input@swift-device-input  (marketplace Mx-Iris/swift-device-input)
++ plugin device-use@swift-device-use      (marketplace Mx-Iris/swift-device-use)</code></pre>
+  <p class="figure-caption">用户这边的安装要换成新名。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Package.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>包名、两个 product、四个 target 与依赖里的名字</td><td>包与产品改名</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceInput/</code> → <code>Sources/DeviceUse/</code></td><td><span class="tag tag-moved">移动</span></td><td>模块目录改名；日志 subsystem、临时文件前缀 <code>device-use-</code></td><td>模块改名</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>Sources/DeviceUse/DeviceUseError.swift</code> · <code>DeviceUseError</code></td><td><span class="tag tag-moved">移动</span> <span class="tag tag-changed">修改</span></td><td>由 <code>DeviceInputError</code> 改名，抛出与捕获处跟着改</td><td>类型名带模块名</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>Sources/DeviceInputCommand/</code> → <code>Sources/DeviceUseCommand/</code></td><td><span class="tag tag-moved">移动</span></td><td>target 目录改名；帮助文本与报错里的命令名</td><td>命令改名</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>DeviceUseCommandLine.swift</code> · <code>DeviceUseCommandLine</code></td><td><span class="tag tag-moved">移动</span> <span class="tag tag-changed">修改</span></td><td><code>commandName</code> 改为 <code>device-use</code>，<code>version</code> 改为 0.4.0</td><td>命令改名，版本标出不兼容</td><td class="numeric">1、2、3</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/</code>、<code>Tests/DeviceUseCommandTests/</code></td><td><span class="tag tag-moved">移动</span> <span class="tag tag-changed">修改</span></td><td><code>import</code>、类型名、报错文本、版本断言 0.4.0、环境变量</td><td>跟着源码改</td><td class="numeric">1、2、3</td></tr>
+      <tr><td><code>Tests/TestingSupport/</code></td><td><span class="tag tag-changed">修改</span></td><td><code>import DeviceUse</code>、<code>DeviceUseError</code></td><td>跟着源码改</td><td class="numeric">2</td></tr>
+      <tr><td><code>AgentPlugins/device-input/</code> → <code>AgentPlugins/device-use/</code></td><td><span class="tag tag-moved">移动</span></td><td>插件目录与 skill 目录 <code>device-use-cli</code></td><td>插件改名</td><td class="numeric">1</td></tr>
+      <tr><td>两份 <code>plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td><code>name</code>、描述、地址；<code>version</code> 0.3.1 → 0.4.0</td><td>插件改名；改 skill 必须升版本</td><td class="numeric">2、3</td></tr>
+      <tr><td><code>skills/device-use-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>全文命令；预检要求 0.4.0 并说明旧名；触发词保留 <code>device-input</code></td><td>skill 改名</td><td class="numeric">2、3</td></tr>
+      <tr><td><code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令名、最低版本 0.4.0；新增「<code>device-use: command not found</code>」</td><td>旧安装只剩 <code>device-input</code> 时给出原因</td><td class="numeric">2、3</td></tr>
+      <tr><td>两个 <code>marketplace.json</code></td><td><span class="tag tag-changed">修改</span></td><td>marketplace 名、插件名与路径</td><td>插件改名</td><td class="numeric">2</td></tr>
+      <tr><td><code>Install device-use.command</code></td><td><span class="tag tag-moved">移动</span> <span class="tag tag-changed">修改</span></td><td>构建与链接的可执行文件名</td><td>命令改名</td><td class="numeric">1、2</td></tr>
+      <tr><td>桩 <code>.swiftinterface</code>、<code>CoreDeviceRequiredSymbols.txt</code></td><td><span class="tag tag-changed">修改</span></td><td>注释里的包名与可执行文件名</td><td>符号本身不含本包名字</td><td class="numeric">2</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>全文改名；版本 0.4.0；两段迁移说明</td><td>对外文档</td><td class="numeric">2、3</td></tr>
+      <tr><td><code>AGENTS.md</code>（<code>CLAUDE.md</code> 是指向它的符号链接）</td><td><span class="tag tag-changed">修改</span></td><td>全文改名</td><td>agent 指令</td><td class="numeric">2</td></tr>
+      <tr><td>文档索引、使用指南、实现说明、术语表</td><td><span class="tag tag-changed">修改</span></td><td>全文改名；引用旧提案的文件名与标题保持原文；登记本提案</td><td>文档与代码同批</td><td class="numeric">2、4</td></tr>
+      <tr><td><code>Documentations/Evolutions/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>开头的包名；登记本提案</td><td>索引</td><td class="numeric">4</td></tr>
+      <tr><td><code>0005-rename-to-device-use.md</code>、<code>.html</code></td><td><span class="tag tag-added">新增</span></td><td>本提案与网页版</td><td>记录这次改名</td><td class="numeric">4</td></tr>
+      <tr><td>GitHub 仓库</td><td><span class="tag tag-changed">修改</span></td><td>改名为 <code>swift-device-use</code>；本地 <code>origin</code> 改成新地址</td><td>仓库名与包名一致</td><td class="numeric">5</td></tr>
+      <tr><td>全局 agent 指令</td><td><span class="tag tag-changed">修改</span></td><td><code>Shared.md</code>、<code>diagnose-bug</code>、<code>maintain-agent-config</code> 三处改名</td><td>全局规则指向新命令和新 skill</td><td class="numeric">5</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details open>
+    <summary>Package.swift 与调用方的改动</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">let</span> package = <span class="token-type">Package</span>(
+    name: <span class="token-string">"swift-device-use"</span>,
+    platforms: [.macOS(.v15)],
+    products: [
+        .library(name: <span class="token-string">"DeviceUse"</span>, targets: [<span class="token-string">"DeviceUse"</span>]),
+        .executable(name: <span class="token-string">"device-use"</span>, targets: [<span class="token-string">"DeviceUseCommand"</span>]),
+    ],
+    <span class="token-comment">// targets: DeviceUse, DeviceUseCommand, TestingSupport, TestingSupportTests,</span>
+    <span class="token-comment">//          DeviceUseTests, DeviceUseCommandTests</span>
+)</code></pre>
+<pre><code><span class="token-comment">// Before</span>
+.product(name: <span class="token-string">"DeviceInput"</span>, package: <span class="token-string">"swift-device-input"</span>)
+<span class="token-keyword">import</span> DeviceInput
+<span class="token-keyword">catch</span> <span class="token-type">DeviceInputError</span>.<span class="token-type">Code</span>.unsupportedCharacter { … }
+
+<span class="token-comment">// After</span>
+.product(name: <span class="token-string">"DeviceUse"</span>, package: <span class="token-string">"swift-device-use"</span>)
+<span class="token-keyword">import</span> DeviceUse
+<span class="token-keyword">catch</span> <span class="token-type">DeviceUseError</span>.<span class="token-type">Code</span>.unsupportedCharacter { … }</code></pre>
+      <ul>
+        <li>文本替换四条规则，排除历史提案：<code>swift-device-input</code> → <code>swift-device-use</code>，<code>device-input</code> → <code>device-use</code>，<code>DEVICE_INPUT</code> → <code>DEVICE_USE</code>，前面不是 <code>Core</code> 的 <code>DeviceInput</code> → <code>DeviceUse</code>。</li>
+        <li>读日志改成 <code>/usr/bin/log stream --predicate 'subsystem == "com.mxiris.DeviceUse"'</code>。</li>
+        <li>临时文件前缀从 <code>device-input-</code> 改为 <code>device-use-</code>。</li>
+        <li>skill 预检要求 <code>device-use --version</code> 不低于 0.4.0，说明 0.3.0 及以前叫 <code>device-input</code>、不要拿残留的旧命令顶替。</li>
+        <li>README 加两段迁移说明：删掉 <code>~/.local/bin/device-input</code>；卸掉旧名的插件和 marketplace 再装新的。</li>
+        <li>文档代码块里对齐的注释列：整块每行都以命令名开头的，整块一起左移、仍然对齐；<code>Internal/CoreDeviceBinding.md</code> 目录树里只有两行含旧名，手工补回两个空格。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details>
+    <summary>前期调研（6 条）</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>旧名出现在哪</strong>：改名前 <code>device-input</code> 在 37 个文件里出现 490 次，<code>DeviceInput</code> 在 61 个文件里 457 次，<code>swift-device-input</code> 在 20 个文件里 57 次，<code>DEVICE_INPUT</code> 在 9 个文件里 13 次（含历史提案）。</li>
+        <li><strong><code>CoreDeviceInputTransport</code> 不是旧名</strong>：它是 CoreDevice 加 <code>InputTransport</code>，批量替换时必须避开。</li>
+        <li><strong>没有下游仓库</strong>：<code>/Volumes/Repositories</code> 下所有 <code>Package.swift</code> 与 <code>project.pbxproj</code> 里，除本仓库外没有引用 <code>swift-device-input</code> 的。</li>
+        <li><strong>已安装的副本</strong>：<code>~/.local/bin/device-input</code> 指向本检出的构建；Claude Code 装了 <code>device-input@swift-device-input</code> 0.3.0。marketplace 和插件都按 <code>name</code> 识别，改名后要重新添加。</li>
+        <li><strong>仓库外的引用</strong>：全局指令 <code>Shared.md</code> 两处、<code>diagnose-bug</code> 与 <code>maintain-agent-config</code> 各一处。</li>
+        <li><strong>GitHub 改名会保留跳转</strong>：旧地址的网页与 git 操作会跳到新地址；旧名被新仓库占用后跳转就断，所以 remote 仍改成新地址。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="alternatives">
+  <h2>替代方案</h2>
+  <details>
+    <summary>评估过但放弃的 4 条路径</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>只改短横线名字，Swift 模块仍叫 <code>DeviceInput</code></strong>：包名和模块名对不上。用户选择全部改名。</li>
+        <li><strong>保留 <code>typealias DeviceInputError</code> 并标废弃</strong>：模块名已变，每个 <code>import</code> 都得改，别名省不下任何改动；也没有下游仓库。</li>
+        <li><strong>保留 <code>device-input</code> 命令作为别名</strong>：会让 agent 继续用旧名，skill 的版本检查失去意义。</li>
+        <li><strong>历史提案也一起改名</strong>：提案是当时决定的快照，改了反而让「当时叫什么」无从查起。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性</h3>
+  <p>有破坏：依赖声明改成 <code>swift-device-use</code> 与 <code>DeviceUse</code>；<code>import DeviceInput</code> → <code>import DeviceUse</code>；<code>DeviceInputError</code> → <code>DeviceUseError</code>。不提供 <code>@available(*, deprecated, renamed:)</code> 过渡。命令名从 <code>device-input</code> 变为 <code>device-use</code>，子命令、选项与输出不变；日志 subsystem 和真机测试环境变量也换了名字。</p>
+  <h3>ABI 兼容性</h3>
+  <p>不适用 —— 本库以 SPM 源码分发，使用方每次重新编译。</p>
+  <h3>下游影响</h3>
+  <ul>
+    <li>下游仓库：没有。</li>
+    <li>用户机器上：重新运行 <code>Install device-use.command</code> 并删掉 <code>~/.local/bin/device-input</code>；Claude Code 与 Codex 里卸掉旧插件和旧 marketplace，再按 README 添加新的。</li>
+    <li>全局 agent 指令同批改成新名。</li>
+  </ul>
+  <h3>API 演进与废弃策略</h3>
+  <p>旧名直接删除，不留废弃期。0.x 阶段以次版本号表示不兼容，命令行与插件都升到 0.4.0。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong>目录与文件改名</strong>（<code>git mv</code>）—— 行为：目录与文件都经 <code>git mv</code> 改名；内容改动占比大的三个小文件（两份 <code>plugin.json</code>、<code>Logging.swift</code>）在 <code>git status</code> 里显示为删除加新增。</li>
+    <li><strong>文本替换</strong> —— 行为：除历史提案外找不到旧名，只剩 <code>CoreDeviceInputTransport</code> 和刻意保留的旧名说明；引用旧提案的链接仍指向存在的文件。</li>
+    <li><strong>版本与迁移说明</strong> —— 行为：<code>runIsRegisteredInTheCurrentVersion</code> 断言 0.4.0；<code>device-use --version</code> 打印 0.4.0。</li>
+    <li><strong>验证与登记</strong> —— <code>swift test</code> 全部通过；插件校验通过；本提案登记进两个索引。</li>
+    <li><strong>仓库外</strong> —— GitHub 仓库改名、<code>origin</code> 改地址、全局 agent 指令三处改名、删掉旧链接。</li>
+  </ol>
+  <p>收尾判断：不需要新的使用指南或实现说明；没有引入新术语。</p>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>4 条，最近一条：Implemented，编号 0005</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-01</td><td>Created as Draft</td><td>用户要求把项目和产品从 device-input 改名为 device-use</td></tr>
+          <tr><td class="numeric">2026-12-01</td><td>范围定下</td><td>用户确认：Swift 层名字一起改；GitHub 仓库一起改；全局 agent 指令一起改</td></tr>
+          <tr><td class="numeric">2026-12-01</td><td>不改历史提案、不留旧名别名</td><td>历史提案是当时决定的快照；模块改名无法平滑过渡，也没有下游使用方</td></tr>
+          <tr><td class="numeric">2026-12-01</td><td>Implemented，编号 0005</td><td>实现与提案同一个提交合进 <code>main</code>；不需要新的专题文档，没有新术语</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

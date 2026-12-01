@@ -3,11 +3,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "swift-device-input",
+    name: "swift-device-use",
     platforms: [.macOS(.v15)],
     products: [
-        .library(name: "DeviceInput", targets: ["DeviceInput"]),
-        .executable(name: "device-input", targets: ["DeviceInputCommand"]),
+        .library(name: "DeviceUse", targets: ["DeviceUse"]),
+        .executable(name: "device-use", targets: ["DeviceUseCommand"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
@@ -22,23 +22,23 @@ let package = Package(
             path: "Frameworks/CoreDevice.xcframework"
         ),
         .target(
-            name: "DeviceInput",
+            name: "DeviceUse",
             dependencies: [
                 "CoreDevice",
                 .product(name: "FoundationToolbox", package: "FrameworkToolbox"),
             ]
         ),
         .executableTarget(
-            name: "DeviceInputCommand",
+            name: "DeviceUseCommand",
             dependencies: [
-                "DeviceInput",
+                "DeviceUse",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
         // Shared test infrastructure. Not a product, so nothing outside this package can link it.
         .target(
             name: "TestingSupport",
-            dependencies: ["DeviceInput"],
+            dependencies: ["DeviceUse"],
             path: "Tests/TestingSupport"
         ),
         .testTarget(
@@ -46,12 +46,12 @@ let package = Package(
             dependencies: ["TestingSupport"]
         ),
         .testTarget(
-            name: "DeviceInputTests",
-            dependencies: ["DeviceInput", "TestingSupport"]
+            name: "DeviceUseTests",
+            dependencies: ["DeviceUse", "TestingSupport"]
         ),
         .testTarget(
-            name: "DeviceInputCommandTests",
-            dependencies: ["DeviceInputCommand", "DeviceInput", "TestingSupport"]
+            name: "DeviceUseCommandTests",
+            dependencies: ["DeviceUseCommand", "DeviceUse", "TestingSupport"]
         ),
     ]
 )

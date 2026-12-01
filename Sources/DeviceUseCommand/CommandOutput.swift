@@ -1,0 +1,101 @@
+import ArgumentParser
+import DeviceUse
+import Foundation
+
+/// What a successful input command reports.
+struct ActionResult: Encodable, Equatable {
+    var action: String
+    var device: String
+    var detail: String
+}
+
+/// The JSON object printed with `--json`: `{"ok": true, "data": …}` or `{"ok": false, "error": …}`, the
+/// same envelope sim-use uses.
+struct CommandEnvelope<Payload: Encodable>: Encodable {
+    struct Failure: Encodable, Equatable {
+        var code: String
+        var message: String
+        /// The script line that failed; only `run` sets it. `nil` leaves the key out.
+        var line: Int? = nil
+        /// How many script steps finished before the failure; only `run` sets it. `nil` leaves the key out.
+        var completedSteps: Int? = nil
+    }
+
+    var ok: Bool
+    var data: Payload?
+    var error: Failure?
+}
+
+/// What `run` reports on success: the device and every step, in order.
+struct ScriptResult: Encodable, Equatable {
+    var device: String
+    var steps: [StepResult]
+}
+
+/// Where a command writes its output: the process's standard output and standard error, or a recorder in
+/// tests. Each call writes one line.
+struct OutputStreams {
+    var standardOutput: (String) -> Void
+    var standardError: (String) -> Void
+
+    /// The process's own streams. Writes are unbuffered, so `run` shows each step as it finishes even when
+    /// standard output is a pipe.
+    static var process: OutputStreams {
+        OutputStreams(
+            standardOutput: { line in FileHandle.standardOutput.write(Data((line + "\n").utf8)) },
+            standardError: { line in FileHandle.standardError.write(Data((line + "\n").utf8)) })
+    }
+
+    /// Writes a failure where the caller expects it: as JSON on standard output with `--json`, otherwise as
+    /// one line on standard error.
+    func writeFailure(_ line: String, json: Bool) {
+        if json {
+            standardOutput(line)
+        } else {
+            standardError(line)
+        }
+    }
+}
+
+enum CommandOutput {
+    static func render<Payload: Encodable>(success payload: Payload, humanReadable: String, json: Bool) -> String {
+        json ? encode(CommandEnvelope(ok: true, data: payload, error: nil)) : humanReadable
+    }
+
+    static func render(failure error: any Error, json: Bool) -> String {
+        let failure: CommandEnvelope<ActionResult>.Failure = failureFields(for: error)
+        if json {
+            return encode(CommandEnvelope<ActionResult>(ok: false, data: nil, error: failure))
+        }
+        return "Error: \(failure.message)"
+    }
+
+    /// Renders a failed `run`: the error plus the line that failed and how many of `stepCount` steps ran.
+    static func render(scriptFailure: ScriptFailure, stepCount: Int, json: Bool) -> String {
+        var failure: CommandEnvelope<ScriptResult>.Failure = failureFields(for: scriptFailure.underlyingError)
+        let completedStepCount = scriptFailure.completedSteps.count
+        if json {
+            failure.line = scriptFailure.lineNumber
+            failure.completedSteps = completedStepCount
+            return encode(CommandEnvelope<ScriptResult>(ok: false, data: nil, error: failure))
+        }
+        return "Error: line \(scriptFailure.lineNumber): \(failure.message) (\(completedStepCount) of \(stepCount) steps ran.)"
+    }
+
+    private static func failureFields<Payload: Encodable>(for error: any Error) -> CommandEnvelope<Payload>.Failure {
+        if let inputError = error as? DeviceUseError {
+            .init(code: inputError.code.description, message: inputError.description)
+        } else {
+            .init(code: "unexpected", message: String(describing: error))
+        }
+    }
+
+    private static func encode<Payload: Encodable>(_ envelope: CommandEnvelope<Payload>) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(envelope) else {
+            return #"{"error":{"code":"unexpected","message":"The result could not be encoded."},"ok":false}"#
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

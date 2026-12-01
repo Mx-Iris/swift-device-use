@@ -1,5 +1,5 @@
-# CoreDevice symbols swift-device-input links against, one mangled name per line, taken from
-# `nm -u` of the built device-input executable. Checked by Scripts/GenerateCoreDeviceStub.sh against the
+# CoreDevice symbols swift-device-use links against, one mangled name per line, taken from
+# `nm -u` of the built device-use executable. Checked by Scripts/GenerateCoreDeviceStub.sh against the
 # CoreDevice framework installed by Xcode. Text after "#" is the demangled name, for reading only.
 _$s10CoreDevice06RemoteB0C14implementation3for8ImplTypeQzAA22CapabilityStaticMemberVyxG_tYaKAA0bH0RzlFTjTu  # async function pointer to dispatch thunk of RemoteDevice.implementation<A>(for:)
 _$s10CoreDevice06RemoteB0C7connectyyYaKFTjTu  # async function pointer to dispatch thunk of RemoteDevice.connect()

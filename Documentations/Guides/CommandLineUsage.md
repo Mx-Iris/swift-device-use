@@ -1,21 +1,21 @@
-# device-input 与 DeviceInput 的使用
+# device-use 与 DeviceUse 的使用
 
-> 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-input` 与库 `DeviceInput`。
-> 所在 target：`DeviceInput`、`DeviceInputCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
+> 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
 ## 快速上手
 
 ```sh
-device-input devices                      # 看哪台是 ready
-device-input tap 509 818                  # 截图像素坐标
-device-input button home
-device-input paste "你好"
+device-use devices                      # 看哪台是 ready
+device-use tap 509 818                  # 截图像素坐标
+device-use button home
+device-use paste "你好"
 ```
 
 ```swift
-import DeviceInput
+import DeviceUse
 
 let session = try await InputSession(device: "JH's Test iPhone")
 try await session.tap(at: .pixels(x: 509, y: 818))
@@ -45,7 +45,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认。
 
 **设备必须真正可用。**
-有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。连不上时会话建立就失败（`deviceNotConnected`）；连上了但没有远程 HID 能力（通常是锁屏或镜像没挂载）时，第一个动作报 `inputUnavailable`。`device-input devices` 标出 `ready`、`connected, no remote input`、`not connected (last via cable)`、`not connected (last via network)`。CoreDevice 会关掉空闲的连接，所以插着线的设备也常显示 not connected，输入命令会自动重连；括号里是 CoreDevice 上次连它走的方式，不代表现在有没有插线（插着线也可能走局域网）。不带 `--device` 时，在已连接或上次经数据线连接的真机里挑唯一一台，挑不到或挑出多台就报错。
+有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。连不上时会话建立就失败（`deviceNotConnected`）；连上了但没有远程 HID 能力（通常是锁屏或镜像没挂载）时，第一个动作报 `inputUnavailable`。`device-use devices` 标出 `ready`、`connected, no remote input`、`not connected (last via cable)`、`not connected (last via network)`。CoreDevice 会关掉空闲的连接，所以插着线的设备也常显示 not connected，输入命令会自动重连；括号里是 CoreDevice 上次连它走的方式，不代表现在有没有插线（插着线也可能走局域网）。不带 `--device` 时，在已连接或上次经数据线连接的真机里挑唯一一台，挑不到或挑出多台就报错。
 
 **手势中途出错也会抬起手指与按键。**
 某个事件发送失败时，库会补发抬起（触摸的 `end`、已按下的键与修饰键的 up），再抛出错误；屏幕上不会留下按住不放的手指或修饰键。
@@ -53,7 +53,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 ## 截图
 
 ```sh
-device-input screenshot /tmp/screen.png --device "Lab iPhone"
+device-use screenshot /tmp/screen.png --device "Lab iPhone"
 # Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png on Lab iPhone.
 ```
 
@@ -84,9 +84,9 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 ## 设备方向
 
 ```sh
-device-input orientation                    # The orientation is face up on Lab iPhone.
-device-input orientation landscape-left     # 让设备报告横屏
-device-input orientation portrait           # 用完改回竖屏
+device-use orientation                    # The orientation is face up on Lab iPhone.
+device-use orientation landscape-left     # 让设备报告横屏
+device-use orientation portrait           # 用完改回竖屏
 ```
 
 ```swift
@@ -105,9 +105,9 @@ try await session.setOrientation(.landscapeLeft)
 ## 安装、启动、结束 App
 
 ```sh
-device-input install Build/Products/Debug-iphoneos/MyApp.app
-device-input launch com.example.MyApp --terminate-existing --environment DEBUG_MODE=1 -- --reset-state
-device-input terminate com.example.MyApp
+device-use install Build/Products/Debug-iphoneos/MyApp.app
+device-use launch com.example.MyApp --terminate-existing --environment DEBUG_MODE=1 -- --reset-state
+device-use terminate com.example.MyApp
 ```
 
 ```swift
@@ -121,7 +121,7 @@ let wasRunning = try await session.terminateApplication(bundleIdentifier: bundle
 给出为这台设备构建、签过名的 `.app` 文件夹（例如 Xcode 的 `Debug-iphoneos` 产物）。返回的 bundle ID 读自这个文件夹里的 `Info.plist`；路径不存在、不以 `.app` 结尾、`Info.plist` 里没有 `CFBundleIdentifier`，命令行在连接设备之前就报用法错误（退出码 64），库抛 `applicationNotFound`。设备上已有同一个 App 时会被替换。
 
 **`launch` 默认把 App 调到前台，`--` 之后的词都交给 App。**
-`--device` 等 `device-input` 自己的选项要写在 `--` 前面。App 已经在运行时，不加 `--terminate-existing` 只是把它调到前台，启动参数和环境变量不会生效；要让它们生效，加上 `--terminate-existing` 先结束再启动。`--environment name=value` 可以重复，同名的以后一个为准；等号左边为空是用法错误。设备上没有这个 App 时报 `applicationNotFound`；其他启动失败（比如设备锁屏）原样报 `devicectlFailed`。
+`--device` 等 `device-use` 自己的选项要写在 `--` 前面。App 已经在运行时，不加 `--terminate-existing` 只是把它调到前台，启动参数和环境变量不会生效；要让它们生效，加上 `--terminate-existing` 先结束再启动。`--environment name=value` 可以重复，同名的以后一个为准；等号左边为空是用法错误。设备上没有这个 App 时报 `applicationNotFound`；其他启动失败（比如设备锁屏）原样报 `devicectlFailed`。
 
 **`terminate` 对 App 的进程发 SIGTERM，没在运行不算错。**
 它按 App 安装位置找出所有可执行文件在这个 App 包里的进程（包括 App 的扩展），逐个结束；一个都没有就输出 “was not running”、退出码 0，所以重复执行不会失败。设备上没有这个 App 时报 `applicationNotFound`。
@@ -131,9 +131,9 @@ let wasRunning = try await session.terminateApplication(bundleIdentifier: bundle
 ## 双击、拖动与关键帧触摸
 
 ```sh
-device-input double-tap 414 896                               # 例如放大地图
-device-input drag 700 600 700 1200 --hold 0.5 --duration 1    # 列表重排、拖放
-device-input touch 300,900+528,900 0.5 380,900+448,900 0.2    # 两指任意轨迹
+device-use double-tap 414 896                               # 例如放大地图
+device-use drag 700 600 700 1200 --hold 0.5 --duration 1    # 列表重排、拖放
+device-use touch 300,900+528,900 0.5 380,900+448,900 0.2    # 两指任意轨迹
 ```
 
 ```swift
@@ -156,10 +156,10 @@ try await session.touch(through: [
 
 ## 一次连接执行多步：`run`
 
-每条命令单独建会话，约 1 秒花在连接上。事先知道的固定几步（点输入框 → 打字 → 回车 → 等跳转 → 翻页）写成一份[输入脚本](../Glossary.md)交给 `device-input run`，整份脚本只连一次：
+每条命令单独建会话，约 1 秒花在连接上。事先知道的固定几步（点输入框 → 打字 → 回车 → 等跳转 → 翻页）写成一份[输入脚本](../Glossary.md)交给 `device-use run`，整份脚本只连一次：
 
 ```sh
-device-input run --device "Lab iPhone" <<'EOF'
+device-use run --device "Lab iPhone" <<'EOF'
 # Search for a city in Maps
 tap 414 120
 type "San Francisco"
@@ -178,13 +178,13 @@ line 6: Swiped from pixel (414.0, 1500.0) to pixel (414.0, 600.0)
 Ran 5 steps on Lab iPhone.
 ```
 
-脚本从文件读（`device-input run steps.txt`），不给路径或写 `-` 时从标准输入读。
+脚本从文件读（`device-use run steps.txt`），不给路径或写 `-` 时从标准输入读。
 
-**每行的写法与同名子命令完全相同，只是不写 `device-input`。**
+**每行的写法与同名子命令完全相同，只是不写 `device-use`。**
 可用的步骤是 `tap`、`long-press`、`swipe`、`pinch`、`rotate`、`button`、`type`、`key`、`paste`，参数、选项与默认值都与子命令一致；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
 
 **拆词照 shell，但不做任何展开。**
-空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-input type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
+空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-use type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
 
 **`--device`、`--json` 写在 `run` 上，对整份脚本生效。**
 脚本行里不能写 `--device`、`--json`，也不能用 `--stdin`（标准输入可能正是脚本本身）；`devices`、`run`、`help` 不是步骤。写了会作为用法错误报出。
@@ -210,8 +210,8 @@ Ran 5 steps on Lab iPhone.
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
 - 耗时：每条命令约 1 秒，几乎都花在建立会话（解析设备、读屏幕尺寸、连接）上；`run` 与库里复用同一个 `InputSession` 时，每步只有动作本身加 100 ms 稳定时间。
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
-- `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceInputError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
-- 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-input --version` 看装的是哪一版。
+- `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
+- 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
 - 耗时：`install`、`launch` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程。
 
 ## 已知限制
@@ -227,8 +227,8 @@ Ran 5 steps on Lab iPhone.
 
 ## 如何验证的
 
-- 单元测试在 `Tests/DeviceInputTests`、`Tests/DeviceInputCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
-- 真机测试 `Tests/DeviceInputTests/OnDeviceTests.swift`：设置 `DEVICE_INPUT_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
+- 单元测试在 `Tests/DeviceUseTests`、`Tests/DeviceUseCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
+- 真机测试 `Tests/DeviceUseTests/OnDeviceTests.swift`：设置 `DEVICE_USE_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。

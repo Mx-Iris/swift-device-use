@@ -1,0 +1,12 @@
+{
+  "name": "device-use",
+  "version": "0.4.0",
+  "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-use CLI: touch, keyboard and hardware-button input over CoreDevice remote HID.",
+  "author": {
+    "name": "Mx-Iris",
+    "url": "https://github.com/Mx-Iris"
+  },
+  "homepage": "https://github.com/Mx-Iris/swift-device-use#agent-plugin",
+  "repository": "https://github.com/Mx-Iris/swift-device-use",
+  "keywords": ["ios", "iphone", "ipad", "physical-device", "coredevice", "hid", "automation"]
+}

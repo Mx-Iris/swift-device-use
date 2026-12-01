@@ -10,44 +10,44 @@
 
 发给设备的一个“先处理完之前所有事件”的请求，对应 CoreDevice 各 HID 协议的 `sendBarrier()`。本库每个动作都以 barrier 加 `settleDuration` 等待结束，保证调用返回时事件已送达。
 
-- **主要出现在**：`Sources/DeviceInput/InputSession.swift`、`Sources/DeviceInput/Transport/InputTransport.swift`
+- **主要出现在**：`Sources/DeviceUse/InputSession.swift`、`Sources/DeviceUse/Transport/InputTransport.swift`
 
 ### CoreDevice identifier（CoreDevice 标识）
 
 CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F-55B3-BF7B-4BC67D32627B`。它**不是** UDID：同一台设备的 UDID 形如 `00008030-001658391A9B402E`。本库用它在 `DeviceManager.devices` 里找设备；`--device` 两者都接受。
 
-- **主要出现在**：`Sources/DeviceInput/DeviceDescription.swift`、`Sources/DeviceInput/Devicectl/DeviceResolver.swift`
+- **主要出现在**：`Sources/DeviceUse/DeviceDescription.swift`、`Sources/DeviceUse/Devicectl/DeviceResolver.swift`
 
 ### input script（输入脚本）
 
-`device-input run` 读入的文本：一行一步，写法是去掉 `device-input` 前缀的输入子命令（`tap 509 818`、`type "hello"`），外加只在脚本里有的 `wait <seconds>`；按 shell 规则拆词但不做展开，`#` 起注释。整份脚本先校验再连接，在同一个会话上按序执行，遇到第一个失败的步骤即停。
+`device-use run` 读入的文本：一行一步，写法是去掉 `device-use` 前缀的输入子命令（`tap 509 818`、`type "hello"`），外加只在脚本里有的 `wait <seconds>`；按 shell 规则拆词但不做展开，`#` 起注释。整份脚本先校验再连接，在同一个会话上按序执行，遇到第一个失败的步骤即停。
 
-- **主要出现在**：`Sources/DeviceInputCommand/Script/`、`Sources/DeviceInputCommand/Commands/RunCommand.swift`
+- **主要出现在**：`Sources/DeviceUseCommand/Script/`、`Sources/DeviceUseCommand/Commands/RunCommand.swift`
 
 ### keyframe（触摸关键帧）
 
 `touch` / `touch(through:)` 里的一个时刻：一到两根手指各在哪里，以及到下一时刻（最后一帧是到抬起）还有多久。命令行写成 `x,y` 或 `x,y+x,y`，后面跟秒数；手指在相邻两帧之间走直线。同一段触摸里每帧的手指数相同。
 
-- **主要出现在**：`Sources/DeviceInput/Gestures/TouchKeyframe.swift`、`Sources/DeviceInput/Gestures/GesturePlanner.swift`、`Sources/DeviceInputCommand/Options.swift`
+- **主要出现在**：`Sources/DeviceUse/Gestures/TouchKeyframe.swift`、`Sources/DeviceUse/Gestures/GesturePlanner.swift`、`Sources/DeviceUseCommand/Options.swift`
 
 ### normalized coordinates（归一化坐标）
 
 屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。
 
-- **主要出现在**：`Sources/DeviceInput/ScreenLocation.swift`
+- **主要出现在**：`Sources/DeviceUse/ScreenLocation.swift`
 
 ### remote HID（远程 HID）
 
 CoreDevice 经设备隧道把 HID 事件（触摸、键盘、按键、滚动）注入设备的能力，功能标识为 `com.apple.coredevice.feature.remote.hid.*`，设备端服务为 `com.apple.coredevice.hid.indigo`、`com.apple.coredevice.hid.universalhid` 等。Xcode 27 的 Device Hub 用它实现鼠标键盘操控；本库发的所有输入都走它。
 
-- **主要出现在**：`Sources/DeviceInput/Transport/CoreDeviceInputTransport.swift`
+- **主要出现在**：`Sources/DeviceUse/Transport/CoreDeviceInputTransport.swift`
 - **延伸阅读**：[配套提案的前期调研](Evolutions/0001-physical-device-input.md#前期调研)
 
 ### settle duration（稳定时间）
 
 每个动作发完 barrier 之后的等待时间，`InputSession.Configuration.settleDuration`，默认 100 ms。它只保证事件送达，不包括 App 处理事件、播放动画的时间。
 
-- **主要出现在**：`Sources/DeviceInput/InputSession.swift`
+- **主要出现在**：`Sources/DeviceUse/InputSession.swift`
 
 ### stub XCFramework（桩 XCFramework）
 

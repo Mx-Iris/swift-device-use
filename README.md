@@ -1,59 +1,61 @@
-# swift-device-input
+# swift-device-use
 
-Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac, take its screenshots, set its orientation and install, launch or end its apps — from Swift with the `DeviceInput` library, or from a shell with the `device-input` command.
+Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac, take its screenshots, set its orientation and install, launch or end its apps — from Swift with the `DeviceUse` library, or from a shell with the `device-use` command.
 
 Input travels over CoreDevice's remote HID channel, the same one Xcode 27's Device Hub uses when you drive a connected device with the mouse and keyboard. Nothing is installed on the device and no entitlements are needed.
 
 ```sh
-device-input tap 509 818                         # pixel coordinates from a screenshot
-device-input swipe 700 900 100 900               # page sideways
-device-input button home
-device-input paste "こんにちは"                    # exact text, whatever the input method
-device-input key v --modifiers command           # a keyboard shortcut
+device-use tap 509 818                         # pixel coordinates from a screenshot
+device-use swipe 700 900 100 900               # page sideways
+device-use button home
+device-use paste "こんにちは"                    # exact text, whatever the input method
+device-use key v --modifiers command           # a keyboard shortcut
 ```
 
-`device-input screenshot <path>` saves a full-resolution PNG whose pixels are the coordinates the input commands take.
+`device-use screenshot <path>` saves a full-resolution PNG whose pixels are the coordinates the input commands take.
 
 ## Requirements
 
 - An Apple silicon Mac with Xcode 27 installed and launched once. Xcode installs the private CoreDevice framework this package uses at `/Library/Developer/PrivateFrameworks/CoreDevice.framework`.
 - An iPhone or iPad connected by cable, paired with the Mac, unlocked, with Developer Mode on and the developer disk image mounted (Xcode or Device Hub mounts it when the device connects). Tested with iOS 27.2.1.
 
-`device-input devices` shows whether each device is ready.
+`device-use devices` shows whether each device is ready.
 
 ## Install
 
-Double-click `Install device-input.command`. It builds a release binary and links it into `~/.local/bin`. To do the same by hand:
+Double-click `Install device-use.command`. It builds a release binary and links it into `~/.local/bin`. To do the same by hand:
 
 ```sh
 swift build -c release
-ln -sf "$PWD/.build/release/device-input" ~/.local/bin/device-input
+ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-input --version` shows which version is installed; the agent plugin needs 0.3.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.4.0 or later.
+
+Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
 ## Command line
 
 ```text
-device-input devices [--json]
-device-input tap <x> <y> [--space pixels|points|normalized]
-device-input double-tap <x> <y>
-device-input long-press <x> <y> [--duration <seconds>]
-device-input swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
-device-input drag <from-x> <from-y> <to-x> <to-y> [--hold <seconds>] [--duration <seconds>]
-device-input pinch <x> <y> --scale <factor> [--duration <seconds>]
-device-input rotate <x> <y> --radians <angle> [--duration <seconds>]
-device-input touch <keyframe> <seconds> [<keyframe> <seconds> ...]
-device-input button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>]
-device-input type <text> | --stdin
-device-input key <key> [--modifiers command,shift,option,control]
-device-input paste <text> | --stdin
-device-input screenshot <path>
-device-input orientation [portrait|portrait-upside-down|landscape-left|landscape-right|face-up|face-down]
-device-input install <app-bundle>
-device-input launch <bundle-id> [--terminate-existing] [--environment <name=value> ...] [-- <argument> ...]
-device-input terminate <bundle-id>
-device-input run [<script> | -] [--device <id>] [--json]
+device-use devices [--json]
+device-use tap <x> <y> [--space pixels|points|normalized]
+device-use double-tap <x> <y>
+device-use long-press <x> <y> [--duration <seconds>]
+device-use swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
+device-use drag <from-x> <from-y> <to-x> <to-y> [--hold <seconds>] [--duration <seconds>]
+device-use pinch <x> <y> --scale <factor> [--duration <seconds>]
+device-use rotate <x> <y> --radians <angle> [--duration <seconds>]
+device-use touch <keyframe> <seconds> [<keyframe> <seconds> ...]
+device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>]
+device-use type <text> | --stdin
+device-use key <key> [--modifiers command,shift,option,control]
+device-use paste <text> | --stdin
+device-use screenshot <path>
+device-use orientation [portrait|portrait-upside-down|landscape-left|landscape-right|face-up|face-down]
+device-use install <app-bundle>
+device-use launch <bundle-id> [--terminate-existing] [--environment <name=value> ...] [-- <argument> ...]
+device-use terminate <bundle-id>
+device-use run [<script> | -] [--device <id>] [--json]
 ```
 
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
@@ -69,10 +71,10 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 
 ### Several steps over one connection
 
-Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-input` prefix, and sends it all over one connection. `wait <seconds>` pauses between steps.
+Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait <seconds>` pauses between steps.
 
 ```sh
-device-input run --device "My iPhone" <<'EOF'
+device-use run --device "My iPhone" <<'EOF'
 tap 414 120              # the search field
 type "San Francisco"
 key return
@@ -86,7 +88,7 @@ The whole script is checked before anything is sent, and the run stops at the fi
 ## Library
 
 ```swift
-import DeviceInput
+import DeviceUse
 
 let session = try await InputSession(device: "My iPhone")
 try await session.press(.home)
@@ -99,7 +101,7 @@ let screenshot = try await session.screenshot()   // screenshot.pngRepresentatio
 
 do {
     try await session.typeText("naïve")
-} catch DeviceInputError.Code.unsupportedCharacter {
+} catch DeviceUseError.Code.unsupportedCharacter {
     try await session.paste("naïve")
 }
 ```
@@ -107,28 +109,30 @@ do {
 Add the package to `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-device-input", branch: "main"),
+.package(url: "https://github.com/Mx-Iris/swift-device-use", branch: "main"),
 ```
 
 ## Agent plugin
 
-The repository is also a plugin marketplace for Claude Code and Codex. Its `device-input` plugin teaches coding agents to drive a physical device with the command line: the screenshot, coordinates, input, screenshot loop, coordinate spaces, `type` versus `paste`, and what each error means.
+The repository is also a plugin marketplace for Claude Code and Codex. Its `device-use` plugin teaches coding agents to drive a physical device with the command line: the screenshot, coordinates, input, screenshot loop, coordinate spaces, `type` versus `paste`, and what each error means.
 
 In a Claude Code session:
 
 ```text
-/plugin marketplace add Mx-Iris/swift-device-input
-/plugin install device-input@swift-device-input
+/plugin marketplace add Mx-Iris/swift-device-use
+/plugin install device-use@swift-device-use
 ```
 
 In a terminal, for Codex:
 
 ```sh
-codex plugin marketplace add Mx-Iris/swift-device-input
-codex plugin add device-input@swift-device-input
+codex plugin marketplace add Mx-Iris/swift-device-use
+codex plugin add device-use@swift-device-use
 ```
 
 The repository is private, so installing needs git access to it.
+
+If you installed the plugin under its old name, remove it and its marketplace first: `/plugin uninstall device-input@swift-device-input` and `/plugin marketplace remove swift-device-input` in Claude Code, or `codex plugin remove device-input@swift-device-input` and `codex plugin marketplace remove swift-device-input` for Codex.
 
 ## How it works and what can break
 
@@ -145,5 +149,5 @@ Scripts/GenerateCoreDeviceStub.sh generate   # regenerate the stub from the inst
 
 ```sh
 swift test
-DEVICE_INPUT_TEST_DEVICE="My iPhone" swift test --filter OnDeviceTests   # against a real device
+DEVICE_USE_TEST_DEVICE="My iPhone" swift test --filter OnDeviceTests   # against a real device
 ```

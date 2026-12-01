@@ -1,4 +1,4 @@
-import DeviceInput
+import DeviceUse
 import Foundation
 
 extension DeviceDescription {
@@ -23,7 +23,7 @@ extension ScreenGeometry {
 extension DevicectlClient {
     /// A client whose every command fails the test; tests that expect devicectl calls pass their own.
     package static let unimplemented = DevicectlClient { arguments, _ in
-        throw DeviceInputError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+        throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
     }
 }
 
@@ -43,7 +43,7 @@ extension DevicectlClient {
                   let destinationIndex = arguments.firstIndex(of: "--destination"),
                   arguments.indices.contains(destinationIndex + 1)
             else {
-                throw DeviceInputError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+                throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
             }
             try pngData.write(to: URL(filePath: arguments[destinationIndex + 1]))
             let result: [String: Any] = ["width": width, "height": height, "imageFormat": "png"]

@@ -1,6 +1,6 @@
 # Documentations
 
-`swift-device-input` 的文档索引。新增或重命名文档时同批次更新本表。
+`swift-device-use` 的文档索引。新增或重命名文档时同批次更新本表。
 
 | 文档 | 说明 |
 |------|------|
@@ -9,6 +9,7 @@
 | [Glossary.md](Glossary.md) | 术语表：远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework |
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
-| [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-input`，教 agent 用命令行操控真机 |
-| [Evolutions/0003-run-script.md](Evolutions/0003-run-script.md) | 提案：`device-input run` 从脚本读多步输入，一次连接按序执行 |
-| [Evolutions/0004-self-contained-device-control.md](Evolutions/0004-self-contained-device-control.md) | 提案：截图、转方向、装与启动 App 都由 device-input 自己完成，补上双击、拖动与关键帧触摸；读界面经探针证实走不通，移进后续工作 |
+| [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-use`，教 agent 用命令行操控真机 |
+| [Evolutions/0003-run-script.md](Evolutions/0003-run-script.md) | 提案：`device-use run` 从脚本读多步输入，一次连接按序执行 |
+| [Evolutions/0004-self-contained-device-control.md](Evolutions/0004-self-contained-device-control.md) | 提案：截图、转方向、装与启动 App 都由 device-use 自己完成，补上双击、拖动与关键帧触摸；读界面经探针证实走不通，移进后续工作 |
+| [Evolutions/0005-rename-to-device-use.md](Evolutions/0005-rename-to-device-use.md) | 提案：项目、库、命令行、插件与 skill 从 device-input 改名为 device-use |

@@ -1,0 +1,27 @@
+{
+  "name": "device-use",
+  "version": "0.4.0",
+  "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-use CLI: touch, keyboard and hardware-button input over CoreDevice remote HID.",
+  "author": {
+    "name": "Mx-Iris",
+    "url": "https://github.com/Mx-Iris"
+  },
+  "homepage": "https://github.com/Mx-Iris/swift-device-use#agent-plugin",
+  "repository": "https://github.com/Mx-Iris/swift-device-use",
+  "keywords": ["ios", "iphone", "ipad", "physical-device", "coredevice", "hid", "automation"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "device-use",
+    "shortDescription": "Tap, swipe and type on a physical iPhone or iPad",
+    "longDescription": "How to drive a connected iPhone or iPad with the device-use CLI: taps, long presses, swipes, pinches, rotations, hardware buttons, typing, keyboard shortcuts and exact-text paste, in a screenshot, coordinates, input, screenshot loop. Covers coordinate spaces, type versus paste, the system paste prompt and device selection. Requires Xcode 27 and the device-use CLI from swift-device-use.",
+    "developerName": "Mx-Iris",
+    "category": "Developer Tools",
+    "capabilities": ["Read"],
+    "websiteURL": "https://github.com/Mx-Iris/swift-device-use",
+    "defaultPrompt": [
+      "Tap the Settings icon on my iPhone",
+      "Open Safari on the connected iPad and search for something",
+      "Paste this text into the focused field on the device"
+    ]
+  }
+}

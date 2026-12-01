@@ -1,14 +1,14 @@
 {
-  "name": "swift-device-input",
+  "name": "swift-device-use",
   "interface": {
-    "displayName": "swift-device-input"
+    "displayName": "swift-device-use"
   },
   "plugins": [
     {
-      "name": "device-input",
+      "name": "device-use",
       "source": {
         "source": "local",
-        "path": "./AgentPlugins/device-input"
+        "path": "./AgentPlugins/device-use"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -1,17 +1,17 @@
 {
-  "name": "swift-device-input",
+  "name": "swift-device-use",
   "owner": {
     "name": "Mx-Iris",
     "url": "https://github.com/Mx-Iris"
   },
   "metadata": {
-    "description": "Agent plugins for swift-device-input and its device-input CLI."
+    "description": "Agent plugins for swift-device-use and its device-use CLI."
   },
   "plugins": [
     {
-      "name": "device-input",
-      "source": "./AgentPlugins/device-input",
-      "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-input CLI: touch, keyboard and hardware-button input over CoreDevice remote HID."
+      "name": "device-use",
+      "source": "./AgentPlugins/device-use",
+      "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-use CLI: touch, keyboard and hardware-button input over CoreDevice remote HID."
     }
   ]
 }
