@@ -189,6 +189,89 @@ struct LocationArguments: ParsableArguments {
     }
 }
 
+/// What `tap`, `double-tap` and `long-press` touch: a point given as `<x> <y>`, or the middle of the one line
+/// of text on the screen that reads `--text`. One of the two, never both.
+struct TargetArguments: ParsableArguments {
+    @Argument(help: "Horizontal coordinate, from the left edge. Leave both coordinates out with --text.")
+    var x: Double?
+
+    @Argument(help: "Vertical coordinate, from the top edge.")
+    var y: Double?
+
+    @Option(help: ArgumentHelp(
+        "Touch the middle of the line of text on the screen that reads this, instead of a point. Takes a screenshot and recognizes its text first; whitespace, letter case and character width are ignored, and a line equal to the text wins over lines that only contain it. Touches nothing when no line or several lines read it.",
+        valueName: "text"))
+    var text: String?
+
+    @OptionGroup var recognition: TextRecognitionOptions
+    @OptionGroup var coordinateFrame: CoordinateFrameOptions
+
+    func validate() throws {
+        guard let text else {
+            guard x != nil, y != nil else {
+                throw ValidationError(Self.missingTargetMessage)
+            }
+            if !recognition.languageIdentifiers.isEmpty {
+                throw ValidationError("--language needs --text.")
+            }
+            return
+        }
+        if x != nil || y != nil {
+            throw ValidationError("Give either <x> <y> or --text, not both.")
+        }
+        if text.allSatisfy(\.isWhitespace) {
+            throw ValidationError("The text to touch is empty; give the text, or the point as <x> <y>.")
+        }
+        if coordinateFrame.space != .pixels {
+            throw ValidationError("--space applies to <x> <y>, not --text.")
+        }
+    }
+
+    private static let missingTargetMessage = "Give the point to touch as <x> <y>, or the text to touch with --text."
+
+    /// The point `<x> <y>` name; `nil` with `--text`.
+    var location: ScreenLocation? {
+        get throws {
+            guard let x, let y else { return nil }
+            return try coordinateFrame.location(x: x, y: y)
+        }
+    }
+
+    /// Where to touch on `session`'s device: the point `<x> <y>` name, or the middle of the one line that
+    /// reads `--text` on a new screenshot, converted with `--orientation`.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads the text,
+    ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when `--orientation` disagrees with the screenshot's
+    ///   shape, including a landscape screenshot without `--orientation`.
+    func touchTarget(on session: InputSession) async throws -> TouchTarget {
+        if let location = try location {
+            return TouchTarget(location: location)
+        }
+        guard let text else {
+            throw ValidationError(Self.missingTargetMessage)
+        }
+        let orientation = try coordinateFrame.screenOrientation
+        let textOnScreen = try await session.readTextOnScreen(languages: recognition.languages)
+        try textOnScreen.screenshot.checkOrientation(orientation, allowingPortraitForLandscape: false)
+        let line = try session.onlyLine(reading: text, in: textOnScreen)
+        return TouchTarget(location: line.location(orientation: orientation), line: line)
+    }
+}
+
+/// Where a touch command touches, and the line of text it found there, if it looked for one.
+struct TouchTarget: CustomStringConvertible {
+    var location: ScreenLocation
+    /// The line whose middle ``location`` is; `nil` for a point given as coordinates.
+    var line: RecognizedText? = nil
+
+    /// Such as `pixel (509.0, 818.0)`, or `"设置" at pixel (126.0, 1117.0)` for a line of text.
+    var description: String {
+        guard let line else { return location.description }
+        return "\"\(line.string)\" at \(location)"
+    }
+}
+
 /// The longest duration the command line accepts, in seconds: a day. `Duration.seconds(_:)` traps on values
 /// far beyond it, so a mistyped `1e21` must be refused while parsing, before anything is sent.
 let longestAcceptedSeconds: Double = 86_400

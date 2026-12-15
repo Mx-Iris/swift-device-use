@@ -328,7 +328,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
    - 验收：真机、不发输入：`device-use find-text --device <udid>` → 退出码 0，主屏幕的 App 名称都在列表里；`device-use find-text 设置 --device <udid> --json` → 一条结果，中心在设置图标下方的文字上
    - 证据：真机、不发输入：`device-use find-text --device <udid> --screenshot /tmp/…/home.png` → 退出码 0，`Found 31 lines of text`，主屏幕 18 个名称都在；`find-text 设置 --json` → 一条，中心 (125.92, 1116.55) 落在“设置”二字上；`find-text 不存在的文字` → 退出码 1，`textNotFound`；首次运行 28.5 秒（冷启动），之后约 2 秒。
 
-4. **`tap`、`double-tap`、`long-press` 的 `--text`** —— 第 12、13、15 行
+4. **`tap`、`double-tap`、`long-press` 的 `--text`**（已完成） —— 第 12、13、15 行
    - 依赖：步骤 3
    - 行为：
      - `textAndCoordinatesTogetherIsAUsageError`
@@ -337,7 +337,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
      - `landscapeScreenshotWithoutOrientationIsRejected`
      - `scriptLineCanTapText`
    - 验收：`device-use tap 1 2 --text x` → 退出码 64；单元测试覆盖点击位置（真机见 C1）
-   - 证据：
+   - 证据：`device-use tap 1 2 --text x` → 退出码 64，`Give either <x> <y> or --text, not both.`；`TapTextCommandTests` 覆盖点击行中心、横屏换算、横屏未写方向与横竖不一致被拒、零处与多处命中都不发输入、脚本行；全部测试退出码 0。
 
 5. **`wait-for-text`** —— 第 11、14、15 行
    - 依赖：步骤 2
@@ -413,3 +413,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | `--orientation` 拆成 `ScreenOrientationOption`，`CoordinateFrameOptions` 嵌套它；`find-text` 只带 `--orientation`，不带 `--space` 与 `--screenshot-delay` | `find-text` 只读屏、不发输入；它的 `--screenshot` 是“保存所读的那张图” |
 | 2026-12-15 | `find-text` 的 `--orientation` 与截图横竖不一致时报 `locationOutOfBounds`；不写方向而截图是横屏时照截图像素列出并附横屏提示；给了文字而命中多行时全部列出、退出码 0 | 不一致时换算会悄悄算错；只有点击与等待需要唯一命中 |
 | 2026-12-15 | 新命令随实现写进 skill 与 README 的命令清单，完整说明仍在第 8 步 | 项目规定命令变化与 skill 同一个提交；`AgentPluginTests` 检查清单完整 |
+| 2026-12-15 | 点击命令的输出写识别到的那一行原文（如 `Tapped "设置" at pixel (126.0, 1117.0)`）；先查方向再匹配；`--language` 要配 `--text`，`--text` 不能配非像素的 `--space` | 只靠包含命中时看得出点的是哪一行；横竖不一致时不论文字在不在都先报出 |

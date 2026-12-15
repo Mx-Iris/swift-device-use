@@ -2,9 +2,9 @@ import ArgumentParser
 import DeviceUse
 
 struct TapCommand: AsyncParsableCommand, InputStep {
-    static let configuration = CommandConfiguration(commandName: "tap", abstract: "Touch the screen briefly at a point.")
+    static let configuration = CommandConfiguration(commandName: "tap", abstract: "Touch the screen briefly at a point or on a line of text.")
 
-    @OptionGroup var location: LocationArguments
+    @OptionGroup var target: TargetArguments
     @OptionGroup var options: SessionOptions
     @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
 
@@ -13,9 +13,9 @@ struct TapCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let location = try location.location
-        try await session.tap(at: location)
-        return "Tapped \(location)"
+        let target = try await target.touchTarget(on: session)
+        try await session.tap(at: target.location)
+        return "Tapped \(target)"
     }
 
     func run() async throws {
@@ -24,9 +24,9 @@ struct TapCommand: AsyncParsableCommand, InputStep {
 }
 
 struct DoubleTapCommand: AsyncParsableCommand, InputStep {
-    static let configuration = CommandConfiguration(commandName: "double-tap", abstract: "Touch the screen twice in quick succession at a point.")
+    static let configuration = CommandConfiguration(commandName: "double-tap", abstract: "Touch the screen twice in quick succession at a point or on a line of text.")
 
-    @OptionGroup var location: LocationArguments
+    @OptionGroup var target: TargetArguments
     @OptionGroup var options: SessionOptions
     @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
 
@@ -35,9 +35,9 @@ struct DoubleTapCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let location = try location.location
-        try await session.doubleTap(at: location)
-        return "Double-tapped \(location)"
+        let target = try await target.touchTarget(on: session)
+        try await session.doubleTap(at: target.location)
+        return "Double-tapped \(target)"
     }
 
     func run() async throws {
@@ -46,9 +46,9 @@ struct DoubleTapCommand: AsyncParsableCommand, InputStep {
 }
 
 struct LongPressCommand: AsyncParsableCommand, InputStep {
-    static let configuration = CommandConfiguration(commandName: "long-press", abstract: "Touch and hold the screen at a point.")
+    static let configuration = CommandConfiguration(commandName: "long-press", abstract: "Touch and hold the screen at a point or on a line of text.")
 
-    @OptionGroup var location: LocationArguments
+    @OptionGroup var target: TargetArguments
 
     @Option(help: "How long to hold, in seconds.")
     var duration: Double = 0.8
@@ -65,10 +65,10 @@ struct LongPressCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let location = try location.location
         let holdDuration = try secondsDuration(duration, optionName: "--duration")
-        try await session.press(at: location, forDuration: holdDuration)
-        return "Pressed \(location) for \(holdDuration)"
+        let target = try await target.touchTarget(on: session)
+        try await session.press(at: target.location, forDuration: holdDuration)
+        return "Pressed \(target) for \(holdDuration)"
     }
 
     func run() async throws {

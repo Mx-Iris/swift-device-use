@@ -256,10 +256,7 @@ public actor InputSession {
         _ text: String,
         languages: [Locale.Language] = TextRecognitionLanguages.standard
     ) async throws -> RecognizedText {
-        let matches = try await linesOnScreen(reading: text, languages: languages)
-        guard let line = try onlyLine(of: matches, reading: text) else {
-            throw DeviceUseError(.textNotFound, "No text on the screen of \(device.name) reads \"\(text)\".")
-        }
+        let line = try onlyLine(reading: text, in: try await readTextOnScreen(languages: languages))
         #log(.info, "Located text at \(line.frame.midX), \(line.frame.midY)")
         return line
     }
@@ -318,6 +315,20 @@ public actor InputSession {
         return TextOnScreen(screenshot: screenshot, lines: lines)
     }
 
+    /// The one line of `textOnScreen` that reads `text`, as ``locateText(_:languages:)`` picks it.
+    ///
+    /// For callers that read the screen with ``readTextOnScreen(languages:)`` because they need the
+    /// screenshot too.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it,
+    ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do.
+    package nonisolated func onlyLine(reading text: String, in textOnScreen: TextOnScreen) throws -> RecognizedText {
+        guard let line = try onlyLine(of: textOnScreen.lines.matching(text), reading: text) else {
+            throw DeviceUseError(.textNotFound, "No text on the screen of \(device.name) reads \"\(text)\".")
+        }
+        return line
+    }
+
     /// The lines on a fresh screenshot that read `text`.
     private func linesOnScreen(reading text: String, languages: [Locale.Language]) async throws -> [RecognizedText] {
         try await readTextOnScreen(languages: languages).lines.matching(text)
@@ -326,7 +337,7 @@ public actor InputSession {
     /// The only line of `matches`, `nil` when there is none.
     ///
     /// - Throws: ``DeviceUseError/Code/multipleTextsMatched`` when there are several, listing each.
-    private func onlyLine(of matches: [RecognizedText], reading text: String) throws -> RecognizedText? {
+    private nonisolated func onlyLine(of matches: [RecognizedText], reading text: String) throws -> RecognizedText? {
         guard matches.count <= 1 else {
             let lineList = matches.map(\.description).joined(separator: ", ")
             throw DeviceUseError(

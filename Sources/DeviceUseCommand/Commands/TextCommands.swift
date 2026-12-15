@@ -98,7 +98,8 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
         let screenshotRecord = try screenshot.map { path in
             try ScreenshotDestination(path: path).save(textOnScreen.screenshot, of: session.screen)
         }
-        try Self.checkOrientation(orientation, against: textOnScreen.screenshot)
+        // A landscape screenshot read without --orientation is listed in its own pixels, with the hint to pass it.
+        try textOnScreen.screenshot.checkOrientation(orientation, allowingPortraitForLandscape: true)
 
         let lines = text.map { text in textOnScreen.lines.matching(text) } ?? textOnScreen.lines
         let summary: String
@@ -124,22 +125,6 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
     /// "1 line" or "2 lines".
     private static func lineCount(_ count: Int) -> String {
         count == 1 ? "1 line" : "\(count) lines"
-    }
-
-    /// Throws `.locationOutOfBounds` when `--orientation` names a turned orientation whose shape is not the
-    /// screenshot's, such as landscape-left for a portrait screenshot; the portrait pixels converted with it
-    /// would be wrong. Portrait, the default, is never refused: a landscape screenshot read without
-    /// `--orientation` is listed in its own pixels, with the hint to pass it.
-    private static func checkOrientation(_ orientation: ScreenOrientation, against screenshot: Screenshot) throws {
-        guard orientation != .portrait else { return }
-        let orientationIsLandscape = orientation == .landscapeLeft || orientation == .landscapeRight
-        let screenshotIsLandscape = screenshot.pixelWidth > screenshot.pixelHeight
-        guard orientationIsLandscape != screenshotIsLandscape else { return }
-        let screenshotShape = screenshotIsLandscape ? "landscape" : "portrait"
-        let orientationShape = orientationIsLandscape ? "landscape" : "portrait"
-        throw DeviceUseError(
-            .locationOutOfBounds,
-            "The screenshot is \(screenshotShape) (\(screenshot.pixelWidth) × \(screenshot.pixelHeight) pixels), but --orientation \(orientation) is a \(orientationShape) orientation; pass the orientation the device is in.")
     }
 }
 

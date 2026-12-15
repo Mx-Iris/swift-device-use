@@ -38,9 +38,9 @@ Up to 0.3.0 the package was `swift-device-input` and the command `device-input`.
 
 ```text
 device-use devices [--json]
-device-use tap <x> <y> [--space pixels|points|normalized] [--orientation portrait|portrait-upside-down|landscape-left|landscape-right]
-device-use double-tap <x> <y>
-device-use long-press <x> <y> [--duration <seconds>]
+device-use tap (<x> <y> | --text <text>) [--space pixels|points|normalized] [--orientation portrait|portrait-upside-down|landscape-left|landscape-right]
+device-use double-tap (<x> <y> | --text <text>)
+device-use long-press (<x> <y> | --text <text>) [--duration <seconds>]
 device-use swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
 device-use drag <from-x> <from-y> <to-x> <to-y> [--hold <seconds>] [--duration <seconds>]
 device-use pinch <x> <y> --scale <factor> [--duration <seconds>]

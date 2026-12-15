@@ -54,9 +54,9 @@ struct CommandLineParsingTests {
     /// The locations each coordinate command would touch, in the order its coordinates are written.
     private func locations(parsing arguments: [String]) throws -> [ScreenLocation] {
         switch try DeviceUseCommandLine.parseAsRoot(arguments) {
-        case let tap as TapCommand: [try tap.location.location]
-        case let doubleTap as DoubleTapCommand: [try doubleTap.location.location]
-        case let longPress as LongPressCommand: [try longPress.location.location]
+        case let tap as TapCommand: [try #require(try tap.target.location)]
+        case let doubleTap as DoubleTapCommand: [try #require(try doubleTap.target.location)]
+        case let longPress as LongPressCommand: [try #require(try longPress.target.location)]
         case let pinch as PinchCommand: [try pinch.center.location]
         case let rotate as RotateCommand: [try rotate.center.location]
         case let swipe as SwipeCommand: [try swipe.startLocation, try swipe.endLocation]
@@ -81,10 +81,65 @@ struct CommandLineParsingTests {
     @Test("coordinates are pixels unless --space says otherwise")
     func parsesCoordinatesInPixelsByDefault() throws {
         let tap = try parse(["tap", "509", "818"], as: TapCommand.self)
-        #expect(try tap.location.location == .pixels(x: 509, y: 818))
+        #expect(try tap.target.location == .pixels(x: 509, y: 818))
 
         let normalizedTap = try parse(["tap", "0.5", "0.25", "--space", "normalized"], as: TapCommand.self)
-        #expect(try normalizedTap.location.location == .normalized(x: 0.5, y: 0.25))
+        #expect(try normalizedTap.target.location == .normalized(x: 0.5, y: 0.25))
+    }
+
+    // MARK: - --text
+
+    /// The three commands that touch either a point or a line of text.
+    private static let textTargetCommands = ["tap", "double-tap", "long-press"]
+
+    @Test("tap, double-tap and long-press take --text in place of coordinates", arguments: textTargetCommands)
+    func textTargetCommandsTakeText(command: String) throws {
+        let target: TargetArguments? = switch try DeviceUseCommandLine.parseAsRoot([command, "--text", "设置", "--orientation", "landscape-left"]) {
+        case let tap as TapCommand: tap.target
+        case let doubleTap as DoubleTapCommand: doubleTap.target
+        case let longPress as LongPressCommand: longPress.target
+        default: nil
+        }
+        let parsedTarget = try #require(target)
+        #expect(parsedTarget.text == "设置")
+        #expect(try parsedTarget.location == nil)
+        #expect(try parsedTarget.coordinateFrame.screenOrientation == .landscapeLeft)
+    }
+
+    @Test("coordinates and --text together are a usage error, reported before anything connects", arguments: textTargetCommands)
+    func textAndCoordinatesTogetherIsAUsageError(command: String) {
+        #expect(exitCodeOfParsing([command, "1", "2", "--text", "x"]) == .validationFailure)
+        #expect(exitCodeOfParsing([command, "1", "--text", "x"]) == .validationFailure)
+        #expect {
+            try DeviceUseCommandLine.parseAsRoot([command, "1", "2", "--text", "x"])
+        } throws: { error in
+            DeviceUseCommandLine.message(for: error) == "Give either <x> <y> or --text, not both."
+        }
+    }
+
+    @Test("neither coordinates nor --text, or only one coordinate, is a usage error", arguments: textTargetCommands)
+    func neitherTextNorCoordinatesIsAUsageError(command: String) {
+        #expect(exitCodeOfParsing([command]) == .validationFailure)
+        #expect(exitCodeOfParsing([command, "1"]) == .validationFailure)
+        #expect(exitCodeOfParsing([command, "--text", " "]) == .validationFailure)
+        #expect {
+            try DeviceUseCommandLine.parseAsRoot([command])
+        } throws: { error in
+            DeviceUseCommandLine.message(for: error) == "Give the point to touch as <x> <y>, or the text to touch with --text."
+        }
+    }
+
+    @Test("--language needs --text, and --space only applies to coordinates", arguments: textTargetCommands)
+    func recognitionAndSpaceOptionsBelongToTheirTarget(command: String) throws {
+        #expect(exitCodeOfParsing([command, "1", "2", "--language", "en-US"]) == .validationFailure)
+        #expect(exitCodeOfParsing([command, "--text", "x", "--space", "points"]) == .validationFailure)
+        #expect(exitCodeOfParsing([command, "--text", "x", "--language", "en-US"]) == nil)
+    }
+
+    @Test("pinch and rotate still need coordinates and do not take --text")
+    func pinchAndRotateDoNotTakeText() {
+        #expect(exitCodeOfParsing(["pinch", "--text", "x", "--scale", "2"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["rotate", "--text", "x", "--radians", "1"]) == .validationFailure)
     }
 
     @Test("every coordinate command takes --orientation and reads its coordinates in that orientation", arguments: coordinateCommandArguments)

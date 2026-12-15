@@ -102,9 +102,9 @@ device-use tap 896 66 --orientation landscape-left --device <udid> --screenshot 
 
 ```text
 device-use devices [--json]
-device-use tap <x> <y>
-device-use double-tap <x> <y>                                        two 50 ms touches, 150 ms apart
-device-use long-press <x> <y> [--duration <seconds>]                 default 0.8
+device-use tap <x> <y> | --text <text>                               --text: the middle of that line on screen
+device-use double-tap <x> <y> | --text <text>                        two 50 ms touches, 150 ms apart
+device-use long-press <x> <y> | --text <text> [--duration <seconds>] default 0.8
 device-use swipe <from-x> <from-y> <to-x> <to-y> [--duration <s>]    default 0.3
 device-use drag <from-x> <from-y> <to-x> <to-y> [--hold <s>] [--duration <s>]   defaults 0.5, 1
 device-use pinch <x> <y> --scale <factor> [--duration <s>]           >1 zooms in, <1 zooms out

@@ -358,6 +358,252 @@ struct TextCommandTests {
     }
 }
 
+@Suite("tap, double-tap and long-press --text")
+struct TapTextCommandTests {
+    private static let photosLabel = RecognizedText(
+        string: "照片", confidence: 1, frame: CGRect(x: 300, y: 600, width: 52, height: 28))
+    private static let settingsLabel = RecognizedText(
+        string: "设置", confidence: 0.5, frame: CGRect(x: 100, y: 1103, width: 52, height: 28))
+    /// “设置” on a landscape-left screenshot of the iPhone 11, centered at pixel (1665, 126).
+    private static let landscapeSettingsLabel = RecognizedText(
+        string: "设置", confidence: 1, frame: CGRect(x: 1639, y: 112, width: 52, height: 28))
+
+    /// Where a touch at `location` lands, as the transport receives it.
+    private func touchPoint(_ location: ScreenLocation) throws -> NormalizedPoint {
+        try ScreenGeometry.iPhone11.normalizedPoint(for: location)
+    }
+
+    /// The point of the first touch in `events`, `nil` when there is none.
+    private func firstTouchPoint(_ events: [RecordingInputTransport.Event]) -> NormalizedPoint? {
+        for event in events {
+            if case .touch(let contacts, _, _) = event {
+                return contacts.primary
+            }
+        }
+        return nil
+    }
+
+    /// Runs `arguments` as a command on its own on a session whose screen shows what `recognizer` reads,
+    /// on screenshots from `devicectl`. Returns the error it threw, if any.
+    @discardableResult
+    private func runOnItsOwn(
+        _ arguments: [String],
+        recognizer: RecordingTextRecognizer,
+        transport: RecordingInputTransport,
+        clock: ImmediateClock,
+        devicectl: DevicectlClient = .capturingScreenshots(),
+        recorded: RecordedStreams
+    ) async throws -> (any Error)? {
+        let command = try #require(try DeviceUseCommandLine.parseAsRoot(arguments) as? any InputStep)
+        do {
+            try await performInput(command, to: recorded.streams, clock: clock) {
+                InputSession.recording(transport: transport, clock: clock, devicectl: devicectl, textRecognizer: recognizer)
+            }
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    private func decodedError(_ line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope["error"] as? [String: Any])
+    }
+
+    @Test("tap --text touches the middle of the one line that reads the text, and says which line it was")
+    func tapTextTouchesTheMiddleOfTheLine() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置"],
+            recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]),
+            transport: transport,
+            clock: clock,
+            recorded: recorded)
+
+        #expect(error == nil)
+        let settingsCenter = try touchPoint(.pixels(x: 126, y: 1117))
+        #expect(transport.takeEvents() == [
+            .touch(TouchContacts(primary: settingsCenter), .start, at: .zero),
+            .touch(TouchContacts(primary: settingsCenter), .end, at: .milliseconds(80)),
+            .barrier(at: .milliseconds(80)),
+        ])
+        #expect(recorded.standardOutput == ["Tapped \"设置\" at pixel (126.0, 1117.0) on Test iPhone."])
+    }
+
+    @Test("double-tap and long-press --text touch the middle of the line too", arguments: [
+        (["double-tap", "--text", "设置"], "Double-tapped \"设置\" at pixel (126.0, 1117.0)"),
+        (["long-press", "--text", "设置", "--duration", "1"], "Pressed \"设置\" at pixel (126.0, 1117.0) for 1.0 seconds"),
+    ])
+    func doubleTapAndLongPressTouchTheLine(arguments: [String], expectedDetail: String) async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]))
+        let step = try #require(try DeviceUseCommandLine.parseAsRoot(arguments) as? any InputStep)
+
+        let detail = try await step.perform(on: session)
+
+        #expect(detail == expectedDetail)
+        #expect(firstTouchPoint(transport.takeEvents()) == (try touchPoint(.pixels(x: 126, y: 1117))))
+    }
+
+    @Test("with --orientation, the line on a landscape screenshot is touched where it is in that orientation")
+    func tapTextOnALandscapeScreenshotUsesTheOrientation() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置", "--orientation", "landscape-left"],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            recorded: recorded)
+
+        #expect(error == nil)
+        #expect(firstTouchPoint(transport.takeEvents())
+            == (try touchPoint(.pixels(x: 1665, y: 126, orientation: .landscapeLeft))))
+        #expect(recorded.standardOutput == ["Tapped \"设置\" at pixel (1665.0, 126.0) in landscape-left on Test iPhone."])
+    }
+
+    @Test("a landscape screenshot without --orientation is refused with locationOutOfBounds, and nothing is touched")
+    func landscapeScreenshotWithoutOrientationIsRejected() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(transport.takeEvents().isEmpty)
+        let failure = try decodedError(try #require(recorded.standardOutput.first))
+        #expect(failure["code"] as? String == "locationOutOfBounds")
+        #expect(failure["message"] as? String
+            == "The screenshot is landscape (1792 × 828 pixels); pass --orientation landscape-left or landscape-right.")
+    }
+
+    @Test("an --orientation that disagrees with the screenshot's shape is refused, and nothing is touched")
+    func orientationThatDisagreesWithTheScreenshotIsRejected() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置", "--orientation", "landscape-right"],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]),
+            transport: transport,
+            clock: clock,
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(transport.takeEvents().isEmpty)
+        #expect(recorded.standardError == [
+            "Error: The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-right is a landscape orientation; pass the orientation the device is in.",
+        ])
+    }
+
+    @Test("text no line reads fails with textNotFound, and nothing is touched")
+    func tapTextWithoutMatchSendsNothing() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "通用", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]),
+            transport: transport,
+            clock: clock,
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(transport.takeEvents().isEmpty)
+        let failure = try decodedError(try #require(recorded.standardOutput.first))
+        #expect(failure["code"] as? String == "textNotFound")
+        #expect(failure["message"] as? String == "No text on the screen of Test iPhone reads \"通用\".")
+    }
+
+    @Test("text several lines read fails with multipleTextsMatched listing each, and nothing is touched")
+    func tapTextWithSeveralMatchesSendsNothing() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+        let photosCaption = RecognizedText(
+            string: "照片", confidence: 0.9, frame: CGRect(x: 40, y: 1500, width: 52, height: 28))
+
+        let error = try await runOnItsOwn(
+            ["long-press", "--text", "照片", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, photosCaption]),
+            transport: transport,
+            clock: clock,
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(transport.takeEvents().isEmpty)
+        let failure = try decodedError(try #require(recorded.standardOutput.first))
+        #expect(failure["code"] as? String == "multipleTextsMatched")
+        let message = try #require(failure["message"] as? String)
+        #expect(message.contains("\"照片\" at pixel (326.0, 614.0)"))
+        #expect(message.contains("\"照片\" at pixel (66.0, 1514.0)"))
+    }
+
+    @Test("--language replaces the languages the text is recognized in")
+    func tapTextUsesTheGivenLanguages() async throws {
+        let clock = ImmediateClock()
+        let recognizer = RecordingTextRecognizer(lines: [Self.settingsLabel])
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(),
+            textRecognizer: recognizer)
+        let step = try #require(
+            try DeviceUseCommandLine.parseAsRoot(["tap", "--text", "设置", "--language", "zh-Hans"]) as? any InputStep)
+
+        _ = try await step.perform(on: session)
+
+        #expect(recognizer.requestedLanguages == [[Locale.Language(identifier: "zh-Hans")]])
+        #expect(firstTouchPoint(transport.takeEvents()) == (try touchPoint(.pixels(x: 126, y: 1117))))
+    }
+
+    @Test("a script line can tap text, with the same options as the command")
+    func scriptLineCanTapText() async throws {
+        let script = try InputScript(parsing: """
+            tap --text 设置
+            double-tap --text "照片"
+            """)
+        guard case .input(let tapStep) = try #require(script.steps.first).action else {
+            Issue.record("tap --text did not parse as an input step")
+            return
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]))
+
+        let detail = try await tapStep.perform(on: session)
+
+        #expect(script.steps.count == 2)
+        #expect(detail == "Tapped \"设置\" at pixel (126.0, 1117.0)")
+        #expect(firstTouchPoint(transport.takeEvents()) == (try touchPoint(.pixels(x: 126, y: 1117))))
+    }
+}
+
 private extension Array {
     /// The single element, or `nil` when there are none or several.
     var only: Element? {

@@ -61,7 +61,7 @@ struct InputScriptParsingTests {
         #expect(actionNames == ["tap", "long-press", "swipe", "pinch", "rotate", "button", "type", "key", "paste", "wait"])
 
         let tap = try #require(inputStep(script.steps[0]) as? TapCommand)
-        #expect(try tap.location.location == .pixels(x: 509, y: 818))
+        #expect(try tap.target.location == .pixels(x: 509, y: 818))
         let longPress = try #require(inputStep(script.steps[1]) as? LongPressCommand)
         #expect(longPress.duration == 1.5)
         let swipe = try #require(inputStep(script.steps[2]) as? SwipeCommand)
@@ -83,7 +83,7 @@ struct InputScriptParsingTests {
             """)
 
         let doubleTap = try #require(inputStep(script.steps[0]) as? DoubleTapCommand)
-        #expect(try doubleTap.location.location == .pixels(x: 414, y: 896))
+        #expect(try doubleTap.target.location == .pixels(x: 414, y: 896))
         let drag = try #require(inputStep(script.steps[1]) as? DragCommand)
         #expect(drag.hold == 0.6)
         #expect(drag.duration == 1)
@@ -104,7 +104,7 @@ struct InputScriptParsingTests {
             """)
 
         let tap = try #require(inputStep(script.steps[0]) as? TapCommand)
-        #expect(try tap.location.location == .pixels(x: 900, y: 400, orientation: .landscapeLeft))
+        #expect(try tap.target.location == .pixels(x: 900, y: 400, orientation: .landscapeLeft))
         let swipe = try #require(inputStep(script.steps[1]) as? SwipeCommand)
         #expect(try swipe.startLocation == .normalized(x: 0.9, y: 0.5, orientation: .landscapeRight))
         #expect(try swipe.endLocation == .normalized(x: 0.1, y: 0.5, orientation: .landscapeRight))
@@ -113,7 +113,7 @@ struct InputScriptParsingTests {
             .pixels(x: 300, y: 900, orientation: .portraitUpsideDown), .pixels(x: 528, y: 900, orientation: .portraitUpsideDown),
         ])
         let portraitTap = try #require(inputStep(script.steps[3]) as? TapCommand)
-        #expect(try portraitTap.location.location == .pixels(x: 509, y: 818))
+        #expect(try portraitTap.target.location == .pixels(x: 509, y: 818))
 
         let flatError = try #require(syntaxError("tap 1 2\ntap 900 400 --orientation face-up"))
         #expect(flatError.lineNumber == 2)
