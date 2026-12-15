@@ -1,11 +1,11 @@
-# Draft - 发完输入顺手截图：`--screenshot <path>`
+# 0007 - 发完输入顺手截图：`--screenshot <path>`
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
 - **所属愿景**: 无
-- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`screenshot` 子命令）；同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)（横屏提示复用它）、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)、[截图找字](draft-screen-text-recognition.md)
+- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`screenshot` 子命令）；同批起草的 [横屏坐标换算](0006-landscape-coordinates.md)（横屏提示复用它）、[打开 URL 与卸载 App](0008-open-url-and-uninstall.md)、[截图找字](0009-screen-text-recognition.md)
 - **实现分支 / PR**: `feature/screenshot-after-input`
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“发完输入顺手截图：`--screenshot`”一节与“一次连接执行多步：`run`”一节
 - **网页版**: 同目录同名的 `.html`
@@ -35,7 +35,7 @@
 - **哪些命令有**：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`orientation`。`screenshot` 自己没有；`devices`、`run` 不是步骤，也没有。
 - **两个选项**：`--screenshot <path>` 指定 PNG 的位置，规则与 `screenshot <path>` 相同（文件夹必须已存在，已有文件被覆盖，在连接设备之前检查）；`--screenshot-delay <seconds>` 是动作返回后、截图之前的等待，默认 0.5，可以为 0，负数是用法错误。只写 `--screenshot-delay` 不写 `--screenshot` 也是用法错误。
 - **顺序**：动作照常执行并送达 → 等待 → 截图 → 写文件 → 打印一行结果。
-- **输出**：人读输出在原来那句后接一句，例如 `Tapped pixel (509.0, 818.0) on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.`；`--json` 的 `data` 多一个 `screenshot: {path, pixelWidth, pixelHeight}`，没要截图时不出现这个键。截到横屏图时带上[横屏坐标换算](draft-landscape-coordinates.md)的提示（该提案先落地时）。
+- **输出**：人读输出在原来那句后接一句，例如 `Tapped pixel (509.0, 818.0) on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.`；`--json` 的 `data` 多一个 `screenshot: {path, pixelWidth, pixelHeight}`，没要截图时不出现这个键。截到横屏图时带上[横屏坐标换算](0006-landscape-coordinates.md)的提示（该提案先落地时）。
 - **动作成功、截图失败**：退出码 1，说明里先说动作已经送达，例如 `Error: Tapped pixel (509.0, 818.0), but the screenshot failed: <原因>`，提醒调用方不要重做动作；`--json` 的错误对象多一个 `inputDelivered: true`。动作本身失败时不截图，输出与现在相同。
 - **脚本**：`run` 的每一行也能写这两个选项，截图记在那一步的结果里（人读输出那一行、JSON 的 `steps[]` 元素）。整份脚本照旧先检查后连接，文件夹不存在在第几行就报第几行。
 - **库不变**：库的调用方在同一个会话上接着调 `screenshot()` 就行，本来就没有建会话的开销。
@@ -44,7 +44,7 @@
 
 - **截图不连远程 HID**（让单独的 `screenshot` 从约 1.8 秒降到约 1 秒）：会改变 `InputSession.init` 报 `deviceNotConnected` 的时机，0004 已把它留给常驻进程提案。
 - **常驻进程**：另写提案。
-- **等界面“静止”再截**（连拍比较）：每次多一两秒，效果没把握；需要等文字出现时用[截图找字](draft-screen-text-recognition.md)的 `wait-for-text`。
+- **等界面“静止”再截**（连拍比较）：每次多一两秒，效果没把握；需要等文字出现时用[截图找字](0009-screen-text-recognition.md)的 `wait-for-text`。
 - **一个动作截多张图**：需要时把动作拆开，或写成 `run` 脚本里的 `screenshot` 步骤。
 
 ## 改动地图
@@ -253,3 +253,4 @@ C1. **检查点：真机上带输入的一次完整循环**（已完成） —�
 | 2026-12-15 | 自审第 2 轮：以斜杠结尾的截图路径报用法错误；修正步骤 3 的行号与详细设计的注释 | `--screenshot /tmp/不存在的名字/` 原本能通过检查、到输入送达后才失败；回归测试 `screenshotPathEndingInASlashIsAUsageError` |
 | 2026-12-15 | 自审三轮，第 3 轮 clean；之后又补了空截图路径的用法错误，并把提案、指南里没跟上代码的几处改正 | 第 3 轮的两条建议：空路径会漏过检查（回归测试 `emptyScreenshotPathIsAUsageError`）、文档漂移；这两处修了但没复审 |
 | 2026-12-15 | 实现完成，待用户看过后收尾 | 文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改 |
+| 2026-12-15 | Implemented | 用户试用后决定收尾；编号 0007，与 0006、0008–0010 一起推送到 `main`。配套文档已随实现更新，没有新术语 |

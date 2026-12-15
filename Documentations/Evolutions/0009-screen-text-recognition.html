@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</title>
+<title>0009 - 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,24 +160,23 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0009</span></p>
+  <h1><span class="proposal-number">0009</span> 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
     <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>原文</dt><dd><code>draft-screen-text-recognition.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/screen-text-recognition</code></dd></div>
+    <div><dt>原文</dt><dd><code>0009-screen-text-recognition.md</code></dd></div>
   </dl>
 </header>
 
 <nav class="toc" aria-label="目录">
   <ol>
     <li><a href="#summary">摘要</a></li>
-    <li><a href="#decide">要你定</a></li>
     <li><a href="#proposal">提议方案</a></li>
     <li><a href="#architecture">架构图</a></li>
     <li><a href="#interface">界面原型图</a></li>
@@ -199,29 +198,10 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>摘要</h2>
   <p>device-use 用 macOS 的 Vision 框架识别截图上的文字：<code>find-text</code> 列出屏幕上的文字和位置，<code>tap</code>、<code>double-tap</code>、<code>long-press</code> 可以写 <code>--text "设置"</code> 直接点文字，<code>wait-for-text</code> 等某段文字出现或消失（脚本里同样可用）。<code>paste</code> 加两个可选项：<code>--allow-prompt</code> 认出“允许粘贴”确认框并点掉，<code>--restore-pasteboard</code> 粘贴前存下设备剪贴板、粘贴后原样写回。库加上对应的识别与等待 API。</p>
   <ul>
-    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（读界面走不通的探针结论）；依赖同批起草的 <a href="draft-landscape-coordinates.md">横屏坐标换算</a>（<code>ScreenOrientation</code>）；另见 <a href="draft-screenshot-after-input.md">动作后顺手截图</a>、<a href="draft-open-url-and-uninstall.md">打开 URL 与卸载 App</a></li>
-    <li><strong>配套文档</strong>：待定 —— 落地时登记实现说明 / 使用指南的链接</li>
+    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（读界面走不通的探针结论）；依赖同批起草的 <a href="0006-landscape-coordinates.md">横屏坐标换算</a>（<code>ScreenOrientation</code>）；另见 <a href="0007-screenshot-after-input.md">动作后顺手截图</a>、<a href="0008-open-url-and-uninstall.md">打开 URL 与卸载 App</a></li>
+    <li><strong>配套文档</strong>：<a href="../Guides/CommandLineUsage.md">使用指南</a>“截图找字”一节与粘贴、<code>run</code> 两节、<a href="../Internal/CoreDeviceBinding.md">实现说明</a>、<a href="../Glossary.md">术语表</a>“截图找字（text recognition）”</li>
     <li><strong>网页版</strong>：同目录同名的 <code>.html</code></li>
   </ul>
-</section>
-
-<section id="decide">
-  <h2>要你定</h2>
-  <div class="callout callout-warning">
-    <p class="callout-title">两个检查点要往真机发输入，实现时先征得用户同意</p>
-    <ol>
-      <li>C1：真机上按文字点击与等待。</li>
-      <li>C2：真机上的粘贴确认框与剪贴板恢复——还会改动设备剪贴板。</li>
-    </ol>
-  </div>
-  <div class="callout callout-note">
-    <p class="callout-title">标为【推测】、留到 C2 核实的几条</p>
-    <ul>
-      <li>繁中、日、韩的“允许”按钮文字为“允許貼上”“ペーストを許可”“붙여넣기 허용”，没有在真机上看到过。</li>
-      <li>标为机密的内容（如密码管理器复制的密码）可能不被传输。</li>
-      <li>恢复后的内容来源变成 <code>dtpasteboardd</code>，设备主人之后在别的 App 里粘贴可能也会看到确认框。</li>
-    </ul>
-  </div>
 </section>
 
 <section id="proposal">
@@ -658,7 +638,7 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
 <section id="steps">
   <h2>落地步骤</h2>
   <details>
-    <summary>1. 识别与匹配 —— 改动地图第 1–6 行</summary>
+    <summary>1. 识别与匹配（已完成） —— 改动地图第 1–6 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：无</li>
@@ -674,12 +654,12 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：<code>queued-build swift test --filter TextRecognitionTests</code> → 退出码 0；再用实验截图 <code>/tmp/spikes/vision-ocr/screen-1.png</code> 跑一次库函数（临时测试代码，不提交），App 名称全部认出</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test --filter TextRecognitionTests</code> → 退出码 0（13 个测试，现画的中英文图片）；临时验收读实验截图（不提交）→ 31 行，16 个 App 名称逐字认出，“设置”(126, 1117)，0.57 秒。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>2. 会话里的找字与等待 —— 第 7–10 行</summary>
+    <summary>2. 会话里的找字与等待（已完成） —— 第 7–10 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1</li>
@@ -694,12 +674,12 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：<code>queued-build swift test --filter InputSessionTextTests</code> → 退出码 0（只有单元测试）</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test --filter InputSessionTextTests</code> → 退出码 0（13 个测试：唯一命中、未找到、多处命中逐行列出、等出现与消失、零超时也试一次、两种超时、负数超时的 exit test）；写实现前编译失败。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>3. <code>find-text</code> —— 第 11、12、14、15 行</summary>
+    <summary>3. <code>find-text</code>（已完成） —— 第 11、12、14、15 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
@@ -713,12 +693,12 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：真机、不发输入：<code>device-use find-text --device &lt;udid&gt;</code> → 退出码 0，主屏幕的 App 名称都在列表里；<code>device-use find-text 设置 --device &lt;udid&gt; --json</code> → 一条结果，中心在设置图标下方的文字上</li>
-        <li>证据：</li>
+        <li>证据：真机、不发输入：<code>device-use find-text --device &lt;udid&gt; --screenshot /tmp/…/home.png</code> → 退出码 0，<code>Found 31 lines of text</code>，主屏幕 18 个名称都在；<code>find-text 设置 --json</code> → 一条，中心 (125.92, 1116.55) 落在“设置”二字上；<code>find-text 不存在的文字</code> → 退出码 1，<code>textNotFound</code>；首次运行 28.5 秒（冷启动），之后约 2 秒。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>4. <code>tap</code>、<code>double-tap</code>、<code>long-press</code> 的 <code>--text</code> —— 第 12、13、15 行</summary>
+    <summary>4. <code>tap</code>、<code>double-tap</code>、<code>long-press</code> 的 <code>--text</code>（已完成） —— 第 12、13、15 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 3</li>
@@ -732,12 +712,12 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：<code>device-use tap 1 2 --text x</code> → 退出码 64；单元测试覆盖点击位置（真机见 C1）</li>
-        <li>证据：</li>
+        <li>证据：<code>device-use tap 1 2 --text x</code> → 退出码 64，<code>Give either &lt;x&gt; &lt;y&gt; or --text, not both.</code>；<code>TapTextCommandTests</code> 覆盖点击行中心、横屏换算、横屏未写方向与横竖不一致被拒、零处与多处命中都不发输入、脚本行；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>5. <code>wait-for-text</code> —— 第 11、14、15 行</summary>
+    <summary>5. <code>wait-for-text</code>（已完成） —— 第 11、14、15 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
@@ -750,22 +730,22 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：真机、不发输入（主屏幕）：<code>device-use wait-for-text 设置 --timeout 5 --device &lt;udid&gt;</code> → 退出码 0；<code>device-use wait-for-text 不存在的文字 --timeout 3 --device &lt;udid&gt;</code> → 退出码 1、<code>textNotFound</code>，耗时不少于 3 秒</li>
-        <li>证据：</li>
+        <li>证据：主屏幕上 <code>wait-for-text 设置 --timeout 5</code> → 退出码 0，<code>Found "设置" … after 1.56 seconds</code>（2.45 秒）；<code>wait-for-text 不存在的文字 --timeout 3</code> → 退出码 1，<code>textNotFound</code>，墙钟 4.01 秒；全部测试退出码 0。第一次跑时设备熄屏、截图全黑，按 Home 唤醒后补跑。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C1. 检查点：真机上按文字点击与等待</summary>
+    <summary>C1. 检查点：真机上按文字点击与等待（已完成）</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 3–5。<strong>要往真机发输入，实现时先征得用户同意。</strong></li>
-        <li>验收：<code>device-use run --device &lt;udid&gt;</code> 跑 <code>button home</code> / <code>tap --text 设置</code> / <code>wait-for-text 通用 --timeout 5</code> / <code>button home</code> 四行 → 退出码 0，第三步给出“通用”的位置</li>
-        <li>证据：</li>
+        <li>验收：<code>device-use run --device &lt;udid&gt;</code> 跑 <code>launch com.apple.Preferences --terminate-existing</code> / <code>wait-for-text 通用 --timeout 5</code> / <code>tap --text 通用</code> / <code>wait-for-text 关于本机 --timeout 5</code> / <code>button home</code> 五行 → 退出码 0，第四步给出“关于本机”的位置</li>
+        <li>证据：上面的五行脚本 → 退出码 0，<code>Tapped "通用" at pixel (190.0, 1297.0)</code>、<code>Found "关于本机" … after 1.85 seconds</code>，共 6.9 秒。原定的 <code>tap --text 设置</code>（主屏幕图标下的名字）点了没反应、设置没打开，见决策日志；另发现识别模型闲置后会再次冷启动（一次 <code>wait-for-text</code> 用了 27.6 秒）。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>6. <code>paste --allow-prompt</code> —— 第 16、19、20 行</summary>
+    <summary>6. <code>paste --allow-prompt</code>（已完成） —— 第 16、19、20 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
@@ -778,12 +758,12 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：单元测试（识别器替身给出确认框的几行）；真机见 C2</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test</code> → 退出码 0：库层 12 个粘贴测试（含五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、无框不读屏）与命令层 5 个测试；写实现前缺 <code>paste(_:options:)</code> 编译失败。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>7. <code>paste --restore-pasteboard</code> —— 第 16–20 行</summary>
+    <summary>7. <code>paste --restore-pasteboard</code>（已完成） —— 第 16–20 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 6</li>
@@ -796,22 +776,22 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：单元测试（devicectl 替身记录调用顺序）；真机见 C2</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test</code> → 退出码 0：<code>InputSessionPasteboardRestoreTests</code> 核对存档在任何输入之前、写回在点允许之后、框还在时不写回、四种失败下都释放 Mac 剪贴板（去掉释放的变异检查让 4 个测试失败）；命令层 5 个测试。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C2. 检查点：真机上的粘贴确认框与剪贴板恢复</summary>
+    <summary>C2. 检查点：真机上的粘贴确认框与剪贴板恢复（已完成，图片与机密内容未测）</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 6、7。<strong>要往真机发输入并改动设备剪贴板，实现时先征得用户同意。</strong></li>
         <li>验收：先用 <code>devicectl device pasteboard transfer to</code> 从一个准备好的 Mac 剪贴板给设备放一段文字加一张图片，<code>devicectl device pasteboard info</code> 记下项目与类型；在备忘录的新备忘录里 <code>paste "你好" --allow-prompt --restore-pasteboard</code> → 截图里出现“你好”，输出说明遇到并点掉了确认框；再 <code>pasteboard info</code> → 与先前的项目与类型相同。另试一次不写 <code>--allow-prompt</code> 只写 <code>--restore-pasteboard</code>，确认框在时输出说明没有恢复。核实机密类型与“恢复后来源变成 dtpasteboardd”两条推测。</li>
-        <li>证据：</li>
+        <li>证据：iPhone 11、Safari 地址栏（全选后粘贴）：先用 <code>devicectl device pasteboard copy</code> 放入标记文字（一项、三种文本类型）；<code>paste "你好" --allow-prompt --restore-pasteboard --json</code> → 退出码 0，<code>promptAppeared</code>、<code>promptAllowed</code>、<code>pasteboardRestored</code> 都为 true，截图里地址栏是“你好”，之后 <code>pasteboard paste</code> 读回标记文字、<code>pasteboard info</code> 仍是同样三种类型（5.8 秒）。只写 <code>--restore-pasteboard</code> → 退出码 0，<code>left the paste prompt waiting without restoring the pasteboard</code>，<code>find-text 粘贴</code> 看到确认框，剪贴板里是粘贴的文字；最后 <code>tap --text 不允许粘贴</code> 关掉。没测：图片等非文字内容（准备它要动 Mac 自己的剪贴板）、机密类型、恢复后的来源是否变成 dtpasteboardd。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>8. 文档、skill 与版本 —— 第 21–27 行</summary>
+    <summary>8. 文档、skill 与版本（已完成） —— 第 21–27 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：C1、C2</li>
@@ -823,7 +803,7 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           </ul>
         </li>
         <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 的 description 少于 1024 个字符、不含尖括号；skill 里的命令对照 <code>--help</code> 核对过</li>
-        <li>证据：</li>
+        <li>证据：<code>claude-isolated plugin validate</code> 两条 → 退出码 0；<code>device-use --version</code> → 0.8.0，两份 <code>plugin.json</code> 都是 0.8.0；skill 的 description 999 个字符；新增 <code>skillErrorTableListsEveryErrorCode</code>（从源码读错误码，改文档前缺三个新码而失败）；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
@@ -831,12 +811,35 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <ul>
+    <li>最终验证：<code>queued-build swift test</code> → 退出码 0；<code>claude-isolated plugin validate</code> 两条都通过。</li>
+    <li>真机（iPhone 11，iOS 27.2.1）：<code>find-text</code> 认出主屏幕 18 个名称；设置 App 里“启动 → 等‘通用’→ 点‘通用’→ 等‘关于本机’→ Home”五步脚本 6.9 秒跑完；Safari 地址栏里自动点掉“允许粘贴”并恢复剪贴板，见 C1、C2。</li>
+  </ul>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>操作</th><th>耗时（秒）</th></tr></thead>
+    <tbody>
+      <tr><td>识别一张 828 × 1792 截图（热）</td><td class="numeric">0.4–0.6</td></tr>
+      <tr><td><code>find-text</code>（含建会话、截图）</td><td class="numeric">约 2</td></tr>
+      <tr><td>冷启动后的第一次识别</td><td class="numeric">27–30</td></tr>
+      <tr><td><code>paste --allow-prompt --restore-pasteboard</code>（遇到确认框）</td><td class="numeric">5.8</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout callout-warning">
+    <p class="callout-title">与预期不符</p>
+    <p>主屏幕图标下的名字点了没反应；识别模型闲置后会再次冷启动；见决策日志。</p>
+  </div>
+  <div class="callout callout-note">
+    <p class="callout-title">没做的验证</p>
+    <p>图片等非文字内容的剪贴板恢复、机密类型、繁中日韩的按钮文字、@3x 机型上的放大阈值。</p>
+  </div>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
   <ul>
+    <li><strong>按文字偏移点击</strong>（如 <code>tap --text 设置 --offset 0,-90</code>）：主屏幕图标下的名字不响应点按，要点它上方的图标；现在只能读出坐标后自己减。</li>
     <li><strong>按序号挑选多处命中</strong>（<code>--index</code>）与<strong>按图标找</strong>：见非目标，有需求再加。</li>
     <li><strong>@3x 机型上是否也需要放大</strong>：本次只在 @2x 的 iPhone 11 上做了实验；手边的 @3x 设备连上后再测，必要时调整阈值。</li>
   </ul>
@@ -845,7 +848,7 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>7 条，最近一条：多处命中时报错，不按序号挑</summary>
+    <summary>32 条，最近一条：Implemented</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -858,6 +861,31 @@ Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH'
           <tr><td class="numeric">2026-12-15</td><td>恢复剪贴板走 <code>devicectl pasteboard transfer</code>，不加私有接口</td><td>用户要求先看私有接口能否解决；私有的 <code>PasteboardSnapshot</code> 能做完整快照，但 <code>devicectl</code> 的 <code>transfer</code> 已经公开同一能力，写到专用名字的 Mac 剪贴板即可，不必再加一个桩模块</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>恢复剪贴板从“打开 URL 与卸载 App”提案移到这里</td><td>确认框还在时恢复会让 App 粘进旧内容，必须先靠找字确认没有框</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>多处命中时报错，不按序号挑</td><td>让调用方用坐标或更长的文字明确指定，避免点到错的那一处</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>用户批准，开始实现</td><td>状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>同一行的判定：两行中心的垂直距离小于较矮那行高度的一半；匹配只折叠大小写与全半角、去空白，不去变音符</td><td>实现第 1 步时定的细节，提案没写到</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>等待时两次读屏间隔 250 毫秒；<code>waitForText</code> 遇到多处命中立即报错，<code>waitForTextToDisappear</code> 把多处命中算作仍在；负数超时是编程错误</td><td>实现第 2 步时定的细节：多处命中再等也不会变成唯一；超时判定保证最后一次尝试在到点时开始</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>库里加 <code>package</code> 级的 <code>InputSession.readTextOnScreen(languages:)</code>（截图加识别结果），<code>locateText</code> 等经它读屏</td><td><code>find-text</code> 与 <code>tap --text</code> 都要同时拿到截图（保存、判断横屏、换算）与识别结果；不扩大公开 API</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>--orientation</code> 拆成 <code>ScreenOrientationOption</code>，<code>CoordinateFrameOptions</code> 嵌套它；<code>find-text</code> 只带 <code>--orientation</code>，不带 <code>--space</code> 与 <code>--screenshot-delay</code></td><td><code>find-text</code> 只读屏、不发输入；它的 <code>--screenshot</code> 是“保存所读的那张图”</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>find-text</code> 的 <code>--orientation</code> 与截图横竖不一致时报 <code>locationOutOfBounds</code>；不写方向而截图是横屏时照截图像素列出并附横屏提示；给了文字而命中多行时全部列出、退出码 0</td><td>不一致时换算会悄悄算错；只有点击与等待需要唯一命中</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>新命令随实现写进 skill 与 README 的命令清单，完整说明仍在第 8 步</td><td>项目规定命令变化与 skill 同一个提交；<code>AgentPluginTests</code> 检查清单完整</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>点击命令的输出写识别到的那一行原文（如 <code>Tapped "设置" at pixel (126.0, 1117.0)</code>）；先查方向再匹配；<code>--language</code> 要配 <code>--text</code>，<code>--text</code> 不能配非像素的 <code>--space</code></td><td>只靠包含命中时看得出点的是哪一行；横竖不一致时不论文字在不在都先报出</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>wait-for-text</code> 不带 <code>--orientation</code>，报截图像素；<code>--timeout</code> 可为 0（只读一次）；用会话时钟计时</td><td>它只报告不点击；时钟可注入，测试能精确断言用时</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>RecognizedText.location(orientation:)</code> 取整到整数像素</td><td>真机输出出现 <code>pixel (125.92499983982142, …)</code>；点按用不上亚像素精度；回归测试 <code>locationIsRoundedToWholePixels</code></td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>C1 改为在设置 App 里点“通用”</td><td>真机上点主屏幕图标下的名字“设置”没有打开 App（点图标本身可以，见“动作后顺手截图”提案的 C1），这些名字不是可点的控件；不为此扩大范围，文档写明主屏幕上用 <code>launch</code> 或点图标，偏移点击列入后续项</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>RecognizedText.description</code> 也用取整后的位置</td><td><code>wait-for-text</code> 与多处命中的报错经它输出，真机上仍打出长小数；回归断言加在 <code>locationIsRoundedToWholePixels</code></td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>识别模型闲置一阵后会再次冷启动（约 27 秒），不只开机后第一次</td><td>第 5 步与 C1 都遇到；文档要提醒，<code>wait-for-text</code> 的“至少试一次”正好兜住它</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>确认框在横屏截图上、或多行都是按钮文字时报错且什么都不点；看到确认框之后的失败说明都以“The text was written to the pasteboard and Command-V was sent”开头</td><td>库拿不到界面方向，按竖屏换算会点错；防止调用方重复粘贴</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>--json</code> 只在带 <code>--allow-prompt</code> 时多一个 <code>pasteOutcome</code></td><td>与 <code>landscape</code>、<code>texts</code> 的写法一致</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>库直接 import AppKit 释放专用剪贴板，释放写在 <code>defer</code> 里；三种失败（存档、读屏、写回）各有说明，写明剪贴板此刻的状态</td><td>正常、抛错、取消都会释放；调用方知道剪贴板里是什么</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>只写 <code>--restore-pasteboard</code> 时只认确认框、不点；框还在时结果写“left the paste prompt waiting without restoring the pasteboard”</td><td>不替调用方点允许；脚本只打印这一句，所以写进主句</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>C2 只用文字内容核实恢复</td><td>给设备剪贴板放图片要先写 Mac 剪贴板（或写一个专用剪贴板的小程序），不碰用户的 Mac 剪贴板就做不了；多类型、多项内容的完整性留作推测，写进使用指南的已知限制</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>skill 建议每次 <code>paste</code> 都带 <code>--allow-prompt</code>，设备不是明确可随便用的测试机时再加 <code>--restore-pasteboard</code></td><td>前者省掉一轮截图和算坐标；后者多约 1 秒，只在要保住主人剪贴板时值得</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 1 轮：存档后写剪贴板或发 Command-V 失败时先写回再报错；带恢复时没看到确认框就 0.5 秒后再读一次屏，两次都没有才写回；<code>RecognizedText.==</code> 的参数不缩写；库的找字与等待接口拦下空文字</td><td>前两条防止主人的剪贴板丢失、旧内容被晚弹出的确认框粘进去（回归测试 <code>failedCommandVRestoresThePasteboard</code>、<code>latePromptKeepsThePastedText</code> 等）；倒置 iPad 与空剪贴板两条记为不修</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>--json</code> 的 <code>pasteOutcome</code> 在带 <code>--allow-prompt</code> 或 <code>--restore-pasteboard</code> 任一个时都输出，<code>pasteboardRestored</code> 只在带恢复时出现</td><td>第 7 步加恢复时扩大了第 6 步那条的范围；此前“只在带 <code>--allow-prompt</code> 时”一行已不成立</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 2 轮：粘贴的文字本身含 <code>dtpasteboardd</code> 时，还要看到“允许”按钮那一行才算有确认框；实现说明写明 Ctrl-C 中断时专用剪贴板不会释放</td><td>否则这类文字上屏后会被当成确认框，带恢复时主人剪贴板丢失（回归测试 <code>pastedTextNamingTheServiceIsNotThePrompt</code>）；“V 键按下后抬起失败”一条记为不修</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审三轮，第 3 轮 clean；之后对粘贴文字的检查改为与屏幕一侧同样去空白、不分大小写与全半角，使用指南补上这条例外与 <code>--language</code> 的静默忽略</td><td>第 3 轮的两条建议；回归测试 <code>pastedTextNamingTheServiceLooselyIsNotThePrompt</code>；这处修了但没复审</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实现完成，待用户看过后收尾</td><td>文档判断：使用指南、实现说明、术语表、README、skill 已随实现更新；新术语“截图找字”已进术语表</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>Implemented</td><td>用户试用后决定收尾；编号 0009，与 0006–0008、0010 一起推送到 <code>main</code>。配套文档与术语表（“截图找字”）已随实现更新</td></tr>
         </tbody>
       </table>
       </div>

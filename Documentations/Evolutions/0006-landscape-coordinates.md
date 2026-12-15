@@ -1,11 +1,11 @@
-# Draft - 横屏截图上读的坐标由 device-use 自己换算
+# 0006 - 横屏截图上读的坐标由 device-use 自己换算
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
 - **所属愿景**: 无
-- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（留下的后续项）；同批起草的 [动作后顺手截图](draft-screenshot-after-input.md)、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)、[截图找字](draft-screen-text-recognition.md)（依赖本提案的 `ScreenOrientation`）
+- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（留下的后续项）；同批起草的 [动作后顺手截图](0007-screenshot-after-input.md)、[打开 URL 与卸载 App](0008-open-url-and-uninstall.md)、[截图找字](0009-screen-text-recognition.md)（依赖本提案的 `ScreenOrientation`）；[0010 自动判断界面方向](0010-automatic-orientation.md)（把本提案的显式参数改为默认自动）
 - **实现分支 / PR**: `feature/landscape-coordinates`
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”一节的“横屏截图上的坐标带 `--orientation`”、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“normalized coordinates”
 - **网页版**: 同目录同名的 `.html`
@@ -264,7 +264,7 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
 ## 后续项
 
 - **`run` 脚本出错时的用法提示**：显示的是 `Usage: device-use <subcommand>`，不是 `run` 的用法；本提案之前就如此，与横屏无关。
-- **自动判断方向**：C1 证实显示器的 `currentOrientation` 跟着界面转（Safari 横屏 `rot270` / `rot90`，不转屏的主屏幕保持 `rot0`），而会话启动时已经读了它（`ScreenGeometry.rotationFromNativeOrientation`）。据此可以加 `--orientation auto` 甚至改成默认，不增加耗时；本提案按用户决定只做显式传参，另写提案。
+- **自动判断方向**：C1 证实显示器的 `currentOrientation` 跟着界面转（Safari 横屏 `rot270` / `rot90`，不转屏的主屏幕保持 `rot0`）。本提案按用户决定只做显式传参；自动判断已由 [0010 自动判断界面方向](0010-automatic-orientation.md) 实现，命令行不写 `--orientation` 时默认按界面当前方向换算。
 
 ## 决策日志
 
@@ -286,3 +286,4 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
 | 2026-12-15 | 分步提交照常快进进 `main`，不压成一个提交 | 审查指出代码与 skill、文档不在同一个提交；收尾流程禁止 squash，`main` 一直是线性历史，沿用 0003、0004 的做法，裁决记在 `Documentations/Internal/ReviewRulings.md`，请用户定以后是否改 |
 | 2026-12-15 | 自审两轮，第 2 轮 clean | 第 1 轮 4 条（修 3 条、1 条改为沿用既有做法），第 2 轮只有一条措辞建议，记为不修 |
 | 2026-12-15 | 实现完成，待用户看过后收尾 | 文档判断：使用指南、实现说明、术语表、README、skill 已随实现更新；没有新术语 |
+| 2026-12-15 | Implemented | 用户试用后决定收尾；编号 0006，与 0007–0010 一起推送到 `main`。配套文档与术语表已随实现更新，落地时不用再补；“自动判断方向”这条后续项已由 0010 实现 |

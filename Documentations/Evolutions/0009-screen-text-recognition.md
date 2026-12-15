@@ -1,11 +1,11 @@
-# Draft - 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板
+# 0009 - 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
 - **所属愿景**: 无
-- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（读界面走不通的探针结论）；依赖同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)（`ScreenOrientation`）；另见 [动作后顺手截图](draft-screenshot-after-input.md)、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)
+- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（读界面走不通的探针结论）；依赖同批起草的 [横屏坐标换算](0006-landscape-coordinates.md)（`ScreenOrientation`）；另见 [动作后顺手截图](0007-screenshot-after-input.md)、[打开 URL 与卸载 App](0008-open-url-and-uninstall.md)
 - **实现分支 / PR**: `feature/screen-text-recognition`
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图找字”一节与粘贴、`run` 两节、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“截图找字（text recognition）”
 - **网页版**: 同目录同名的 `.html`
@@ -442,3 +442,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复**（已完成，
 | 2026-12-15 | 自审第 2 轮：粘贴的文字本身含 `dtpasteboardd` 时，还要看到“允许”按钮那一行才算有确认框；实现说明写明 Ctrl-C 中断时专用剪贴板不会释放 | 否则这类文字上屏后会被当成确认框，带恢复时主人剪贴板丢失（回归测试 `pastedTextNamingTheServiceIsNotThePrompt`）；“V 键按下后抬起失败”一条记为不修 |
 | 2026-12-15 | 自审三轮，第 3 轮 clean；之后对粘贴文字的检查改为与屏幕一侧同样去空白、不分大小写与全半角，使用指南补上这条例外与 `--language` 的静默忽略 | 第 3 轮的两条建议；回归测试 `pastedTextNamingTheServiceLooselyIsNotThePrompt`；这处修了但没复审 |
 | 2026-12-15 | 实现完成，待用户看过后收尾 | 文档判断：使用指南、实现说明、术语表、README、skill 已随实现更新；新术语“截图找字”已进术语表 |
+| 2026-12-15 | Implemented | 用户试用后决定收尾；编号 0009，与 0006–0008、0010 一起推送到 `main`。配套文档与术语表（“截图找字”）已随实现更新 |

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 发完输入顺手截图：--screenshot &lt;path&gt;</title>
+<title>0007 - 发完输入顺手截图：--screenshot &lt;path&gt;</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,29 +160,30 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 发完输入顺手截图：<code>--screenshot &lt;path&gt;</code></h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0007</span></p>
+  <h1><span class="proposal-number">0007</span> 发完输入顺手截图：<code>--screenshot &lt;path&gt;</code></h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
     <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>配套文档</dt><dd>待定 —— 落地时登记实现说明 / 使用指南的链接</dd></div>
-    <div><dt>原文</dt><dd><code>draft-screenshot-after-input.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/screenshot-after-input</code></dd></div>
+    <div><dt>配套文档</dt><dd><a href="../Guides/CommandLineUsage.md">使用指南</a>“发完输入顺手截图：<code>--screenshot</code>”一节与“一次连接执行多步：<code>run</code>”一节</dd></div>
+    <div><dt>原文</dt><dd><code>0007-screenshot-after-input.md</code></dd></div>
+    <div><dt>网页版</dt><dd>同目录同名的 <code>.html</code></dd></div>
   </dl>
-  <p class="eyebrow">关联提案：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（<code>screenshot</code> 子命令）；同批起草的 <a href="draft-landscape-coordinates.md">横屏坐标换算</a>（横屏提示复用它）、<a href="draft-open-url-and-uninstall.md">打开 URL 与卸载 App</a>、<a href="draft-screen-text-recognition.md">截图找字</a></p>
+  <p class="eyebrow">关联提案：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（<code>screenshot</code> 子命令）；同批起草的 <a href="0006-landscape-coordinates.md">横屏坐标换算</a>（横屏提示复用它）、<a href="0008-open-url-and-uninstall.md">打开 URL 与卸载 App</a>、<a href="0009-screen-text-recognition.md">截图找字</a></p>
 </header>
 
 <nav class="toc" aria-label="目录">
   <ol>
     <li><a href="#summary">摘要</a></li>
-    <li><a href="#motivation">动机</a></li>
-    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#architecture">架构图</a></li>
     <li><a href="#interface">界面原型图</a></li>
     <li><a href="#map">改动地图</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#design">详细设计</a></li>
     <li><a href="#research">前期调研</a></li>
     <li><a href="#impact">影响</a></li>
@@ -198,36 +199,6 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="summary">
   <h2>摘要</h2>
   <p>除 <code>screenshot</code> 以外，每个能作为脚本步骤的命令（触摸、按键、键盘、粘贴、App 控制、方向）都加 <code>--screenshot &lt;path&gt;</code>：动作送达后等 <code>--screenshot-delay</code> 秒（默认 0.5），在同一条连接上截一张全分辨率 PNG。agent 的“操作 → 截图”从两条命令、两轮工具调用变成一条，省掉一次约 1 秒的建会话。</p>
-</section>
-
-<section id="motivation">
-  <h2>动机</h2>
-  <ul>
-    <li><strong>agent 的每一步都是两条命令。</strong> skill 规定的循环是“截图 → 算坐标 → 操作 → 再截图”（<code>SKILL.md</code> 第 2 节），操作和再截图各是一条命令、各建一次会话。2026-12-15 在 iPhone 11 上实测 <code>device-use screenshot</code> 单独一条要 1.83 秒（截图本身约 0.84 秒，见 0004 前期调研），其余是建会话；操作命令同样约 1 秒。</li>
-    <li><strong>两条命令对 agent 是两轮工具调用。</strong> 每轮都要模型重新读上下文再发下一条，比命令本身的耗时更贵。skill 还让 agent 在两条之间自己 <code>sleep 1</code> 等动画。</li>
-    <li><strong>常驻进程能根治，但工作量是这个的几倍</strong>（0003 决策日志：“要管启停、闲置退出、断线重连与多设备，工作量约两三倍”）。顺手截图只碰命令行，先拿到大部分收益。</li>
-  </ul>
-</section>
-
-<section id="proposal">
-  <h2>提议方案</h2>
-  <ul>
-    <li><strong>哪些命令有</strong>：<code>tap</code>、<code>double-tap</code>、<code>long-press</code>、<code>swipe</code>、<code>drag</code>、<code>pinch</code>、<code>rotate</code>、<code>touch</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code>、<code>install</code>、<code>launch</code>、<code>terminate</code>、<code>orientation</code>。<code>screenshot</code> 自己没有；<code>devices</code>、<code>run</code> 不是步骤，也没有。</li>
-    <li><strong>两个选项</strong>：<code>--screenshot &lt;path&gt;</code> 指定 PNG 的位置，规则与 <code>screenshot &lt;path&gt;</code> 相同（文件夹必须已存在，已有文件被覆盖，在连接设备之前检查）；<code>--screenshot-delay &lt;seconds&gt;</code> 是动作返回后、截图之前的等待，默认 0.5，可以为 0，负数是用法错误。只写 <code>--screenshot-delay</code> 不写 <code>--screenshot</code> 也是用法错误。</li>
-    <li><strong>顺序</strong>：动作照常执行并送达 → 等待 → 截图 → 写文件 → 打印一行结果。</li>
-    <li><strong>输出</strong>：人读输出在原来那句后接一句，例如 <code>Tapped pixel (509.0, 818.0) on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.</code>；<code>--json</code> 的 <code>data</code> 多一个 <code>screenshot: {path, pixelWidth, pixelHeight}</code>，没要截图时不出现这个键。截到横屏图时带上<a href="draft-landscape-coordinates.md">横屏坐标换算</a>的提示（该提案先落地时）。</li>
-    <li><strong>动作成功、截图失败</strong>：退出码 1，说明里先说动作已经送达，例如 <code>Error: Tapped pixel (509.0, 818.0), but the screenshot failed: &lt;原因&gt;</code>，提醒调用方不要重做动作；<code>--json</code> 的错误对象多一个 <code>inputDelivered: true</code>。动作本身失败时不截图，输出与现在相同。</li>
-    <li><strong>脚本</strong>：<code>run</code> 的每一行也能写这两个选项，截图记在那一步的结果里（人读输出那一行、JSON 的 <code>steps[]</code> 元素）。整份脚本照旧先检查后连接，文件夹不存在在第几行就报第几行。</li>
-    <li><strong>库不变</strong>：库的调用方在同一个会话上接着调 <code>screenshot()</code> 就行，本来就没有建会话的开销。</li>
-  </ul>
-
-  <h3>非目标</h3>
-  <ul>
-    <li><strong>截图不连远程 HID</strong>（让单独的 <code>screenshot</code> 从约 1.8 秒降到约 1 秒）：会改变 <code>InputSession.init</code> 报 <code>deviceNotConnected</code> 的时机，0004 已把它留给常驻进程提案。</li>
-    <li><strong>常驻进程</strong>：另写提案。</li>
-    <li><strong>等界面“静止”再截</strong>（连拍比较）：每次多一两秒，效果没把握；需要等文字出现时用<a href="draft-screen-text-recognition.md">截图找字</a>的 <code>wait-for-text</code>。</li>
-    <li><strong>一个动作截多张图</strong>：需要时把动作拆开，或写成 <code>run</code> 脚本里的 <code>screenshot</code> 步骤。</li>
-  </ul>
 </section>
 
 <section id="architecture">
@@ -251,7 +222,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
     <!-- performInput -->
     <rect class="box-changed" x="25" y="198" width="470" height="266" rx="6"/>
-    <text x="37" y="217">performInput(_:to:)</text>
+    <text x="37" y="217">performInput(_:to:clock:startSession:)</text>
     <rect class="box-kept" x="40" y="228" width="440" height="28" rx="5"/><text x="50" y="246">InputSession(device:)</text>
     <path class="arrow" d="M 260 256 L 260 270"/>
     <rect class="box-kept" x="40" y="272" width="440" height="28" rx="5"/><text x="50" y="290">step.perform(on: session)</text>
@@ -308,10 +279,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>Sources/DeviceUseCommand/Options.swift</code> · <code>ScreenshotAfterInputOptions</code></td><td><span class="tag tag-added">新增</span></td><td><code>--screenshot</code>、<code>--screenshot-delay</code> 与校验</td><td>十六个命令共用</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/InputStep.swift</code> · <code>InputStep</code>、<code>performInput(_:to:)</code></td><td><span class="tag tag-changed">修改</span></td><td>协议加 <code>screenshotAfterInput</code>（默认 <code>nil</code>）；<code>performInput</code> 动作后按需等待、截图、合并输出</td><td>单条命令的入口</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/CommandOutput.swift</code> · <code>ActionResult</code>、<code>CommandEnvelope.Failure</code>、<code>CommandOutput</code></td><td><span class="tag tag-changed">修改</span></td><td><code>ActionResult.screenshot</code>、<code>Failure.inputDelivered</code>（<code>nil</code> 不输出）；渲染“动作成功、截图失败”</td><td>输出契约</td><td class="numeric">1、2</td></tr>
-      <tr><td><code>Sources/DeviceUseCommand/Commands/*.swift</code>（除 <code>ScreenshotCommand</code>、<code>DevicesCommand</code>、<code>RunCommand</code>）</td><td><span class="tag tag-changed">修改</span></td><td>十六个命令各加 <code>@OptionGroup var screenshotAfterInput</code></td><td>选项出现在每个命令的 <code>--help</code> 里</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/*.swift</code>（除 <code>ScreenshotCommand</code>、<code>DevicesCommand</code>、<code>RunCommand</code>）</td><td><span class="tag tag-changed">修改</span></td><td>十六个命令各加 <code>@OptionGroup var screenshotOptions</code> 与返回它的 <code>screenshotAfterInput</code></td><td>选项出现在每个命令的 <code>--help</code> 里</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Script/ScriptRunner.swift</code> · <code>ScriptRunner</code>、<code>StepResult</code></td><td><span class="tag tag-changed">修改</span></td><td>步骤后按需截图；<code>StepResult.screenshot</code></td><td>脚本里同样可用</td><td class="numeric">2</td></tr>
-      <tr><td><code>Tests/TestingSupport/Fakes/RecordingDevicectl.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>截图替身可返回指定尺寸、可注入失败</td><td>测试“截图失败”分支</td><td class="numeric">1</td></tr>
-      <tr><td><code>Tests/DeviceUseCommandTests/InputStepTests.swift</code>、<code>ScriptRunnerTests.swift</code>、<code>CommandLineParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>输出、失败、脚本、解析用例</td><td>回归保护</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/InputStepTests.swift</code> · <code>TimedScreenshotDevicectl</code>；<code>Tests/DeviceUseCommandTests/TemporaryFolder.swift</code></td><td><span class="tag tag-added">新增</span></td><td>记录截图时刻、可注入失败的替身；测试共用的临时文件夹</td><td>测试等待与“截图失败”分支；现有 <code>RecordingDevicectl</code> 已能返回指定尺寸，没有改</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/InputStepTests.swift</code>、<code>RunCommandTests.swift</code>、<code>CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>输出、失败、脚本、解析用例；超过一天的秒数与文件夹路径的用法错误</td><td>回归保护</td><td class="numeric">1、2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Options.swift</code> · <code>secondsDuration(_:optionName:allowingZero:)</code>、<code>SessionOptions</code>、<code>TouchKeyframeArgument</code>；<code>ScreenshotDestination.swift</code> · <code>init(validating:)</code></td><td><span class="tag tag-changed">修改</span></td><td>秒数上限一天；截图路径本身是文件夹时报用法错误</td><td>自审发现：极大的秒数会让 <code>Duration.seconds(_:)</code> 崩溃，<code>--screenshot</code> 时要到输入送达之后才崩；文件夹路径要到写文件时才失败</td><td class="numeric">自审</td></tr>
       <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“发完输入顺手截图”一节；<code>run</code> 一节注明脚本行可用</td><td>文档与代码同批</td><td class="numeric">3</td></tr>
       <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令概览加两个选项</td><td>同上</td><td class="numeric">3</td></tr>
       <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>第 2 节的循环改为“操作带 <code>--screenshot</code>”，去掉 <code>sleep 1</code>；preflight 最低版本</td><td>agent 用法改变</td><td class="numeric">3</td></tr>
@@ -322,73 +294,105 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   </div>
 </section>
 
+<section id="motivation">
+  <h2>动机</h2>
+  <ul>
+    <li><strong>agent 的每一步都是两条命令。</strong> skill 规定的循环是“截图 → 算坐标 → 操作 → 再截图”（<code>SKILL.md</code> 第 2 节），操作和再截图各是一条命令、各建一次会话。2026-12-15 在 iPhone 11 上实测 <code>device-use screenshot</code> 单独一条要 1.83 秒（截图本身约 0.84 秒，见 0004 前期调研），其余是建会话；操作命令同样约 1 秒。</li>
+    <li><strong>两条命令对 agent 是两轮工具调用。</strong> 每轮都要模型重新读上下文再发下一条，比命令本身的耗时更贵。skill 还让 agent 在两条之间自己 <code>sleep 1</code> 等动画。</li>
+    <li><strong>常驻进程能根治，但工作量是这个的几倍</strong>（0003 决策日志：“要管启停、闲置退出、断线重连与多设备，工作量约两三倍”）。顺手截图只碰命令行，先拿到大部分收益。</li>
+  </ul>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <ul>
+    <li><strong>哪些命令有</strong>：<code>tap</code>、<code>double-tap</code>、<code>long-press</code>、<code>swipe</code>、<code>drag</code>、<code>pinch</code>、<code>rotate</code>、<code>touch</code>、<code>button</code>、<code>type</code>、<code>key</code>、<code>paste</code>、<code>install</code>、<code>launch</code>、<code>terminate</code>、<code>orientation</code>。<code>screenshot</code> 自己没有；<code>devices</code>、<code>run</code> 不是步骤，也没有。</li>
+    <li><strong>两个选项</strong>：<code>--screenshot &lt;path&gt;</code> 指定 PNG 的位置，规则与 <code>screenshot &lt;path&gt;</code> 相同（文件夹必须已存在，已有文件被覆盖，在连接设备之前检查）；<code>--screenshot-delay &lt;seconds&gt;</code> 是动作返回后、截图之前的等待，默认 0.5，可以为 0，负数是用法错误。只写 <code>--screenshot-delay</code> 不写 <code>--screenshot</code> 也是用法错误。</li>
+    <li><strong>顺序</strong>：动作照常执行并送达 → 等待 → 截图 → 写文件 → 打印一行结果。</li>
+    <li><strong>输出</strong>：人读输出在原来那句后接一句，例如 <code>Tapped pixel (509.0, 818.0) on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.</code>；<code>--json</code> 的 <code>data</code> 多一个 <code>screenshot: {path, pixelWidth, pixelHeight}</code>，没要截图时不出现这个键。截到横屏图时带上<a href="0006-landscape-coordinates.md">横屏坐标换算</a>的提示（该提案先落地时）。</li>
+    <li><strong>动作成功、截图失败</strong>：退出码 1，说明里先说动作已经送达，例如 <code>Error: Tapped pixel (509.0, 818.0), but the screenshot failed: &lt;原因&gt;</code>，提醒调用方不要重做动作；<code>--json</code> 的错误对象多一个 <code>inputDelivered: true</code>。动作本身失败时不截图，输出与现在相同。</li>
+    <li><strong>脚本</strong>：<code>run</code> 的每一行也能写这两个选项，截图记在那一步的结果里（人读输出那一行、JSON 的 <code>steps[]</code> 元素）。整份脚本照旧先检查后连接，文件夹不存在在第几行就报第几行。</li>
+    <li><strong>库不变</strong>：库的调用方在同一个会话上接着调 <code>screenshot()</code> 就行，本来就没有建会话的开销。</li>
+  </ul>
+
+  <h3>非目标</h3>
+  <ul>
+    <li><strong>截图不连远程 HID</strong>（让单独的 <code>screenshot</code> 从约 1.8 秒降到约 1 秒）：会改变 <code>InputSession.init</code> 报 <code>deviceNotConnected</code> 的时机，0004 已把它留给常驻进程提案。</li>
+    <li><strong>常驻进程</strong>：另写提案。</li>
+    <li><strong>等界面“静止”再截</strong>（连拍比较）：每次多一两秒，效果没把握；需要等文字出现时用<a href="0009-screen-text-recognition.md">截图找字</a>的 <code>wait-for-text</code>。</li>
+    <li><strong>一个动作截多张图</strong>：需要时把动作拆开，或写成 <code>run</code> 脚本里的 <code>screenshot</code> 步骤。</li>
+  </ul>
+</section>
+
 <section id="design">
   <h2>详细设计</h2>
   <details open>
     <summary>新类型、协议与结果的签名</summary>
     <div class="details-body">
-<pre><code>/// `--screenshot` and `--screenshot-delay`: a screenshot taken after the step's input was delivered.
-struct ScreenshotAfterInputOptions: ParsableArguments {
-    @Option(help: "Save a full-resolution screenshot here after the input was delivered. An existing file is replaced; the folder must exist.")
-    var screenshot: String?
+<pre><code><span class="token-comment">/// `--screenshot` and `--screenshot-delay`: a screenshot taken after the step's input was delivered.</span>
+<span class="token-keyword">struct</span> <span class="token-type">ScreenshotAfterInputOptions</span>: <span class="token-type">ParsableArguments</span> {
+    <span class="token-macro">@Option</span>(help: <span class="token-string">"Save a full-resolution screenshot here after the input was delivered. An existing file is replaced; the folder must exist."</span>)
+    <span class="token-keyword">var</span> screenshot: <span class="token-type">String</span>?
 
-    @Option(name: .customLong("screenshot-delay"), help: "Seconds to wait between the input and the screenshot (default 0.5).")
-    var screenshotDelay: Double?
+    <span class="token-macro">@Option</span>(name: .customLong(<span class="token-string">"screenshot-delay"</span>), help: <span class="token-string">"Seconds to wait between the input and the screenshot (default 0.5)."</span>)
+    <span class="token-keyword">var</span> screenshotDelay: <span class="token-type">Double</span>?
 
-    func validate() throws
-    // --screenshot-delay without --screenshot -&gt; ValidationError
-    // delay must be finite and &gt;= 0
-    // the folder of --screenshot must exist (ScreenshotDestination.validate)
+    <span class="token-keyword">func</span> validate() <span class="token-keyword">throws</span>
+    <span class="token-comment">// --screenshot-delay without --screenshot -&gt; ValidationError</span>
+    <span class="token-comment">// delay must be finite and &gt;= 0</span>
+    <span class="token-comment">// the folder of --screenshot must exist (ScreenshotDestination.validate)</span>
 
-    /// `nil` when no screenshot was asked for.
-    var request: ScreenshotRequest? { get }
+    <span class="token-comment">/// `nil` when no screenshot was asked for.</span>
+    <span class="token-keyword">var</span> request: <span class="token-type">ScreenshotRequest</span>? { <span class="token-keyword">get</span> }
 }
 
-struct ScreenshotRequest: Equatable {
-    var destination: ScreenshotDestination
-    var delay: Duration          // .milliseconds(500) by default
+<span class="token-keyword">struct</span> <span class="token-type">ScreenshotRequest</span>: <span class="token-type">Equatable</span> {
+    <span class="token-keyword">var</span> destination: <span class="token-type">ScreenshotDestination</span>
+    <span class="token-keyword">var</span> delay: <span class="token-type">Duration</span>          <span class="token-comment">// .milliseconds(500) by default</span>
 }
 
-/// Where a screenshot is written, checked before the session starts.
-struct ScreenshotDestination: Equatable {
-    var path: String
-    init(validating path: String) throws    // ValidationError when the folder is missing
-    func capture(from session: InputSession) async throws -&gt; ScreenshotRecord
+<span class="token-comment">/// Where a screenshot is written, checked before the session starts.</span>
+<span class="token-keyword">struct</span> <span class="token-type">ScreenshotDestination</span>: <span class="token-type">Equatable</span> {
+    <span class="token-keyword">var</span> path: <span class="token-type">String</span>
+    <span class="token-keyword">init</span>(validating path: <span class="token-type">String</span>) <span class="token-keyword">throws</span>    <span class="token-comment">// ValidationError when the folder is missing or the path names a folder</span>
+    <span class="token-keyword">func</span> capture(from session: <span class="token-type">InputSession</span>) <span class="token-keyword">async</span> <span class="token-keyword">throws</span> -&gt; <span class="token-type">ScreenshotRecord</span>
 }
 
-/// What a saved screenshot reports, in results and JSON.
-struct ScreenshotRecord: Encodable, Equatable {
-    var path: String
-    var pixelWidth: Int
-    var pixelHeight: Int
+<span class="token-comment">/// What a saved screenshot reports, in results and JSON.</span>
+<span class="token-keyword">struct</span> <span class="token-type">ScreenshotRecord</span>: <span class="token-type">Encodable</span>, <span class="token-type">Equatable</span> {
+    <span class="token-keyword">var</span> path: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> pixelWidth: <span class="token-type">Int</span>
+    <span class="token-keyword">var</span> pixelHeight: <span class="token-type">Int</span>
+    <span class="token-keyword">var</span> landscape: <span class="token-type">Bool</span>          <span class="token-comment">// reported by the result, not encoded inside the screenshot object</span>
 }
 
-protocol InputStep: ParsableCommand {
-    var options: SessionOptions { get }
-    var screenshotAfterInput: ScreenshotAfterInputOptions? { get }   // extension default: nil
-    var readsStandardInput: Bool { get }
-    func perform(on session: InputSession) async throws -&gt; String
+<span class="token-keyword">protocol</span> <span class="token-type">InputStep</span>: <span class="token-type">ParsableCommand</span> {
+    <span class="token-keyword">var</span> options: <span class="token-type">SessionOptions</span> { <span class="token-keyword">get</span> }
+    <span class="token-keyword">var</span> screenshotAfterInput: <span class="token-type">ScreenshotAfterInputOptions</span>? { <span class="token-keyword">get</span> }   <span class="token-comment">// extension default: nil</span>
+    <span class="token-keyword">var</span> readsStandardInput: <span class="token-type">Bool</span> { <span class="token-keyword">get</span> }
+    <span class="token-keyword">func</span> perform(on session: <span class="token-type">InputSession</span>) <span class="token-keyword">async</span> <span class="token-keyword">throws</span> -&gt; <span class="token-type">String</span>
 }
 
-struct ActionResult: Encodable, Equatable {
-    var action: String
-    var device: String
-    var detail: String
-    var screenshot: ScreenshotRecord?      // omitted from JSON when nil
+<span class="token-keyword">struct</span> <span class="token-type">ActionResult</span>: <span class="token-type">Encodable</span>, <span class="token-type">Equatable</span> {
+    <span class="token-keyword">var</span> action: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> device: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> detail: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> landscape: <span class="token-type">Bool</span>?                   <span class="token-comment">// set by screenshot and by --screenshot; omitted when nil</span>
+    <span class="token-keyword">var</span> screenshot: <span class="token-type">ScreenshotRecord</span>?      <span class="token-comment">// omitted from JSON when nil</span>
 }
 
-struct StepResult: Encodable, Equatable {
-    var line: Int
-    var action: String
-    var detail: String
-    var screenshot: ScreenshotRecord?
+<span class="token-keyword">struct</span> <span class="token-type">StepResult</span>: <span class="token-type">Encodable</span>, <span class="token-type">Equatable</span> {
+    <span class="token-keyword">var</span> line: <span class="token-type">Int</span>
+    <span class="token-keyword">var</span> action: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> detail: <span class="token-type">String</span>
+    <span class="token-keyword">var</span> screenshot: <span class="token-type">ScreenshotRecord</span>?
 }
 
-extension CommandEnvelope.Failure {
-    /// Set when the step's input reached the device and only the screenshot after it failed.
-    var inputDelivered: Bool?
+<span class="token-keyword">extension</span> <span class="token-type">CommandEnvelope</span>.<span class="token-type">Failure</span> {
+    <span class="token-comment">/// Set when the step's input reached the device and only the screenshot after it failed.</span>
+    <span class="token-keyword">var</span> inputDelivered: <span class="token-type">Bool</span>?
 }</code></pre>
-      <p><code>performInput</code> 的等待用 <code>ContinuousClock</code>，测试经现有的注入方式换成 <code>ImmediateClock</code>（<code>run</code> 已经这样做）。截图失败的错误包成 <code>ScreenshotAfterInputFailure { actionDetail, underlyingError }</code>，<code>CommandOutput</code> 据此渲染“动作成功、截图失败”的两种输出；错误码取底层错误的码（通常是 <code>devicectlFailed</code>）。</p>
+      <p><code>ScreenshotRequest.capture(afterInputDescribedAs:from:clock:)</code> 先等待再截图，单条命令与脚本共用；任何失败（包括等待被取消）都包成 <code>ScreenshotAfterInputFailure { actionDetail, underlyingError }</code>。<code>CommandOutput.failureFields</code> 一处渲染：错误码取底层错误的码（通常是 <code>devicectlFailed</code>），说明写 <code>&lt;动作&gt;, but the screenshot failed: &lt;原因&gt;</code>，<code>inputDelivered</code> 为 <code>true</code>。脚本里截图失败时这一步不计入 <code>completedSteps</code>，人读输出照旧是 <code>Error: line N: … (M of K steps ran.)</code>。时钟由调用方注入，测试用 <code>ImmediateClock</code>。</p>
     </div>
   </details>
 </section>
@@ -432,7 +436,7 @@ extension CommandEnvelope.Failure {
 <section id="steps">
   <h2>落地步骤</h2>
   <details>
-    <summary>1. 单条命令的 <code>--screenshot</code> —— 改动地图第 1–6、8、9 行</summary>
+    <summary>1. 单条命令的 <code>--screenshot</code>（已完成） —— 改动地图第 1–6、8、9 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：无</li>
@@ -448,12 +452,12 @@ extension CommandEnvelope.Failure {
           </ul>
         </li>
         <li>验收：真机、不发输入：<code>time device-use orientation --device &lt;udid&gt; --screenshot /tmp/after.png</code> → 退出码 0，<code>sips -g pixelWidth -g pixelHeight /tmp/after.png</code> 为 828 × 1792，总耗时小于分开执行 <code>device-use orientation</code> 与 <code>device-use screenshot</code> 两条之和</li>
-        <li>证据：</li>
+        <li>证据：<code>device-use orientation --device &lt;udid&gt; --screenshot /tmp/after.png</code> → 退出码 0，<code>Saved the screenshot (828 × 1792 pixels)</code>，<code>sips</code> 核对 828 × 1792；合并命令 2.35–2.49 秒（默认 0.5 秒等待；<code>--screenshot-delay 0</code> 时 1.81–1.89 秒），分开跑 <code>orientation</code> 加 <code>screenshot</code> 2.5–2.6 秒；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>2. 截图失败与脚本里的截图 —— 第 5、7、9 行</summary>
+    <summary>2. 截图失败与脚本里的截图（已完成） —— 第 5、7、9 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1</li>
@@ -471,12 +475,12 @@ extension CommandEnvelope.Failure {
           → 退出码 64，<code>line 1:</code> 开头，没有连接设备；真机、不发输入：
 <pre><code>printf 'orientation --screenshot /tmp/a.png\norientation --screenshot /tmp/b.png --screenshot-delay 0\n' | device-use run --device &lt;udid&gt; --json</code></pre>
           → 退出码 0，两步各带 <code>screenshot</code></li>
-        <li>证据：</li>
+        <li>证据：<code>printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device &lt;udid&gt;</code> → 退出码 64，<code>Error: line 1: The folder for /nonexistent/a.png does not exist.</code>（0.04 秒，没有连接）；两行 <code>orientation --screenshot</code> 的脚本加 <code>--json</code> → 退出码 0，两步各带 828 × 1792 的 <code>screenshot</code>；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>3. 文档、skill 与版本 —— 第 10–14 行</summary>
+    <summary>3. 文档、skill 与版本（已完成） —— 第 11–15 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
@@ -488,19 +492,19 @@ extension CommandEnvelope.Failure {
           </ul>
         </li>
         <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 里的命令对照 <code>--help</code> 核对过</li>
-        <li>证据：</li>
+        <li>证据：<code>claude-isolated plugin validate</code> 两条 → 退出码 0；<code>device-use --version</code> → 0.6.0，两份 <code>plugin.json</code> 都是 0.6.0；十六个步骤命令的 <code>--help</code> 都有 <code>--screenshot</code>，<code>screenshot</code>、<code>devices</code>、<code>run</code> 没有；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C1. 检查点：真机上带输入的一次完整循环 —— 依赖：步骤 1–3</summary>
+    <summary>C1. 检查点：真机上带输入的一次完整循环（已完成） —— 依赖：步骤 1–3</summary>
     <div class="details-body">
       <div class="callout callout-warning">
         <p class="callout-title">要往真机发输入，实现时先征得用户同意。</p>
       </div>
       <ul>
         <li>验收：<code>device-use button home --device &lt;udid&gt; --screenshot /tmp/home.png</code> → 截图是主屏幕；<code>device-use tap &lt;设置图标的坐标&gt; --device &lt;udid&gt; --screenshot /tmp/settings.png</code> → 截图里已是设置 App 的首页（0.5 秒默认等待够用）；最后 <code>button home</code></li>
-        <li>证据：</li>
+        <li>证据：iPhone 11：<code>button home --screenshot /tmp/home.png</code> → 截图是主屏幕；<code>tap 129 1025 --screenshot /tmp/settings.png</code>（设置图标）→ 默认 0.5 秒后的截图已是设置首页（大标题“设置”、飞行模式、无线局域网、蓝牙都在）；最后 <code>button home</code>。</li>
       </ul>
     </div>
   </details>
@@ -508,7 +512,24 @@ extension CommandEnvelope.Failure {
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <ul>
+    <li>最终验证：<code>queued-build swift test</code> → 退出码 0；<code>claude-isolated plugin validate</code> 两条都通过。</li>
+    <li>真机（iPhone 11，iOS 27.2.1）：点开设置后默认 0.5 秒截下的图已是设置首页，见 C1。</li>
+  </ul>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>做法</th><th>耗时（秒）</th></tr></thead>
+    <tbody>
+      <tr><td><code>orientation --screenshot</code>，默认等 0.5 秒</td><td class="numeric">2.35–2.49</td></tr>
+      <tr><td><code>orientation --screenshot --screenshot-delay 0</code></td><td class="numeric">1.81–1.89</td></tr>
+      <tr><td>分开跑 <code>orientation</code> 与 <code>screenshot</code></td><td class="numeric">2.5–2.6</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout callout-note">
+    <p class="callout-title">与预期不符</p>
+    <p>带默认等待时只比分开跑快 0.1–0.2 秒；收益主要是少一轮工具调用，以及 agent 不再自己 <code>sleep 1</code>。</p>
+  </div>
 </section>
 
 <section id="follow-ups">
@@ -521,7 +542,7 @@ extension CommandEnvelope.Failure {
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>4 条，最近一条：截图失败时明说输入已送达，JSON 加 <code>inputDelivered</code></summary>
+    <summary>15 条，最近一条：Implemented，编号 0007</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -531,6 +552,17 @@ extension CommandEnvelope.Failure {
           <tr><td class="numeric">2026-12-15</td><td>可选工序：用了带验收、做小实验，没用独立方案对比</td><td>小实验只针对截图找字提案；本提案没有需要实验的技术未知</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>默认等 0.5 秒再截图，可用 <code>--screenshot-delay</code> 改</td><td>覆盖常见的导航与键盘动画；加载类等待由调用方加大或改用 <code>wait-for-text</code></td></tr>
           <tr><td class="numeric">2026-12-15</td><td>截图失败时明说输入已送达，JSON 加 <code>inputDelivered</code></td><td>防止调用方把已经生效的点击再发一次</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>用户批准，开始实现</td><td>状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>命令里的选项组叫 <code>screenshotOptions</code>，协议要求的 <code>screenshotAfterInput</code> 是返回它的计算属性；<code>performInput</code> 加可注入的时钟</td><td>协议要求可选类型且默认 <code>nil</code>，直接用非可选的 <code>@OptionGroup</code> 会被默认实现顶替、选项被悄悄忽略；覆盖测试经协议读取，漏写的命令会失败</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>--screenshot</code> 截到横屏图时带上横屏提示与顶层 <code>landscape</code></td><td>横屏坐标换算提案已先落地，与 <code>screenshot</code> 命令的输出形状一致</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实测：带默认 0.5 秒等待的合并命令只比分开跑两条快 0.1–0.2 秒</td><td>收益主要在少一轮工具调用、省掉 agent 自己的 <code>sleep 1</code>；不等待时快约 0.7 秒</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>脚本里截图失败的那一步不计入 <code>completedSteps</code>，但 JSON 带 <code>inputDelivered: true</code></td><td>与“遇到第一个失败的步骤就停”一致；调用方据 <code>inputDelivered</code> 知道这一步的输入已送达、不要重做</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>脚本步骤的截图不带横屏提示与 <code>landscape</code></td><td>与脚本里的 <code>screenshot</code> 步骤一致；脚本不读输出做判断</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 1 轮：所有命令行秒数上限一天（86400），截图路径是已有文件夹时报用法错误；修正 <code>InputStep</code> 文档链接与改动地图</td><td><code>--screenshot-delay 1e21</code> 会在输入送达后让进程崩溃；横向排查发现 <code>--duration</code>、<code>--hold</code>、<code>wait</code>、关键帧时长、<code>--settle-duration</code> 同类（崩在发输入之前，基线已有），一并修；回归测试 <code>screenshotDelayLongerThanADayIsAUsageError</code>、<code>durationsLongerThanADayAreUsageErrors</code>、<code>waitLongerThanADayIsASyntaxError</code>、<code>screenshotPathThatIsAFolderIsAUsageError</code></td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 2 轮：以斜杠结尾的截图路径报用法错误；修正步骤 3 的行号与详细设计的注释</td><td><code>--screenshot /tmp/不存在的名字/</code> 原本能通过检查、到输入送达后才失败；回归测试 <code>screenshotPathEndingInASlashIsAUsageError</code></td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审三轮，第 3 轮 clean；之后又补了空截图路径的用法错误，并把提案、指南里没跟上代码的几处改正</td><td>第 3 轮的两条建议：空路径会漏过检查（回归测试 <code>emptyScreenshotPathIsAUsageError</code>）、文档漂移；这两处修了但没复审</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实现完成，待用户看过后收尾</td><td>文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>Implemented</td><td>用户试用后决定收尾；编号 0007，与 0006、0008–0010 一起推送到 <code>main</code>。配套文档已随实现更新，没有新术语</td></tr>
         </tbody>
       </table>
       </div>

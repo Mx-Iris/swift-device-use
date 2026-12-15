@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 打开 URL 与卸载 App：open-url、uninstall</title>
+<title>0008 - 打开 URL 与卸载 App：open-url、uninstall</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,28 +160,27 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 打开 URL 与卸载 App：<code>open-url</code>、<code>uninstall</code></h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0008</span></p>
+  <h1><span class="proposal-number">0008</span> 打开 URL 与卸载 App：<code>open-url</code>、<code>uninstall</code></h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
     <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>原文</dt><dd><code>draft-open-url-and-uninstall.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/open-url-and-uninstall</code></dd></div>
+    <div><dt>原文</dt><dd><code>0008-open-url-and-uninstall.md</code></dd></div>
   </dl>
 </header>
 
 <nav class="toc" aria-label="目录">
   <ol>
     <li><a href="#summary">摘要</a></li>
-    <li><a href="#decide">要你定</a></li>
-    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#architecture">架构图</a></li>
     <li><a href="#interface">界面原型图</a></li>
     <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#design">详细设计</a></li>
     <li><a href="#motivation">动机</a></li>
     <li><a href="#research">调研</a></li>
@@ -199,37 +198,9 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>摘要</h2>
   <p>新增两个命令与脚本步骤：<code>open-url &lt;url&gt;</code> 在设备上用默认的 App 打开一个 URL（网页、App 的自定义 scheme、universal link），<code>uninstall &lt;bundle-id&gt;</code> 从设备上删掉一个 App。库的 <code>InputSession</code> 加对应的 <code>open(_:)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>。两者都经 <code>devicectl</code>，不发触摸或按键。</p>
   <ul>
-    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（<code>install</code>、<code>launch</code>、<code>terminate</code>）；同批起草的 <a href="draft-landscape-coordinates.md">横屏坐标换算</a>、<a href="draft-screenshot-after-input.md">动作后顺手截图</a>、<a href="draft-screen-text-recognition.md">截图找字</a>（粘贴后恢复剪贴板放在那里）</li>
-    <li><strong>配套文档</strong>：待定 —— 落地时登记实现说明 / 使用指南的链接</li>
+    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（<code>install</code>、<code>launch</code>、<code>terminate</code>）；同批起草的 <a href="0006-landscape-coordinates.md">横屏坐标换算</a>、<a href="0007-screenshot-after-input.md">动作后顺手截图</a>、<a href="0009-screen-text-recognition.md">截图找字</a>（粘贴后恢复剪贴板放在那里）</li>
+    <li><strong>配套文档</strong>：<a href="../Guides/CommandLineUsage.md">使用指南</a>“安装、启动、结束、卸载 App”与“打开 URL”两节</li>
     <li><strong>网页版</strong>：同目录同名的 <code>.html</code></li>
-  </ul>
-</section>
-
-<section id="decide">
-  <h2>要你定</h2>
-  <div class="callout callout-warning">
-    <p class="callout-title">检查点 C1 会改变设备状态</p>
-    <ol>
-      <li>真机上打开与卸载，实现时先征得用户同意。</li>
-      <li>卸载哪个 App 由用户指定。</li>
-    </ol>
-  </div>
-</section>
-
-<section id="proposal">
-  <h2>提议方案</h2>
-  <ul>
-    <li><strong><code>open-url &lt;url&gt;</code></strong>：URL 必须带 scheme（<code>https:</code>、<code>maps:</code>、<code>myapp:</code>），否则是用法错误（退出码 64），在连接设备之前报出。经 <code>devicectl device process openURL</code> 打开并把处理它的 App 带到前台，输出 <code>Opened &lt;url&gt;</code>。失败（没有 App 处理这个 scheme、设备锁屏）原样报 <code>devicectlFailed</code>，说明里带上 devicectl 的原文。</li>
-    <li><strong><code>uninstall &lt;bundle-id&gt;</code></strong>：先用与 <code>terminate</code> 相同的查询确认装了这个 App，没装报 <code>applicationNotFound</code>；装了就经 <code>devicectl device uninstall app</code> 删除，输出 <code>Uninstalled &lt;bundle-id&gt;</code>。App 的数据随之删除，命令没有确认步骤——skill 里写明只在用户要求时用。</li>
-    <li><strong>脚本</strong>：两者都是 <code>InputStep</code>，<code>run</code> 里可以直接写；带<a href="draft-screenshot-after-input.md">动作后顺手截图</a>的 <code>--screenshot</code>（该提案先落地时）。</li>
-    <li><strong>库</strong>：<code>open(_ url: URL)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>。前者照 <code>NSWorkspace.open(_:)</code>、<code>UIApplication.open(_:)</code> 命名；后者与已有的 <code>installApplication(at:)</code>、<code>terminateApplication(bundleIdentifier:)</code> 成组。</li>
-  </ul>
-  <h3>非目标</h3>
-  <ul>
-    <li><strong><code>openURL</code> 的 <code>--no-activate</code>、<code>--terminate-existing</code>、<code>--display</code></strong>：agent 打开 URL 就是要看到它；需要时再加。</li>
-    <li><strong>粘贴后恢复剪贴板</strong>：最初列在这份提案里；调研发现恢复要先确认没有弹出“允许粘贴”确认框，依赖截图找字，所以放进<a href="draft-screen-text-recognition.md">截图找字</a>。</li>
-    <li><strong>外观、定位、状态栏等 <code>devicectl</code> 的其他能力</strong>（<code>settings appearance</code>、<code>simulate location</code>、<code>simulate statusBar</code>）：这次没有需求，另行评估。</li>
-    <li><strong>卸载前的确认提示</strong>：命令行工具由调用方负责；skill 约束 agent 只在用户要求时卸载。</li>
   </ul>
 </section>
 
@@ -278,19 +249,38 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <tbody>
       <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>DevicectlClient</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>openURL(_:ofDevice:)</code>、<code>uninstallApplication(bundleIdentifier:ofDevice:)</code>，都走 <code>runCheckingOutcome</code></td><td>包装 devicectl 命令</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>InputSession</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>open(_:)</code>、<code>uninstallApplication(bundleIdentifier:)</code>（先查是否已装）</td><td>库的公开 API</td><td class="numeric">1</td></tr>
-      <tr><td><code>Tests/TestingSupport/Fakes/RecordingDevicectl.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>记录两条新命令的参数</td><td>测试替身</td><td class="numeric">1</td></tr>
       <tr><td><code>Tests/DeviceUseTests/InputSessionApplicationTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>参数、未安装、失败透传</td><td>回归保护</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Commands/ApplicationCommands.swift</code> · <code>OpenURLCommand</code>、<code>UninstallCommand</code></td><td><span class="tag tag-added">新增</span></td><td>两个子命令，<code>validate()</code> 检查 URL 的 scheme 与非空 bundle ID</td><td>命令行入口</td><td class="numeric">2</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>注册两个子命令；<code>version</code> 升一个次版本（落地时以 <code>main</code> 上的版本为准）</td><td>命令行入口；skill 要用新命令</td><td class="numeric">2、3</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Script/InputScript.swift</code> · <code>ScriptStepParser</code></td><td><span class="tag tag-changed">修改</span></td><td>注册两个步骤</td><td>脚本里可用</td><td class="numeric">2</td></tr>
-      <tr><td><code>Tests/DeviceUseCommandTests/CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>解析、URL 校验、脚本步骤</td><td>回归保护</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code>、<code>InputStepTests.swift</code>、<code>RunCommandTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>解析、URL 校验、脚本步骤</td><td>回归保护</td><td class="numeric">2</td></tr>
       <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“安装、启动、结束 App”一节加卸载；新增“打开 URL”</td><td>文档与代码同批</td><td class="numeric">3</td></tr>
       <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令概览加两行</td><td>同上</td><td class="numeric">3</td></tr>
       <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令表加两行；<code>uninstall</code> 只在用户要求时用；导航优先用深链；preflight 最低版本；description 提到打开 URL 与卸载</td><td>agent 用法改变</td><td class="numeric">3</td></tr>
       <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>两份 <code>version</code> 同时升</td><td>skill 改了</td><td class="numeric">3</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>skill 与 README 列出每个子命令与脚本步骤；description 少于 1024 个字符、不含尖括号；skill 不含预执行块</td><td>description 已贴近上限，防止以后加命令时漏改或超长</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>publicCommandName(of:)</code>、<code>runInstalledDevicectl</code> 的调试日志</td><td><span class="tag tag-changed">修改</span></td><td>调试日志只公开命令名（如 <code>device process openURL</code>），其余参数标为私有</td><td>自审发现：完整 URL（可能带 token）与 <code>launch</code> 的环境变量会以明文进系统日志</td><td class="numeric">自审</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/DevicectlClientTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>logsOnlyTheCommandNamePublicly</code></td><td>日志脱敏的回归保护</td><td class="numeric">自审</td></tr>
     </tbody>
   </table>
   </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <ul>
+    <li><strong><code>open-url &lt;url&gt;</code></strong>：URL 必须带 scheme（<code>https:</code>、<code>maps:</code>、<code>myapp:</code>），否则是用法错误（退出码 64），在连接设备之前报出。经 <code>devicectl device process openURL</code> 打开并把处理它的 App 带到前台，输出 <code>Opened &lt;url&gt;</code>。失败（没有 App 处理这个 scheme、设备锁屏）原样报 <code>devicectlFailed</code>，说明里带上 devicectl 的原文。</li>
+    <li><strong><code>uninstall &lt;bundle-id&gt;</code></strong>：先用与 <code>terminate</code> 相同的查询确认装了这个 App，没装报 <code>applicationNotFound</code>；装了就经 <code>devicectl device uninstall app</code> 删除，输出 <code>Uninstalled &lt;bundle-id&gt;</code>。App 的数据随之删除，命令没有确认步骤——skill 里写明只在用户要求时用。</li>
+    <li><strong>脚本</strong>：两者都是 <code>InputStep</code>，<code>run</code> 里可以直接写；带<a href="0007-screenshot-after-input.md">动作后顺手截图</a>的 <code>--screenshot</code>（该提案先落地时）。</li>
+    <li><strong>库</strong>：<code>open(_ url: URL)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>。前者照 <code>NSWorkspace.open(_:)</code>、<code>UIApplication.open(_:)</code> 命名；后者与已有的 <code>installApplication(at:)</code>、<code>terminateApplication(bundleIdentifier:)</code> 成组。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong><code>openURL</code> 的 <code>--no-activate</code>、<code>--terminate-existing</code>、<code>--display</code></strong>：agent 打开 URL 就是要看到它；需要时再加。</li>
+    <li><strong>粘贴后恢复剪贴板</strong>：最初列在这份提案里；调研发现恢复要先确认没有弹出“允许粘贴”确认框，依赖截图找字，所以放进<a href="0009-screen-text-recognition.md">截图找字</a>。</li>
+    <li><strong>外观、定位、状态栏等 <code>devicectl</code> 的其他能力</strong>（<code>settings appearance</code>、<code>simulate location</code>、<code>simulate statusBar</code>）：这次没有需求，另行评估。</li>
+    <li><strong>卸载前的确认提示</strong>：命令行工具由调用方负责；skill 约束 agent 只在用户要求时卸载。</li>
+  </ul>
 </section>
 
 <section id="design">
@@ -379,8 +369,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     </div>
   </details>
   <div class="callout callout-note">
-    <p class="callout-title">还没验证的</p>
-    <p><code>openURL</code> 的 JSON <code>result</code> 长什么样、没有 App 处理某个 scheme 时报什么；<code>uninstall app</code> 对未安装的 bundle ID、对可删除的系统 App（地图、天气等）的表现。都会改变设备状态，调研时没有在真机上跑，放进验收。</p>
+    <p class="callout-title">验证结果</p>
+    <p><code>openURL</code> 的 JSON 与没有 App 处理时的报错见 C1 的证据；<code>uninstall app</code> 对真实安装的 App 的表现等用户指定 App 后核实。</p>
   </div>
 </section>
 
@@ -399,7 +389,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="steps">
   <h2>落地步骤</h2>
   <details>
-    <summary>1. 库：<code>open(_:)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code> —— 改动地图第 1–4 行</summary>
+    <summary>1. 库：<code>open(_:)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>（已完成） —— 改动地图第 1–3 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：无</li>
@@ -412,12 +402,12 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           </ul>
         </li>
         <li>验收：<code>queued-build swift test --filter InputSessionApplicationTests</code> → 退出码 0（只有单元测试）</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test --filter InputSessionApplicationTests</code> → 退出码 0（14 个测试，含新增的打开、卸载、未安装、devicectl 失败）。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>2. 命令行与脚本步骤 —— 第 5–8 行</summary>
+    <summary>2. 命令行与脚本步骤（已完成） —— 第 4–7 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1</li>
@@ -429,24 +419,24 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           </ul>
         </li>
         <li>验收：<code>device-use open-url apple.com</code> → 退出码 64；真机、不改设备状态：<code>device-use uninstall com.example.not-installed --device &lt;udid&gt;</code> → 退出码 1，<code>applicationNotFound</code></li>
-        <li>证据：</li>
+        <li>证据：<code>device-use open-url apple.com</code> → 退出码 64，<code>"apple.com" has no scheme; write the full URL, such as https://apple.com.</code>；<code>device-use uninstall com.example.not-installed --device &lt;udid&gt; --json</code> → 退出码 1，<code>applicationNotFound</code>；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C1. 检查点：真机上打开与卸载 —— 依赖：步骤 1、2</summary>
+    <summary>C1. 检查点：真机上打开与卸载（打开已完成；卸载待用户指定 App） —— 依赖：步骤 1、2</summary>
     <div class="details-body">
       <div class="callout callout-warning">
         <p><strong>会改变设备状态，实现时先征得用户同意；卸载哪个 App 由用户指定。</strong></p>
       </div>
       <ul>
         <li>验收：<code>device-use open-url https://www.apple.com/cn/ --device &lt;udid&gt;</code> 后截图，Safari 在前台显示该页；<code>open-url maps://</code> 打开地图；<code>open-url nosuchscheme://x</code> → 退出码 1，记下 devicectl 的原文；<code>uninstall &lt;用户指定的 App&gt;</code> 后 <code>launch</code> 同一 bundle ID → <code>applicationNotFound</code>。记下 <code>openURL</code> 的 JSON <code>result</code> 结构。</li>
-        <li>证据：</li>
+        <li>证据：iPhone 11：<code>open-url https://www.apple.com/cn/ --screenshot … --screenshot-delay 2</code> → 截图里 Safari 打开 apple.com.cn；<code>open-url maps://</code> → 地图在前台（“搜索地点或地址”）；<code>open-url nosuchscheme://x</code> → 退出码 1，<code>devicectlFailed</code>，devicectl 原文 <code>Unable to determine the default application for the specified URL. (… CoreDeviceError error 10007)</code>。<code>openURL</code> 的 JSON：<code>info.outcome</code> 为 <code>success</code>，<code>result</code> 有 <code>deviceIdentifier</code>、<code>process</code>（<code>processIdentifier</code>、<code>executable</code>、<code>auditToken</code>）与 <code>url</code>。卸载还没在真机上做，等用户指定要删的 App。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>3. 文档、skill 与版本 —— 第 6、9–12 行</summary>
+    <summary>3. 文档、skill 与版本（已完成） —— 第 5、8–12 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：C1（文档写真机上看到的报错）</li>
@@ -458,7 +448,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           </ul>
         </li>
         <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 的 description 仍少于 1024 个字符、不含尖括号</li>
-        <li>证据：</li>
+        <li>证据：<code>claude-isolated plugin validate</code> 两条 → 退出码 0；<code>device-use --version</code> → 0.7.0，两份 <code>plugin.json</code> 都是 0.7.0；skill 的 description 合并空白后 1008 个字符、不含尖括号（新增守卫测试 <code>skillDescriptionFitsTheLoaders</code>）；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
@@ -466,12 +456,20 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <ul>
+    <li>最终验证：<code>queued-build swift test</code> → 退出码 0；<code>claude-isolated plugin validate</code> 两条都通过。</li>
+    <li>真机（iPhone 11，iOS 27.2.1）：<code>open-url</code> 打开 Safari 网页与地图都成功，没有 App 处理的 scheme 报 <code>devicectlFailed</code>，见 C1。</li>
+  </ul>
+  <div class="callout callout-warning">
+    <p class="callout-title">没做的验证</p>
+    <p>真机上卸载一个已安装的 App。用户决定暂不核实；<code>uninstall</code> 只经单元测试核对了传给 <code>devicectl</code> 的参数。</p>
+  </div>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
   <ul>
+    <li><strong>真机核实 <code>uninstall</code></strong>：有可以删的测试 App 时，在真机上卸载一次，确认 App 消失、<code>--json</code> 输出与报错（bundle ID 不存在时）符合使用指南。</li>
     <li><strong><code>devicectl</code> 的其他设备控制</strong>（外观、模拟定位、状态栏、VoiceOver）：有具体需求时再评估。</li>
   </ul>
 </section>
@@ -479,7 +477,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>4 条，最近一条：库方法命名为 <code>open(_:)</code></summary>
+    <summary>14 条，最近一条：Implemented</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -489,6 +487,16 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <tr><td class="numeric">2026-12-15</td><td>可选工序：用了带验收、做小实验，没用独立方案对比</td><td>小实验只针对截图找字提案；本提案没有需要实验的技术未知</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>粘贴后恢复剪贴板移到截图找字提案</td><td>恢复必须先确认没有弹出“允许粘贴”确认框，否则 App 会粘进旧内容；这要靠截图找字检测</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>库方法命名为 <code>open(_:)</code></td><td>照 <code>NSWorkspace.open(_:)</code>、<code>UIApplication.open(_:)</code> 的先例</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>用户批准，开始实现</td><td>状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>第 1、2 步交给同一个实现者</td><td>两步都很小，一次读代码就能做完，省一个 subagent</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>uninstall</code> 校验 bundle ID 非空；两个命令都带 <code>--screenshot</code>；库的日志只记 URL 的 scheme</td><td>空 ID 在连接前就报用法错误；与其他步骤命令一致；URL 里可能带 token</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>skill 的 description 删去“the channel Xcode's Device Hub uses”，腾出位置写打开 URL 与卸载</td><td>description 已到 1002 个字符，上限 1024；触发词都保留</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 1 轮：devicectl 的调试日志只公开命令名；改动地图去掉没改的 <code>RecordingDevicectl</code>（它本来就记录全部参数）</td><td>完整 URL 与 <code>launch</code> 的环境变量原本以 <code>privacy: .public</code> 写进系统日志；回归测试 <code>logsOnlyTheCommandNamePublicly</code>；<code>host:port</code> 被当成 scheme、网页版过时两条记为不修</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 2 轮：改动地图里自审补的两行移到表尾，落地步骤的行号按新顺序改正</td><td>插行后步骤引用的行号错位</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审三轮，第 3 轮 clean；之后在改动地图第 7 行补上漏列的 <code>InputStepTests</code>、<code>RunCommandTests</code></td><td>第 1 轮修了日志脱敏，<code>host:port</code> 与网页版两条记为不修；第 2、3 轮只有提案文字的建议；最后这处只改文档，没有复审</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实现完成，待用户看过后收尾；真机卸载待用户指定 App</td><td>文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>真机卸载暂不核实（用户决定）</td><td>实测结果写明没做，后续项加上真机核实</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>Implemented</td><td>用户试用后决定收尾；编号 0008，与 0006、0007、0009、0010 一起推送到 <code>main</code>。配套文档已随实现更新，没有新术语</td></tr>
         </tbody>
       </table>
       </div>

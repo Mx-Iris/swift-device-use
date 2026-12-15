@@ -61,4 +61,4 @@ CoreDevice 经设备隧道把 HID 事件（触摸、键盘、按键、滚动）�
 用 Mac 的 Vision 框架从设备的全分辨率截图上按行读出文字，得到每行的文字、置信度和截图上的像素矩形（`RecognizedText`），再按“去空白、不分大小写与全半角，整行等于优先于包含”的规则找某段文字。`find-text` 列出读到的行，`tap --text` 等点击命令点在唯一命中那一行的中心，`wait-for-text` 反复读屏等文字出现或消失，`paste --allow-prompt` 靠它认出系统的粘贴确认框。它只认截图上的字，不读界面层级与无障碍信息。
 
 - **主要出现在**：`Sources/DeviceUse/TextRecognition/`、`Sources/DeviceUse/InputSession.swift`、`Sources/DeviceUseCommand/Commands/TextCommands.swift`
-- **延伸阅读**：[截图找字的提案](Evolutions/draft-screen-text-recognition.md)、[使用指南](Guides/CommandLineUsage.md)
+- **延伸阅读**：[截图找字的提案](Evolutions/0009-screen-text-recognition.md)、[使用指南](Guides/CommandLineUsage.md)

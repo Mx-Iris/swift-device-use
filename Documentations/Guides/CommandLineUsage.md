@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)、[截图找字](../Evolutions/draft-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/draft-automatic-orientation.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -433,10 +433,10 @@ EOF
 
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
 - [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
-- [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：换算怎么定的，以及当初为什么先让调用方显式给出方向
-- [自动判断界面方向的提案](../Evolutions/draft-automatic-orientation.md)：为什么方向取显示器的 `currentOrientation` 而不是设备方向、脚本里为什么每步重读、转屏中为什么等 1 秒重试、库为什么仍要显式方向
-- [顺手截图的提案](../Evolutions/draft-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
-- [打开 URL 与卸载的提案](../Evolutions/draft-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
-- [截图找字的提案](../Evolutions/draft-screen-text-recognition.md)：为什么用 Vision、默认语言顺序与放大怎么定的、多处命中为什么报错、恢复剪贴板为什么走 `devicectl` 而不是私有接口
+- [横屏坐标的提案](../Evolutions/0006-landscape-coordinates.md)：换算怎么定的，以及当初为什么先让调用方显式给出方向
+- [自动判断界面方向的提案](../Evolutions/0010-automatic-orientation.md)：为什么方向取显示器的 `currentOrientation` 而不是设备方向、脚本里为什么每步重读、转屏中为什么等 1 秒重试、库为什么仍要显式方向
+- [顺手截图的提案](../Evolutions/0007-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
+- [打开 URL 与卸载的提案](../Evolutions/0008-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
+- [截图找字的提案](../Evolutions/0009-screen-text-recognition.md)：为什么用 Vision、默认语言顺序与放大怎么定的、多处命中为什么报错、恢复剪贴板为什么走 `devicectl` 而不是私有接口
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

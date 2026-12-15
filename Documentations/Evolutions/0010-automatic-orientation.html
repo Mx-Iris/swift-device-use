@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 自动判断界面方向：坐标命令默认按屏幕当前方向换算</title>
+<title>0010 - 自动判断界面方向：坐标命令默认按屏幕当前方向换算</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,16 +160,16 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 自动判断界面方向：坐标命令默认按屏幕当前方向换算</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0010</span></p>
+  <h1><span class="proposal-number">0010</span> 自动判断界面方向：坐标命令默认按屏幕当前方向换算</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
     <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>原文</dt><dd><code>draft-automatic-orientation.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/automatic-orientation</code></dd></div>
+    <div><dt>原文</dt><dd><code>0010-automatic-orientation.md</code></dd></div>
   </dl>
 </header>
 
@@ -199,8 +199,8 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <div class="callout callout-note">
     <p class="callout-title">关联</p>
     <ul>
-      <li>关联提案：<a href="draft-landscape-coordinates.md">横屏截图上读的坐标由 device-use 自己换算</a>（本提案把它的显式参数改为默认自动，“自动判断方向”是它的后续项）；<a href="draft-screen-text-recognition.md">截图找字</a>（<code>tap --text</code>、<code>find-text</code>、<code>paste --allow-prompt</code> 的横屏处理随之改变）。</li>
-      <li>配套文档：待定 —— 落地时登记实现说明 / 使用指南的链接。</li>
+      <li>关联提案：<a href="0006-landscape-coordinates.md">横屏截图上读的坐标由 device-use 自己换算</a>（本提案把它的显式参数改为默认自动，“自动判断方向”是它的后续项）；<a href="0009-screen-text-recognition.md">截图找字</a>（<code>tap --text</code>、<code>find-text</code>、<code>paste --allow-prompt</code> 的横屏处理随之改变）。</li>
+      <li>配套文档：<a href="../Guides/CommandLineUsage.md">使用指南</a>“截图”一节的横屏部分与 <code>run</code> 一节、<a href="../Internal/CoreDeviceBinding.md">实现说明</a>。</li>
       <li>网页版：同目录同名的 <code>.html</code>（即本页）。</li>
     </ul>
   </div>
@@ -214,7 +214,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <li><strong>单条命令</strong>：用会话启动时读到的方向，不增加耗时。</li>
     <li><strong><code>run</code> 脚本</strong>：每个用 <code>auto</code> 的坐标步骤执行前都重新读一次方向（约 0.3 秒）；写了具体方向的步骤、不带坐标的步骤不读。</li>
     <li><strong>自己截图的命令</strong>（<code>tap --text</code>、<code>double-tap --text</code>、<code>long-press --text</code>、<code>find-text</code>）：截图后读一次方向，与截图的横竖对照；对不上（正在转屏）就等 1 秒重新截图、重读一次，仍对不上报 <code>locationOutOfBounds</code>，说明“界面正在转向，稍后重试”。对得上就按读到的方向换算。</li>
-    <li><strong><code>paste --allow-prompt</code></strong>：确认框在横屏截图上时，按同样的办法读方向后点“允许”，不再报错。</li>
+    <li><strong><code>paste --allow-prompt</code></strong>：确认框在、要点“允许”时，按同样的办法读一次方向再换算点击位置，横屏与 iPad 倒置都能点对；没有确认框时不读。</li>
     <li><strong>输出</strong>：位置描述在非竖屏时照旧带方向（<code>Tapped pixel (896.0, 66.0) in landscape-left</code>），方向来自自动判断时也一样。<code>screenshot</code> 截到横屏图时的提示改为说明坐标会自动换算、只有界面已转向别处时才需要写 <code>--orientation</code>；<code>--json</code> 的 <code>landscape</code> 不变，另加 <code>orientation</code>（当时的界面方向）。</li>
   </ul>
   <h3>库</h3>
@@ -348,7 +348,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>Tests/DeviceUseCommandTests/CommandLineParsingTests.swift</code>、<code>InputStepTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>默认 <code>auto</code>、显式方向优先、横屏会话下的换算</td><td>回归保护</td><td class="numeric">2</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Script/ScriptRunner.swift</code> · <code>ScriptRunner</code></td><td><span class="tag tag-changed">修改</span></td><td>用 <code>auto</code> 的坐标步骤前读一次方向，交给这一步</td><td>脚本中途转屏不算错</td><td class="numeric">3</td></tr>
       <tr><td><code>Tests/DeviceUseCommandTests/ScriptRunnerTests.swift</code> 或 <code>RunCommandTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>方向在两步之间变化、显式方向的行不读</td><td>回归保护</td><td class="numeric">3</td></tr>
-      <tr><td><code>Sources/DeviceUseCommand/ScreenshotDestination.swift</code> · <code>Screenshot.checkOrientation</code>、<code>ScreenshotRecord</code></td><td><span class="tag tag-changed">修改</span></td><td>截图与方向对不上时等 1 秒重试一次；横屏提示改写；JSON 加 <code>orientation</code></td><td>自己截图的命令自动判断</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/ScreenshotDestination.swift</code> · <code>ScreenshotRecord</code>；<code>Sources/DeviceUse/InputSession.swift</code> · <code>readTextOnScreenInInterfaceOrientation(languages:)</code>、<code>OrientedTextOnScreen</code></td><td><span class="tag tag-changed">修改</span> / <span class="tag tag-added">新增</span></td><td>截图、读方向、对照横竖，对不上等 1 秒重做一次（库里，命令行与粘贴共用）；横屏提示改写；JSON 加 <code>orientation</code></td><td>自己截图的命令与粘贴确认框都要用，粘贴在库里用不到命令行模块</td><td class="numeric">4</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Commands/TextCommands.swift</code>、<code>ScreenshotCommand.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>find-text</code>、<code>--text</code> 改用自动方向</td><td>同上</td><td class="numeric">4</td></tr>
       <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>checkPastePrompt</code></td><td><span class="tag tag-changed">修改</span></td><td>横屏确认框读方向后点“允许”</td><td>去掉横屏下只能报错的限制</td><td class="numeric">4</td></tr>
       <tr><td><code>Tests/DeviceUseCommandTests/TextCommandTests.swift</code>、<code>Tests/DeviceUseTests/InputSessionPasteTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>横屏自动换算、转屏中重试、横屏确认框被点掉</td><td>回归保护</td><td class="numeric">4</td></tr>
@@ -475,63 +475,63 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="steps">
   <h2>落地步骤</h2>
   <details>
-    <summary>1. 库：从显示器得到界面方向 —— 改动地图第 1–4 行</summary>
+    <summary>1. 库：从显示器得到界面方向（已完成） —— 改动地图第 1–4 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：无</li>
         <li>行为：<code>quarterTurnsMapToScreenOrientations</code>、<code>otherAnglesHaveNoScreenOrientation</code>、<code>screenOrientationAtStartComesFromTheSessionGeometry</code>、<code>screenOrientationReadsTheDisplayEachTime</code></li>
         <li>验收：<code>queued-build swift test --filter "ScreenLocationTests|InputSessionScreenTests"</code> → 退出码 0（只有单元测试）</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test --filter "ScreenLocationTests|InputSessionScreenTests"</code> → 退出码 0（四个角度的对应、其他角度为 <code>nil</code>、启动时的值不调 devicectl、每次读取都问 devicectl、不认识的角度报 <code>devicectlFailed</code>）；写实现前编译失败。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>2. 命令行：<code>--orientation auto</code> 为默认 —— 第 5–7 行</summary>
+    <summary>2. 命令行：<code>--orientation auto</code> 为默认（已完成） —— 第 5–7 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：<code>orientationDefaultsToAuto</code>、<code>autoUsesTheSessionOrientationAtStart</code>、<code>fixedOrientationOverridesAuto</code>、<code>faceUpIsStillAUsageError</code></li>
         <li>验收：单元测试（记录用的会话报告 <code>rot270</code> 时，<code>tap 896 66</code> 换成 <code>(762, 896)</code>）；<code>device-use tap 1 2 --orientation auto --device nonexistent</code> → 退出码 1、<code>deviceNotFound</code>（说明解析通过）</li>
-        <li>证据：</li>
+        <li>证据：会话报 <code>rot270</code> 时 <code>tap 896 66</code> 落在 (762, 896) 且不调 devicectl（<code>autoUsesTheSessionOrientationAtStart</code>）；<code>device-use tap 1 2 --orientation auto --device nonexistent</code> → 退出码 1、<code>deviceNotFound</code>；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>3. 脚本里每个坐标步骤前重读方向 —— 第 8–9 行</summary>
+    <summary>3. 脚本里每个坐标步骤前重读方向（已完成） —— 第 8–9 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
         <li>行为：<code>scriptReadsTheOrientationBeforeEachAutoCoordinateStep</code>、<code>scriptStepWithAFixedOrientationReadsNothing</code>、<code>scriptFollowsARotationBetweenSteps</code></li>
         <li>验收：单元测试（devicectl 替身在两步之间把角度从 0 改成 270，第二步按横屏换算）</li>
-        <li>证据：</li>
+        <li>证据：<code>scriptFollowsARotationBetweenSteps</code>：替身在两步之间把角度从 0 改成 270，第二步落在 (762, 896)；写了具体方向的行、<code>key</code>、<code>wait</code> 不读；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>4. 自己截图的命令与粘贴确认框 —— 第 10–13 行</summary>
+    <summary>4. 自己截图的命令与粘贴确认框（已完成） —— 第 10–13 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
         <li>行为：<code>tapTextOnALandscapeScreenUsesTheReadOrientation</code>、<code>findTextOnALandscapeScreenListsPortraitCoordinates</code>、<code>shapeDisagreeingWithTheOrientationIsRetriedOnce</code>、<code>shapeStillDisagreeingFailsWithLocationOutOfBounds</code>、<code>landscapePastePromptIsAllowed</code>、<code>screenshotHintSaysCoordinatesAreConverted</code></li>
         <li>验收：单元测试（识别器与 devicectl 替身给出横屏截图与角度）</li>
-        <li>证据：</li>
+        <li>证据：<code>TextCommandTests</code>、<code>InputSessionPasteTests</code>、<code>ScreenshotCommandTests</code> 覆盖横屏下 <code>tap --text</code>、<code>find-text</code> 自动换算、横竖不一致等 1 秒重试一次再报错、横屏确认框读方向后被点掉、新横屏提示与 JSON 的 <code>orientation</code>；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C1. 检查点：真机上不写方向也点得准</summary>
+    <summary>C1. 检查点：真机上不写方向也点得准（已完成）</summary>
     <div class="details-body">
       <div class="callout callout-warning">
         <p>依赖：步骤 2–4。<strong>要往真机发输入，实现时先征得用户同意。</strong></p>
       </div>
       <ul>
         <li>验收：Safari 在 <code>landscape-left</code>：<code>screenshot</code> 后不带 <code>--orientation</code> 点地址栏 → 进入编辑；<code>landscape-right</code> 同样；一份脚本里 <code>orientation landscape-left</code> / <code>tap &lt;横屏坐标&gt;</code> / <code>orientation portrait</code> / <code>tap &lt;竖屏坐标&gt;</code> 都点中；<code>tap --text</code> 在横屏下不带方向点中；最后 <code>orientation portrait</code>、<code>button home</code>。</li>
-        <li>证据：</li>
+        <li>证据：iPhone 11、Safari：<code>landscape-left</code> 下不写方向 <code>tap 896 68</code> → <code>Tapped pixel (896.0, 68.0) in landscape-left</code>，地址栏进入编辑；一份 16 步脚本里切到 <code>landscape-right</code> 后 <code>tap 896 68</code> 与 <code>tap --text apple.com.cn</code> 都点中，切回 <code>portrait</code> 后 <code>tap 411 1680</code> 点中（三张截图都出现完整网址），共 19.7 秒；最后竖屏、回主屏幕。退出地址栏编辑要结束 Safari，Esc 不起作用。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>5. 文档、skill 与版本 —— 第 14–19 行</summary>
+    <summary>5. 文档、skill 与版本（已完成） —— 第 14–19 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：C1</li>
@@ -543,7 +543,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           </ul>
         </li>
         <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 的命令对照 <code>--help</code> 核对过；全部测试退出码 0</li>
-        <li>证据：</li>
+        <li>证据：<code>claude-isolated plugin validate</code> 两条 → 退出码 0；<code>device-use --version</code> → 0.9.0，两份 <code>plugin.json</code> 都是 0.9.0；<code>--orientation</code> 帮助写 <code>(default: auto)</code>；写了具体方向却与截图横竖不符时的报错统一为“leave --orientation out, or pass the orientation the interface is in”（断言先改、失败 4 处后转绿）；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
@@ -551,7 +551,24 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <ul>
+    <li>最终验证：<code>queued-build swift test</code> → 退出码 0；<code>claude-isolated plugin validate</code> 两条都通过。</li>
+    <li>真机（iPhone 11，iOS 27.2.1，Safari）：横屏左、横屏右、竖屏下不写方向都点中地址栏，脚本中途转屏也跟上，见 C1。</li>
+  </ul>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>操作</th><th>耗时（秒）</th></tr></thead>
+    <tbody>
+      <tr><td>读一次显示器方向</td><td class="numeric">约 0.3</td></tr>
+      <tr><td>方向字段在转屏命令返回后跟上</td><td class="numeric">约 0.6 内</td></tr>
+      <tr><td>截图跟上转屏</td><td class="numeric">最长约 1</td></tr>
+      <tr><td>C1 的 16 步脚本（含 3 次结束、启动 Safari）</td><td class="numeric">19.7</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>没做的验证：iPad 上的 <code>rot180</code>。</li>
+  </ul>
 </section>
 
 <section id="follow-ups">
@@ -564,7 +581,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>6 条，最近一条：库的 <code>ScreenLocation</code> 保持显式方向</summary>
+    <summary>17 条，最近一条：Implemented</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -576,6 +593,17 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           <tr><td class="numeric">2026-12-15</td><td>脚本里每个用自动方向的坐标步骤前都重读一次（用户决定）</td><td>脚本中途转屏（启动横屏 App、播放视频）也不算错；代价是每步约 0.3 秒，写了具体方向的行不读</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>截图与方向字段对不上时等 1 秒重试一次再报错</td><td>小实验：转屏后约 1 秒内截图可能还没跟上字段</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>库的 <code>ScreenLocation</code> 保持显式方向</td><td>它是纯值，没有会话，改默认会让含义取决于调用时的界面</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>用户批准，开始实现</td><td>状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；检查点 C1 的真机输入已获授权</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>“现读方向”用 <code>@TaskLocal</code> 的 <code>InputStepContext.readsScreenOrientationFreshly</code> 传给步骤，不改 <code>perform(on:)</code>；<code>--orientation</code> 内部存 <code>.automatic</code> 或具体名字，平放方向仍在 <code>validate()</code> 里拒绝</td><td>二十来个步骤与测试不用改签名；保留原有报错文字</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>第 1、2 步交给同一个实现者</td><td>两步都小</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>截图与方向的对照与重试放进库（<code>readTextOnScreenInInterfaceOrientation</code>），先对照横竖再识别文字；粘贴只在截图横着时才读方向</td><td>粘贴在库里用不到命令行模块；重试不白做一次识别；竖屏截图不多花 0.3 秒</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自己截图的命令在 <code>auto</code> 下一律现读方向；<code>find-text</code> 不再给横屏提示</td><td>截图本身是现截的，方向也应是现在的；不写方向时已自动换算</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>根命令与 <code>orientation</code> 子命令的帮助、<code>checkOrientation</code> 的报错一并改为“不写方向或写界面当前的方向”</td><td>原文还要求横屏时带 <code>--orientation</code>，与默认自动矛盾</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 1 轮：脚本里的 <code>screenshot</code> 步骤不读方向；<code>paste --allow-prompt</code> 遇到确认框时总读一次方向（推翻此前“只在截图横着时读”）；方向解析规则只留一份；单条 <code>screenshot --json</code> 的 <code>orientation</code> 文档写明是命令开始时的方向</td><td>白读的 0.3 秒与不认识的角度会让脚本失败（回归测试 <code>scriptScreenshotStepReadsNoOrientation</code>）；iPad 倒置时点错“允许”（<code>upsideDownPastePromptIsAllowed</code>），已裁决清单相应改为已修</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 2 轮：使用指南耗时一条与 skill 脚本一条改为与粘贴、找字的实际读取时机一致；转屏重试时确认框被手动点掉的情况记为不修</td><td>第 1 轮修粘贴时漏改的两处文字</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审三轮；第 3 轮只报了缺测试与漏写文档，补上粘贴确认框“转屏中重截后点允许”的测试与实现说明的耗时一条</td><td>新测试 <code>promptReadWhileTurningIsTappedOnTheNewScreenshot</code> 在撤掉“重截后丢弃旧识别结果”那行时失败；这两处修了但没复审</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实现完成，待用户看过后收尾</td><td>文档判断：使用指南、实现说明、README、skill 已随实现更新；没有新术语</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>Implemented</td><td>用户试用后决定收尾；编号 0010，与 0006–0009 一起推送到 <code>main</code>。配套文档已随实现更新，没有新术语</td></tr>
         </tbody>
       </table>
       </div>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 横屏截图上读的坐标由 device-use 自己换算</title>
+<title>0006 - 横屏截图上读的坐标由 device-use 自己换算</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,31 +160,30 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 横屏截图上读的坐标由 device-use 自己换算</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0006</span></p>
+  <h1><span class="proposal-number">0006</span> 横屏截图上读的坐标由 device-use 自己换算</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
     <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
     <div><dt>作者</dt><dd>JH</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>所属愿景</dt><dd>无</dd></div>
-    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
-    <div><dt>原文</dt><dd><code>draft-landscape-coordinates.md</code></dd></div>
+    <div><dt>实现分支 / PR</dt><dd><code>feature/landscape-coordinates</code></dd></div>
+    <div><dt>原文</dt><dd><code>0006-landscape-coordinates.md</code></dd></div>
   </dl>
 </header>
 
 <nav class="toc" aria-label="目录">
   <ol>
     <li><a href="#summary">摘要</a></li>
-    <li><a href="#decide">要你定</a></li>
-    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#architecture">架构图</a></li>
     <li><a href="#interface">界面原型图</a></li>
     <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
     <li><a href="#design">详细设计</a></li>
     <li><a href="#motivation">动机</a></li>
-    <li><a href="#research">调研</a></li>
+    <li><a href="#research">前期调研</a></li>
     <li><a href="#impact">影响</a></li>
     <li><a href="#steps">落地步骤</a></li>
     <li><a href="#results">实测结果</a></li>
@@ -201,55 +200,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <div class="callout callout-note">
     <p class="callout-title">关联</p>
     <ul>
-      <li>关联提案：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（留下的后续项）；同批起草的 <a href="draft-screenshot-after-input.md">动作后顺手截图</a>、<a href="draft-open-url-and-uninstall.md">打开 URL 与卸载 App</a>、<a href="draft-screen-text-recognition.md">截图找字</a>（依赖本提案的 <code>ScreenOrientation</code>）。</li>
-      <li>配套文档：待定 —— 落地时登记实现说明 / 使用指南的链接。</li>
+      <li>关联提案：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（留下的后续项）；同批起草的 <a href="0007-screenshot-after-input.md">动作后顺手截图</a>、<a href="0008-open-url-and-uninstall.md">打开 URL 与卸载 App</a>、<a href="0009-screen-text-recognition.md">截图找字</a>（依赖本提案的 <code>ScreenOrientation</code>）；<a href="0010-automatic-orientation.md">0010 自动判断界面方向</a>（把本提案的显式参数改为默认自动）。</li>
+      <li>配套文档：<a href="../Guides/CommandLineUsage.md">使用指南</a>“截图”一节的“横屏截图上的坐标带 <code>--orientation</code>”、<a href="../Internal/CoreDeviceBinding.md">实现说明</a>、<a href="../Glossary.md">术语表</a>“normalized coordinates”。</li>
       <li>网页版：同目录同名的 <code>.html</code>（即本页）。</li>
     </ul>
   </div>
-</section>
-
-<section id="decide">
-  <h2>要你定</h2>
-  <div class="callout callout-warning">
-    <p class="callout-title">检查点 C1 要往真机发输入</p>
-    <ol>
-      <li>实现时先征得用户同意，再在测试 iPhone 上逐个方向核实换算（见<a href="#steps">落地步骤</a> C1）。</li>
-    </ol>
-  </div>
-  <div class="callout callout-note">
-    <p class="callout-title">已定</p>
-    <ul>
-      <li>方向由调用方显式传，不自动判断（用户决定）。</li>
-      <li>参数取值沿用设备方向的名字，与 <code>orientation</code> 子命令一致。</li>
-      <li>新增 <code>ScreenOrientation</code>，不复用 <code>DeviceOrientation</code>。</li>
-    </ul>
-  </div>
-</section>
-
-<section id="proposal">
-  <h2>提议方案</h2>
-  <h3>命令行</h3>
-  <ul>
-    <li>带坐标的八个命令都加 <code>--orientation &lt;portrait|landscape-left|landscape-right|portrait-upside-down&gt;</code>，默认 <code>portrait</code>，含义是“这些坐标是从设备处于这个方向时截的图上读的”。取值与 <code>orientation</code> 子命令相同，用设备方向的名字（<code>landscape-left</code> 是顶边朝左）。</li>
-    <li>坐标先在截图自身的尺寸里检查越界（横屏时宽是竖屏的高），再按<a href="#research">换算公式</a>换成原生竖屏坐标，之后的流程不变。<code>--space points</code> 时截图尺寸按 point 计，<code>--space normalized</code> 时就是截图上的比例。</li>
-    <li><code>face-up</code>、<code>face-down</code> 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出，提示改写成横屏或竖屏之一。</li>
-    <li><code>run</code> 脚本的每一行都能写 <code>--orientation</code>，与子命令相同。</li>
-    <li>输出里的位置描述在非竖屏时带上方向，例如 <code>Tapped pixel (900.0, 400.0) in landscape-left</code>。</li>
-    <li><code>screenshot</code> 截到的图宽大于高、而屏幕原生是竖屏时，人读输出在原来那句后面加一句提示：<code>The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.</code>；<code>--json</code> 的结果多一个 <code>landscape: true</code>。</li>
-  </ul>
-  <h3>库</h3>
-  <ul>
-    <li>新增 <code>ScreenOrientation</code>：只有四个能说明屏幕朝向的值，名字与 <code>DeviceOrientation</code> 相同；提供从 <code>DeviceOrientation</code> 转换的可失败构造器（<code>faceUp</code>、<code>faceDown</code> 得 <code>nil</code>）。用新类型而不是复用 <code>DeviceOrientation</code>，是为了让“平放”这种说不清朝向的值根本传不进来。</li>
-    <li><code>ScreenLocation</code> 的三个工厂方法加 <code>orientation:</code> 参数，默认 <code>.portrait</code>，已有调用不用改。</li>
-    <li>越界错误的说明里写明是按哪个方向的尺寸判断的。</li>
-  </ul>
-  <h3>非目标</h3>
-  <ul>
-    <li><strong>不自动判断方向</strong>：调用方显式传（用户决定）。devicectl 的两个方向字段横屏时是否可靠，在 C1 记录结果，留给后续提案。</li>
-    <li><strong>不改 <code>orientation</code> 子命令</strong>：它仍然只是让设备报告一个方向，不改变坐标系。</li>
-    <li><strong>不支持 <code>face-up</code> / <code>face-down</code> 作为坐标方向</strong>：它们不说明屏幕朝向。</li>
-    <li><strong>不改截图本身</strong>：PNG 仍是按用户看到的方向摆正的样子，不旋转成竖屏。</li>
-  </ul>
 </section>
 
 <section id="architecture">
@@ -371,21 +326,52 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>Sources/DeviceUse/ScreenLocation.swift</code> · <code>ScreenLocation</code></td><td><span class="tag tag-changed">修改</span></td><td>存储加上 <code>orientation</code>；三个工厂方法加 <code>orientation:</code> 参数；<code>description</code> 在非竖屏时带方向</td><td>记下坐标所在的截图方向</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUse/ScreenLocation.swift</code> · <code>ScreenGeometry.normalizedPoint(for:)</code></td><td><span class="tag tag-changed">修改</span></td><td>先按截图方向的尺寸归一化与检查越界，再换成原生竖屏比例</td><td>换算的唯一位置</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUse/Screenshot.swift</code> · <code>Screenshot</code></td><td><span class="tag tag-changed">修改</span></td><td>文档注释改为指向 <code>orientation:</code> 参数</td><td>不再让读者查换算表</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/ScreenGeometry.swift</code> · <code>rotationFromNativeOrientation</code></td><td><span class="tag tag-changed">修改</span></td><td>文档注释不再说“位置一律按原生方向解释”</td><td>那句话在本提案之后不成立</td><td class="numeric">1</td></tr>
       <tr><td><code>Tests/DeviceUseTests/ScreenLocationTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>四个方向、三种单位的换算与越界用例</td><td>换算的回归保护</td><td class="numeric">1</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Options.swift</code> · <code>CoordinateSpace</code>、<code>LocationArguments</code>、<code>TouchKeyframeArgument</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>CoordinateFrameOptions</code>（<code>--space</code> 加 <code>--orientation</code>），<code>LocationArguments</code> 改用它；<code>OrientationName</code> 拒收 <code>face-up</code> / <code>face-down</code> 的校验放这里</td><td>八个命令共用一处</td><td class="numeric">2</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Commands/TouchCommands.swift</code> · <code>SwipeCommand</code>、<code>DragCommand</code>、<code>TouchCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>自带的 <code>--space</code> 换成 <code>CoordinateFrameOptions</code></td><td>同上</td><td class="numeric">2</td></tr>
       <tr><td><code>Tests/DeviceUseCommandTests/CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>--orientation</code> 的解析、拒收平放、脚本行里可用</td><td>命令行回归保护</td><td class="numeric">2</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift</code> · <code>ScreenshotCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>横屏图的提示与 JSON 的 <code>landscape</code></td><td>让 agent 知道要带 <code>--orientation</code></td><td class="numeric">3</td></tr>
-      <tr><td><code>Tests/DeviceUseCommandTests/RunCommandTests.swift</code> 或新增 <code>ScreenshotCommandTests.swift</code></td><td><span class="tag tag-changed">修改</span> / <span class="tag tag-added">新增</span></td><td>横屏、竖屏截图的输出</td><td>提示的回归保护</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/InputStep.swift</code>、<code>CommandOutput.swift</code> · <code>InputReport</code>、<code>InputStep.report(on:)</code>、<code>performInput</code>、<code>ActionResult</code></td><td><span class="tag tag-added">新增</span> / <span class="tag tag-changed">修改</span></td><td>一步的结果除那句说明外可带附加提示与 <code>landscape</code>；<code>performInput</code> 可注入会话</td><td>让 <code>screenshot</code> 加提示而不改其他命令；测试不连设备</td><td class="numeric">3</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/ScreenshotCommandTests.swift</code>、<code>RecordedStreams.swift</code></td><td><span class="tag tag-added">新增</span></td><td>横屏、竖屏截图的输出；共用的输出记录器</td><td>提示的回归保护</td><td class="numeric">3</td></tr>
       <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“横屏截图的坐标换算”改写为 <code>--orientation</code> 用法，换算表移作原理说明并注明核实结果；已知限制删掉对应条目</td><td>文档与代码同批</td><td class="numeric">4</td></tr>
       <tr><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“已知降级”“后续工作”去掉横屏一条，记 C1 测到的 devicectl 方向字段</td><td>同上</td><td class="numeric">4</td></tr>
       <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令概览的坐标说明加 <code>--orientation</code></td><td>同上</td><td class="numeric">4</td></tr>
       <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>Landscape 一节改为带 <code>--orientation</code>，去掉“先试探点击”；preflight 的最低版本提到新版本</td><td>agent 用法改变</td><td class="numeric">4</td></tr>
       <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>两份 <code>version</code> 同时升</td><td>skill 改了</td><td class="numeric">4</td></tr>
-      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>version</code> 升一个次版本（落地时以 <code>main</code> 上的版本为准）</td><td>skill 要用新选项</td><td class="numeric">4</td></tr>
+      <tr><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“normalized coordinates”注明横屏下 <code>--space normalized</code> 是横屏截图上的比例</td><td>不改会写错</td><td class="numeric">4</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>两份 <code>plugin.json</code> 版本相同；各文档写的最低版本一致且不新于命令行</td><td>防止以后升版本时漏改一处</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>根帮助里的坐标说明改为“按截图所见的方向量、横屏带 <code>--orientation</code>”（步骤 2）；<code>version</code> 升一个次版本（落地时以 <code>main</code> 上的版本为准，步骤 4）</td><td>原说明与新选项矛盾；skill 要用新选项</td><td class="numeric">2、4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/OrientationCommand.swift</code> · <code>OrientationCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>帮助里“Coordinates stay in the native portrait orientation either way.”改为指向 <code>--orientation</code></td><td>原句会让人以为坐标永远按竖屏算</td><td class="numeric">4</td></tr>
     </tbody>
   </table>
   </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <h3>命令行</h3>
+  <ul>
+    <li>带坐标的八个命令都加 <code>--orientation &lt;portrait|landscape-left|landscape-right|portrait-upside-down&gt;</code>，默认 <code>portrait</code>，含义是“这些坐标是从设备处于这个方向时截的图上读的”。取值与 <code>orientation</code> 子命令相同，用设备方向的名字（<code>landscape-left</code> 是顶边朝左）。</li>
+    <li>坐标先在截图自身的尺寸里检查越界（横屏时宽是竖屏的高），再按<a href="#formula">换算公式</a>换成原生竖屏坐标，之后的流程不变。<code>--space points</code> 时截图尺寸按 point 计，<code>--space normalized</code> 时就是截图上的比例。</li>
+    <li><code>face-up</code>、<code>face-down</code> 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出，提示改写成横屏或竖屏之一。</li>
+    <li><code>run</code> 脚本的每一行都能写 <code>--orientation</code>，与子命令相同。</li>
+    <li>输出里的位置描述在非竖屏时带上方向，例如 <code>Tapped pixel (900.0, 400.0) in landscape-left</code>。</li>
+    <li><code>screenshot</code> 截到的图宽大于高、而屏幕原生是竖屏时，人读输出在原来那句后面加一句提示：<code>The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.</code>；<code>--json</code> 的结果多一个 <code>landscape</code>（横屏 <code>true</code>、竖屏 <code>false</code>，其他命令没有这个键）。<code>run</code> 脚本里的 <code>screenshot</code> 行不加提示。</li>
+  </ul>
+  <h3>库</h3>
+  <ul>
+    <li>新增 <code>ScreenOrientation</code>：只有四个能说明屏幕朝向的值，名字与 <code>DeviceOrientation</code> 相同；提供从 <code>DeviceOrientation</code> 转换的可失败构造器（<code>faceUp</code>、<code>faceDown</code> 得 <code>nil</code>）。用新类型而不是复用 <code>DeviceOrientation</code>，是为了让“平放”这种说不清朝向的值根本传不进来。</li>
+    <li><code>ScreenLocation</code> 的三个工厂方法加 <code>orientation:</code> 参数，默认 <code>.portrait</code>，已有调用不用改。</li>
+    <li>越界错误的说明里写明是按哪个方向的尺寸判断的。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong>不自动判断方向</strong>：调用方显式传（用户决定）。devicectl 的两个方向字段横屏时是否可靠，在 C1 记录结果，留给后续提案。</li>
+    <li><strong>不改 <code>orientation</code> 子命令</strong>：它仍然只是让设备报告一个方向，不改变坐标系。</li>
+    <li><strong>不支持 <code>face-up</code> / <code>face-down</code> 作为坐标方向</strong>：它们不说明屏幕朝向。</li>
+    <li><strong>不改截图本身</strong>：PNG 仍是按用户看到的方向摆正的样子，不旋转成竖屏。</li>
+  </ul>
 </section>
 
 <section id="design">
@@ -393,29 +379,29 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <details>
     <summary>库：<code>ScreenOrientation</code> 与 <code>ScreenLocation</code> 的工厂方法</summary>
     <div class="details-body">
-<pre><code>/// The orientation a screenshot was taken in, which is the frame coordinates read off it are measured in.
+<pre><code><span class="token-comment">/// The orientation a screenshot was taken in, which is the frame coordinates read off it are measured in.
 ///
 /// The names follow ``DeviceOrientation`` (UIKit's `UIDeviceOrientation`): `landscapeLeft` is the device
 /// turned so its top edge is on the left. UIKit's `UIInterfaceOrientation` names the same pose
-/// `landscapeRight`.
-public enum ScreenOrientation: String, Hashable, Sendable, CaseIterable {
-    case portrait
-    case portraitUpsideDown
-    case landscapeLeft
-    case landscapeRight
+/// `landscapeRight`.</span>
+<span class="token-keyword">public enum</span> <span class="token-type">ScreenOrientation</span>: <span class="token-type">String</span>, <span class="token-type">Hashable</span>, <span class="token-type">Sendable</span>, <span class="token-type">CaseIterable</span> {
+    <span class="token-keyword">case</span> portrait
+    <span class="token-keyword">case</span> portraitUpsideDown
+    <span class="token-keyword">case</span> landscapeLeft
+    <span class="token-keyword">case</span> landscapeRight
 
-    /// The screen orientation of a device held in `deviceOrientation`; `nil` for `faceUp` and `faceDown`,
-    /// which do not say which way the screen is turned.
-    public init?(_ deviceOrientation: DeviceOrientation)
+    <span class="token-comment">/// The screen orientation of a device held in `deviceOrientation`; `nil` for `faceUp` and `faceDown`,
+    /// which do not say which way the screen is turned.</span>
+    <span class="token-keyword">public init</span>?(<span class="token-keyword">_</span> deviceOrientation: <span class="token-type">DeviceOrientation</span>)
 }
 
-extension ScreenLocation {
-    /// A location in the pixels of a full-resolution screenshot taken in `orientation`.
-    public static func pixels(x: Double, y: Double, orientation: ScreenOrientation = .portrait) -&gt; ScreenLocation
-    /// A location in points, measured in the screen as it is turned in `orientation`.
-    public static func points(x: Double, y: Double, orientation: ScreenOrientation = .portrait) -&gt; ScreenLocation
-    /// A location as fractions of a screenshot taken in `orientation`, from 0 to 1.
-    public static func normalized(x: Double, y: Double, orientation: ScreenOrientation = .portrait) -&gt; ScreenLocation
+<span class="token-keyword">extension</span> <span class="token-type">ScreenLocation</span> {
+    <span class="token-comment">/// A location in the pixels of a full-resolution screenshot taken in `orientation`.</span>
+    <span class="token-keyword">public static func</span> pixels(x: <span class="token-type">Double</span>, y: <span class="token-type">Double</span>, orientation: <span class="token-type">ScreenOrientation</span> = .portrait) -&gt; <span class="token-type">ScreenLocation</span>
+    <span class="token-comment">/// A location in points, measured in the screen as it is turned in `orientation`.</span>
+    <span class="token-keyword">public static func</span> points(x: <span class="token-type">Double</span>, y: <span class="token-type">Double</span>, orientation: <span class="token-type">ScreenOrientation</span> = .portrait) -&gt; <span class="token-type">ScreenLocation</span>
+    <span class="token-comment">/// A location as fractions of a screenshot taken in `orientation`, from 0 to 1.</span>
+    <span class="token-keyword">public static func</span> normalized(x: <span class="token-type">Double</span>, y: <span class="token-type">Double</span>, orientation: <span class="token-type">ScreenOrientation</span> = .portrait) -&gt; <span class="token-type">ScreenLocation</span>
 }</code></pre>
       <p><code>ScreenLocation</code> 的存储改为 <code>(storage: Storage, orientation: ScreenOrientation)</code>；<code>Hashable</code> 照旧合成。</p>
     </div>
@@ -423,18 +409,19 @@ extension ScreenLocation {
   <details>
     <summary>换算（<code>ScreenGeometry</code> 内部）</summary>
     <div class="details-body">
-<pre><code>extension ScreenGeometry {
-    /// Width and height of the screen as `orientation` presents it, in `unitsPerPixel` units.
-    func frameSize(in orientation: ScreenOrientation, unitsPerPixel: Double) -&gt; (width: Double, height: Double)
+<pre><code><span class="token-keyword">extension</span> <span class="token-type">ScreenGeometry</span> {
+    <span class="token-comment">/// Width and height in pixels of the screen as `orientation` presents it: swapped for landscape.</span>
+    <span class="token-keyword">private func</span> pixelFrameSize(in orientation: <span class="token-type">ScreenOrientation</span>) -&gt; (width: <span class="token-type">Double</span>, height: <span class="token-type">Double</span>)
 
-    package func normalizedPoint(for location: ScreenLocation) throws -&gt; NormalizedPoint {
-        // 1. (u, v) = location in its own frame, divided by frameSize(in: location.orientation, …)
+    <span class="token-keyword">package func</span> normalizedPoint(for location: <span class="token-type">ScreenLocation</span>) <span class="token-keyword">throws</span> -&gt; <span class="token-type">NormalizedPoint</span> {
+        <span class="token-comment">// 1. (u, v) = location in its own frame: pixels divided by pixelFrameSize(in: location.orientation),
+        //    points multiplied by pointScale first, normalized taken as is
         // 2. guard 0...1 contains u and v, else .locationOutOfBounds naming the frame size and orientation
         // 3. switch location.orientation:
         //      .portrait           -&gt; (u, v)
         //      .landscapeLeft      -&gt; (1 - v, u)
         //      .landscapeRight     -&gt; (v, 1 - u)
-        //      .portraitUpsideDown -&gt; (1 - u, 1 - v)
+        //      .portraitUpsideDown -&gt; (1 - u, 1 - v)</span>
     }
 }</code></pre>
     </div>
@@ -442,16 +429,16 @@ extension ScreenLocation {
   <details>
     <summary>命令行：<code>CoordinateFrameOptions</code> 与越界错误</summary>
     <div class="details-body">
-<pre><code>/// `--space` and `--orientation`: the unit of the coordinates and the screenshot orientation they were read in.
-struct CoordinateFrameOptions: ParsableArguments {
-    @Option(help: "The unit of the coordinates.")
-    var space: CoordinateSpace = .pixels
+<pre><code><span class="token-comment">/// `--space` and `--orientation`: the unit of the coordinates and the screenshot orientation they were read in.</span>
+<span class="token-keyword">struct</span> <span class="token-type">CoordinateFrameOptions</span>: <span class="token-type">ParsableArguments</span> {
+    <span class="token-macro">@Option</span>(help: <span class="token-string">"The unit of the coordinates."</span>)
+    <span class="token-keyword">var</span> space: <span class="token-type">CoordinateSpace</span> = .pixels
 
-    @Option(help: "The device orientation the screenshot the coordinates come from was taken in (the names of the orientation subcommand). Coordinates are converted to the native portrait orientation.")
-    var orientation: OrientationName = .portrait
+    <span class="token-macro">@Option</span>(help: <span class="token-string">"The device orientation the screenshot the coordinates come from was taken in (the names of the orientation subcommand). Coordinates are converted to the native portrait orientation."</span>)
+    <span class="token-keyword">var</span> orientation: <span class="token-type">OrientationName</span> = .portrait   <span class="token-comment">// help and completion list only the four usable values</span>
 
-    func validate() throws  // face-up / face-down -&gt; ValidationError, exit 64
-    func location(x: Double, y: Double) -&gt; ScreenLocation
+    <span class="token-keyword">func</span> validate() <span class="token-keyword">throws</span>  <span class="token-comment">// face-up / face-down -&gt; ValidationError, exit 64</span>
+    <span class="token-keyword">func</span> location(x: <span class="token-type">Double</span>, y: <span class="token-type">Double</span>) <span class="token-keyword">throws</span> -&gt; <span class="token-type">ScreenLocation</span>   <span class="token-comment">// throws the same ValidationError</span>
 }</code></pre>
       <p>越界错误举例：<code>pixel (2000.0, 100.0) in landscape-left is outside the 1792 × 828 pixel screen as turned in landscape-left.</code></p>
     </div>
@@ -487,10 +474,10 @@ struct CoordinateFrameOptions: ParsableArguments {
   <details>
     <summary>devicectl 报告的方向字段（2026-12-15，iOS 27.2.1 的 iPhone 11）</summary>
     <div class="details-body">
-      <p>iPhone 11 平放在桌上、竖屏界面，<code>devicectl device info displays</code>：显示器 <code>currentOrientation</code> 为 <code>rot0</code>、<code>nativeOrientation</code> 为 <code>rot0</code>；<code>orientation.currentDeviceOrientation</code> 为 <code>faceUp</code>，<code>orientation.currentDeviceNonFlatOrientation</code> 为 <code>portrait</code>。横屏时这两个字段怎么变<strong>还没验证</strong>；它们决定以后能不能自动判断方向（见<a href="#follow-ups">后续项</a>）。</p>
+      <p>iPhone 11 平放在桌上、竖屏界面，<code>devicectl device info displays</code>：显示器 <code>currentOrientation</code> 为 <code>rot0</code>、<code>nativeOrientation</code> 为 <code>rot0</code>；<code>orientation.currentDeviceOrientation</code> 为 <code>faceUp</code>，<code>orientation.currentDeviceNonFlatOrientation</code> 为 <code>portrait</code>。横屏时这两个字段怎么变，见 <a href="#steps">C1 的证据</a>：显示器的 <code>currentOrientation</code> 跟着界面转，设备方向字段跟着设备转。</p>
     </div>
   </details>
-  <h3>换算公式</h3>
+  <h3 id="formula">换算公式</h3>
   <p>由屏幕几何推出，与使用指南的表一致，与 XCTest 换算横屏坐标的方式一致，见 0004 前期调研。设截图上的点在截图自身尺寸里的比例为 (u, v)，原生竖屏的比例为：</p>
   <div class="table-wrap">
   <table>
@@ -504,8 +491,8 @@ struct CoordinateFrameOptions: ParsableArguments {
   </table>
   </div>
   <div class="callout callout-note">
-    <p class="callout-title">还没验证的</p>
-    <p>上表四行在真机上各自对不对（只有一次没记方向的试探点击）。本提案的检查点 C1 逐行核实。</p>
+    <p class="callout-title">真机核实</p>
+    <p><code>landscape-left</code>、<code>landscape-right</code> 两行在 C1 核实通过；<code>portrait-upside-down</code> 只在 iPad 上有意义，没有可用的 iPad，未核实。</p>
   </div>
 </section>
 
@@ -524,50 +511,50 @@ struct CoordinateFrameOptions: ParsableArguments {
 <section id="steps">
   <h2>落地步骤</h2>
   <details>
-    <summary>1. 库：<code>ScreenOrientation</code> 与 <code>ScreenLocation</code> 的方向换算 —— 改动地图第 1–5 行</summary>
+    <summary>1. 库：<code>ScreenOrientation</code> 与 <code>ScreenLocation</code> 的方向换算（已完成）—— 改动地图第 1–6 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：无</li>
         <li>行为：<code>portraitLocationIsUnchanged</code>、<code>landscapeLeftPixelMapsToWidthMinusYAndX</code>、<code>landscapeRightPixelMapsToYAndHeightMinusX</code>、<code>upsideDownPixelMapsToWidthMinusXAndHeightMinusY</code>、<code>landscapeBoundsAreCheckedInTheLandscapeFrame</code>、<code>pointsAndNormalizedFollowTheSameRows</code>、<code>faceUpAndFaceDownHaveNoScreenOrientation</code></li>
         <li>验收：<code>queued-build swift test --filter ScreenLocationTests</code> → 退出码 0，新用例全部通过（只有单元测试）</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test --filter ScreenLocationTests</code> → 退出码 0，<code>Test run with 11 tests in 2 suites passed</code>；写实现前同一批测试编译失败（<code>cannot find 'ScreenOrientation' in scope</code>）。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>2. 命令行：八个坐标命令与脚本行的 <code>--orientation</code> —— 第 6–8 行</summary>
+    <summary>2. 命令行：八个坐标命令与脚本行的 <code>--orientation</code>（已完成）—— 第 7–9 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1</li>
         <li>行为：<code>everyCoordinateCommandAcceptsOrientation</code>、<code>orientationDefaultsToPortrait</code>、<code>faceUpOrientationIsAUsageError</code>、<code>scriptLineAcceptsOrientation</code>、<code>touchKeyframesUseTheGivenOrientation</code></li>
         <li>验收：<code>device-use tap 100 100 --orientation face-up</code> → 退出码 64，连接设备之前报错；<code>printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent</code> → 退出码 1，报 <code>deviceNotFound</code>（说明这一行通过了解析）</li>
-        <li>证据：</li>
+        <li>证据：<code>device-use tap 100 100 --orientation face-up</code> → 退出码 64，<code>Error: --orientation face-up does not say which way the screen is turned; …</code>；<code>printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent</code> → 退出码 1，<code>No physical device matches "nonexistent".</code>；全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>3. <code>screenshot</code> 的横屏提示 —— 第 9–10 行</summary>
+    <summary>3. <code>screenshot</code> 的横屏提示（已完成）—— 第 10–12 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 2</li>
         <li>行为：<code>landscapeScreenshotPrintsOrientationHint</code>、<code>portraitScreenshotPrintsNoHint</code>、<code>jsonReportsLandscape</code></li>
         <li>验收：单元测试用记录用的 devicectl 替身返回 1792 × 828 的截图 → 输出含提示，JSON 含 <code>"landscape":true</code>（只有单元测试；真机见 C1）</li>
-        <li>证据：</li>
+        <li>证据：<code>queued-build swift test</code> → 退出码 0，<code>Suite "screenshot" passed</code>（四个用例：横屏提示、竖屏无提示、JSON 的 <code>landscape</code>、其他命令没有这个键）；写实现前编译失败（会话还不能注入）。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>C1. 检查点：真机上逐个方向核实换算</summary>
+    <summary>C1. 检查点：真机上逐个方向核实换算（已完成）</summary>
     <div class="details-body">
       <ul>
         <li>依赖：步骤 1–3。<strong>要往真机发输入，实现时先征得用户同意。</strong></li>
         <li>验收：在测试 iPhone 上，对 <code>landscape-left</code>、<code>landscape-right</code> 各做一遍：<code>device-use orientation &lt;方向&gt;</code> → <code>launch</code> 一个会转横屏的 App（如 Safari）→ <code>screenshot</code> 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，<code>tap … --orientation &lt;方向&gt;</code> → 再截图，触摸位置与读的位置一致；同时记下 <code>devicectl device info displays</code> 的 <code>currentOrientation</code> 与 <code>currentDeviceNonFlatOrientation</code>。最后 <code>orientation portrait</code>。<code>portrait-upside-down</code> 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。</li>
-        <li>证据：</li>
+        <li>证据：iPhone 11、iOS 27.2.1、Safari：<code>orientation landscape-left</code> 后 <code>screenshot</code> 得 1792 × 828 并打印横屏提示，<code>tap 896 66 --orientation landscape-left</code> 点中地址栏（进入编辑、弹出键盘）；<code>landscape-right</code> 同样点中。<code>currentOrientation</code>：Safari 在 landscape-left 时 <code>rot270</code>、landscape-right 时 <code>rot90</code>，设回竖屏 <code>rot0</code>；主屏幕上设 landscape-left 时仍是 <code>rot0</code>、截图竖屏。<code>portrait-upside-down</code> 没有可用的 iPad，未核实。</li>
       </ul>
     </div>
   </details>
   <details>
-    <summary>4. 文档、skill 与版本 —— 第 11–16 行</summary>
+    <summary>4. 文档、skill 与版本（已完成）—— 第 13–21 行</summary>
     <div class="details-body">
       <ul>
         <li>依赖：C1（文档要写核实结果）</li>
@@ -579,7 +566,7 @@ struct CoordinateFrameOptions: ParsableArguments {
           </ul>
         </li>
         <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 里每条用到的命令对照 <code>device-use &lt;subcommand&gt; --help</code> 核对过</li>
-        <li>证据：</li>
+        <li>证据：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>… .claude-plugin/marketplace.json --strict</code> → 退出码 0，<code>✔ Validation passed</code>；<code>device-use --version</code> → 0.5.0，两份 <code>plugin.json</code> 都是 0.5.0；新增的 <code>AgentPluginTests</code> 检查两份版本相同、各文档写的最低版本一致且不新于命令行，全部测试退出码 0。</li>
       </ul>
     </div>
   </details>
@@ -587,20 +574,26 @@ struct CoordinateFrameOptions: ParsableArguments {
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <ul>
+    <li>最终验证：<code>queued-build swift test</code> → 退出码 0（163 个测试）；<code>claude-isolated plugin validate</code> 两条都通过。</li>
+    <li>真机（iPhone 11，iOS 27.2.1，Safari）：<code>landscape-left</code>、<code>landscape-right</code> 下按横屏截图读的地址栏坐标都点中了，见 C1。<code>portrait-upside-down</code> 没有 iPad，未核实。</li>
+    <li>耗时：换算只是几次乘除，单条命令的耗时没有变化，没有单独测。</li>
+    <li>与预期不符：显示器的 <code>currentOrientation</code> 跟着界面转（写提案时以为自动判断会算错），见<a href="#follow-ups">后续项</a>。</li>
+  </ul>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
   <ul>
-    <li><strong>自动判断方向</strong>：若 C1 证实 <code>currentOrientation</code>（显示器）或 <code>currentDeviceNonFlatOrientation</code> 在横屏时可靠，可以加 <code>--orientation auto</code>；会话启动时已经读了显示器信息，可能不增加耗时。另写提案。</li>
+    <li><strong><code>run</code> 脚本出错时的用法提示</strong>：显示的是 <code>Usage: device-use &lt;subcommand&gt;</code>，不是 <code>run</code> 的用法；本提案之前就如此，与横屏无关。</li>
+    <li><strong>自动判断方向</strong>：C1 证实显示器的 <code>currentOrientation</code> 跟着界面转（Safari 横屏 <code>rot270</code> / <code>rot90</code>，不转屏的主屏幕保持 <code>rot0</code>）。本提案按用户决定只做显式传参；自动判断已由 <a href="0010-automatic-orientation.md">0010 自动判断界面方向</a> 实现，命令行不写 <code>--orientation</code> 时默认按界面当前方向换算。</li>
   </ul>
 </section>
 
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>5 条，最近一条：新增 <code>ScreenOrientation</code>，不复用 <code>DeviceOrientation</code></summary>
+    <summary>17 条，最近一条：Implemented（编号 0006，与 0007–0010 一起推送到 <code>main</code>）</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -611,6 +604,18 @@ struct CoordinateFrameOptions: ParsableArguments {
           <tr><td class="numeric">2026-12-15</td><td>方向由调用方显式传，不自动判断（用户决定）</td><td>设备平放时设备方向是 <code>face up</code>，App 不随设备转时设备方向与界面不一致，自动判断会算错</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>参数取值沿用设备方向的名字</td><td>与 <code>orientation</code> 子命令一致；UIKit 的界面方向名字与之相反，混用会把左右弄反</td></tr>
           <tr><td class="numeric">2026-12-15</td><td>新增 <code>ScreenOrientation</code>，不复用 <code>DeviceOrientation</code></td><td>让 <code>faceUp</code> / <code>faceDown</code> 在类型上就传不进来</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>用户批准，开始实现</td><td>状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>越界检查用私有的 <code>pixelFrameSize(in:)</code>，不用详细设计里的 <code>frameSize(in:unitsPerPixel:)</code></td><td>只需要像素尺寸，point 先乘 <code>pointScale</code> 再除，结果相同、少一个参数；详细设计已改</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>CoordinateFrameOptions.location(x:y:)</code> 会抛错；<code>--orientation</code> 的帮助与补全只列四个可用值</td><td>不依赖 ArgumentParser 先校验哪一层，平放方向在任何路径上都报用法错误；不把用不了的 <code>face-up</code> 列给用户</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>根帮助的坐标说明随步骤 2 一起改</td><td>原文“从竖屏左上角量起”与 <code>--orientation</code> 矛盾</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>竖屏截图的 JSON 也带 <code>landscape: false</code>；<code>run</code> 里的 <code>screenshot</code> 行不提示</td><td>截图结果的字段总是齐的；脚本不读输出做判断，提示只对单条命令有用</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>C1 发现显示器的 <code>currentOrientation</code> 跟着界面转</td><td>推翻了写提案时“自动判断会算错”的顾虑：设备方向字段会错，显示器字段不会；仍按用户决定只做显式参数，自动判断列进后续项，在汇报里请用户定</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>新增 <code>AgentPluginTests</code>，只检查长期成立的版本约束</td><td>两份清单相同、文档里的最低版本一致且不新于命令行；不要求 skill 版本等于命令行版本，因为命令行只发修复版时 skill 可以不动</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审第 1 轮：补 <code>InputSession</code> 两处过时的文档注释；skill 与使用指南写明 iPad 倒置是“竖图也要带 <code>--orientation</code>”的例外；补配套文档与实测结果</td><td>审查发现；文档注释与说明文字没有可执行的复现，改后用 <code>rg</code> 确认旧说法不再出现</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>分步提交照常快进进 <code>main</code>，不压成一个提交</td><td>审查指出代码与 skill、文档不在同一个提交；收尾流程禁止 squash，<code>main</code> 一直是线性历史，沿用 0003、0004 的做法，裁决记在 <code>Documentations/Internal/ReviewRulings.md</code>，请用户定以后是否改</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>自审两轮，第 2 轮 clean</td><td>第 1 轮 4 条（修 3 条、1 条改为沿用既有做法），第 2 轮只有一条措辞建议，记为不修</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>实现完成，待用户看过后收尾</td><td>文档判断：使用指南、实现说明、术语表、README、skill 已随实现更新；没有新术语</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>Implemented</td><td>用户试用后决定收尾；编号 0006，与 0007–0010 一起推送到 <code>main</code>。配套文档与术语表已随实现更新，落地时不用再补；“自动判断方向”这条后续项已由 0010 实现</td></tr>
         </tbody>
       </table>
       </div>

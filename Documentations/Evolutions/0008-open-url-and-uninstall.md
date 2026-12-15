@@ -1,11 +1,11 @@
-# Draft - 打开 URL 与卸载 App：`open-url`、`uninstall`
+# 0008 - 打开 URL 与卸载 App：`open-url`、`uninstall`
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
 - **所属愿景**: 无
-- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`install`、`launch`、`terminate`）；同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)、[动作后顺手截图](draft-screenshot-after-input.md)、[截图找字](draft-screen-text-recognition.md)（粘贴后恢复剪贴板放在那里）
+- **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`install`、`launch`、`terminate`）；同批起草的 [横屏坐标换算](0006-landscape-coordinates.md)、[动作后顺手截图](0007-screenshot-after-input.md)、[截图找字](0009-screen-text-recognition.md)（粘贴后恢复剪贴板放在那里）
 - **实现分支 / PR**: `feature/open-url-and-uninstall`
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“安装、启动、结束、卸载 App”与“打开 URL”两节
 - **网页版**: 同目录同名的 `.html`
@@ -35,13 +35,13 @@
 
 - **`open-url <url>`**：URL 必须带 scheme（`https:`、`maps:`、`myapp:`），否则是用法错误（退出码 64），在连接设备之前报出。经 `devicectl device process openURL` 打开并把处理它的 App 带到前台，输出 `Opened <url>`。失败（没有 App 处理这个 scheme、设备锁屏）原样报 `devicectlFailed`，说明里带上 devicectl 的原文。
 - **`uninstall <bundle-id>`**：先用与 `terminate` 相同的查询确认装了这个 App，没装报 `applicationNotFound`；装了就经 `devicectl device uninstall app` 删除，输出 `Uninstalled <bundle-id>`。App 的数据随之删除，命令没有确认步骤——skill 里写明只在用户要求时用。
-- **脚本**：两者都是 `InputStep`，`run` 里可以直接写；带[动作后顺手截图](draft-screenshot-after-input.md)的 `--screenshot`（该提案先落地时）。
+- **脚本**：两者都是 `InputStep`，`run` 里可以直接写；带[动作后顺手截图](0007-screenshot-after-input.md)的 `--screenshot`（该提案先落地时）。
 - **库**：`open(_ url: URL)` 与 `uninstallApplication(bundleIdentifier:)`。前者照 `NSWorkspace.open(_:)`、`UIApplication.open(_:)` 命名；后者与已有的 `installApplication(at:)`、`terminateApplication(bundleIdentifier:)` 成组。
 
 ### 非目标
 
 - **`openURL` 的 `--no-activate`、`--terminate-existing`、`--display`**：agent 打开 URL 就是要看到它；需要时再加。
-- **粘贴后恢复剪贴板**：最初列在这份提案里；调研发现恢复要先确认没有弹出“允许粘贴”确认框，依赖截图找字，所以放进[截图找字](draft-screen-text-recognition.md)。
+- **粘贴后恢复剪贴板**：最初列在这份提案里；调研发现恢复要先确认没有弹出“允许粘贴”确认框，依赖截图找字，所以放进[截图找字](0009-screen-text-recognition.md)。
 - **外观、定位、状态栏等 `devicectl` 的其他能力**（`settings appearance`、`simulate location`、`simulate statusBar`）：这次没有需求，另行评估。
 - **卸载前的确认提示**：命令行工具由调用方负责；skill 约束 agent 只在用户要求时卸载。
 
@@ -183,10 +183,11 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 
 - 最终验证：`queued-build swift test` → 退出码 0；`claude-isolated plugin validate` 两条都通过。
 - 真机（iPhone 11，iOS 27.2.1）：`open-url` 打开 Safari 网页与地图都成功，没有 App 处理的 scheme 报 `devicectlFailed`，见 C1。
-- 没做的验证：真机上卸载一个已安装的 App，等用户指定要删哪个。
+- 没做的验证：真机上卸载一个已安装的 App。用户决定暂不核实；`uninstall` 只经单元测试核对了传给 `devicectl` 的参数。
 
 ## 后续项
 
+- **真机核实 `uninstall`**：有可以删的测试 App 时，在真机上卸载一次，确认 App 消失、`--json` 输出与报错（bundle ID 不存在时）符合使用指南。
 - **`devicectl` 的其他设备控制**（外观、模拟定位、状态栏、VoiceOver）：有具体需求时再评估。
 
 ## 决策日志
@@ -205,3 +206,5 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 | 2026-12-15 | 自审第 2 轮：改动地图里自审补的两行移到表尾，落地步骤的行号按新顺序改正 | 插行后步骤引用的行号错位 |
 | 2026-12-15 | 自审三轮，第 3 轮 clean；之后在改动地图第 7 行补上漏列的 `InputStepTests`、`RunCommandTests` | 第 1 轮修了日志脱敏，`host:port` 与网页版两条记为不修；第 2、3 轮只有提案文字的建议；最后这处只改文档，没有复审 |
 | 2026-12-15 | 实现完成，待用户看过后收尾；真机卸载待用户指定 App | 文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改 |
+| 2026-12-15 | 真机卸载暂不核实（用户决定） | 实测结果写明没做，后续项加上真机核实 |
+| 2026-12-15 | Implemented | 用户试用后决定收尾；编号 0008，与 0006、0007、0009、0010 一起推送到 `main`。配套文档已随实现更新，没有新术语 |

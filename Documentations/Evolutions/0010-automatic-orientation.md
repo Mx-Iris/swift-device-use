@@ -1,11 +1,11 @@
-# Draft - 自动判断界面方向：坐标命令默认按屏幕当前方向换算
+# 0010 - 自动判断界面方向：坐标命令默认按屏幕当前方向换算
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
 - **所属愿景**: 无
-- **关联提案**: [横屏截图上读的坐标由 device-use 自己换算](draft-landscape-coordinates.md)（本提案把它的显式参数改为默认自动，“自动判断方向”是它的后续项）；[截图找字](draft-screen-text-recognition.md)（`tap --text`、`find-text`、`paste --allow-prompt` 的横屏处理随之改变）
+- **关联提案**: [横屏截图上读的坐标由 device-use 自己换算](0006-landscape-coordinates.md)（本提案把它的显式参数改为默认自动，“自动判断方向”是它的后续项）；[截图找字](0009-screen-text-recognition.md)（`tap --text`、`find-text`、`paste --allow-prompt` 的横屏处理随之改变）
 - **实现分支 / PR**: `feature/automatic-orientation`
 - **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”一节的横屏部分与 `run` 一节、[实现说明](../Internal/CoreDeviceBinding.md)
 - **网页版**: 同目录同名的 `.html`
@@ -275,3 +275,4 @@ C1. **检查点：真机上不写方向也点得准**（已完成） —— 依�
 | 2026-12-15 | 自审第 2 轮：使用指南耗时一条与 skill 脚本一条改为与粘贴、找字的实际读取时机一致；转屏重试时确认框被手动点掉的情况记为不修 | 第 1 轮修粘贴时漏改的两处文字 |
 | 2026-12-15 | 自审三轮；第 3 轮只报了缺测试与漏写文档，补上粘贴确认框“转屏中重截后点允许”的测试与实现说明的耗时一条 | 新测试 `promptReadWhileTurningIsTappedOnTheNewScreenshot` 在撤掉“重截后丢弃旧识别结果”那行时失败；这两处修了但没复审 |
 | 2026-12-15 | 实现完成，待用户看过后收尾 | 文档判断：使用指南、实现说明、README、skill 已随实现更新；没有新术语 |
+| 2026-12-15 | Implemented | 用户试用后决定收尾；编号 0010，与 0006–0009 一起推送到 `main`。配套文档已随实现更新，没有新术语 |
