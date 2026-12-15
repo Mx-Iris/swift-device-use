@@ -367,6 +367,47 @@ struct InputSessionPastePromptTests {
         #expect(transport.takeEvents() == Self.commandVEvents)
     }
 
+    @Test("a prompt read while the interface turns is read again a second later, and Allow is tapped where the new screenshot shows it")
+    func promptReadWhileTurningIsTappedOnTheNewScreenshot() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        // The first screenshot is still landscape while the display already reports portrait; a second later
+        // both are portrait, and the Allow button is somewhere else than on the first screenshot.
+        let turning = RecordingDevicectl.turningInterface(
+            screenshotSizes: [(width: 1792, height: 828), (width: 828, height: 1792)],
+            currentOrientations: ["rot0"])
+        let devicectl = DevicectlClient { arguments, standardInput in
+            if arguments.starts(with: ["device", "pasteboard", "copy"]) {
+                return Data(#"{"info": {"outcome": "success"}, "result": {}}"#.utf8)
+            }
+            return try await turning.client.runJSONCommand(arguments, standardInput)
+        }
+        let movedAllowButton = RecognizedText(
+            string: "允许粘贴", confidence: 1, frame: CGRect(x: 350, y: 1182, width: 128, height: 36))
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: devicectl,
+            textRecognizer: RecordingTextRecognizer(results: [
+                [Self.promptTitle, Self.allowButton],
+                [Self.promptTitle, movedAllowButton],
+            ]))
+
+        let outcome = try await session.paste("你好", options: .allowingPrompt)
+
+        #expect(outcome == PasteOutcome(promptAppeared: true, promptAllowed: true))
+        let movedAllowCenter = try Self.touchPoint(x: 414, y: 1200)
+        let firstAllowCenter = try Self.touchPoint(x: 414, y: 918)
+        let touchStarts = transport.takeEvents().compactMap { event -> NormalizedPoint? in
+            guard case .touch(let contacts, .start, _) = event else {
+                return nil
+            }
+            return contacts.primary
+        }
+        #expect(touchStarts == [movedAllowCenter])
+        #expect(!touchStarts.contains(firstAllowCenter))
+    }
+
     @Test("a prompt with several Allow lines fails with multipleTextsMatched, and nothing is tapped")
     func promptWithSeveralAllowLinesIsNotTapped() async throws {
         let clock = ImmediateClock()

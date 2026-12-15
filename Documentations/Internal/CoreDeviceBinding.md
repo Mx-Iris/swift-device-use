@@ -161,7 +161,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 ## 已知降级
 
 - 横屏：命令行不写 `--orientation` 时按显示器报告的界面方向换算；坐标来自界面转向之前的旧截图时仍要调用方写那张图的方向，写错一侧会点到关于屏幕中心对称的位置，不报错。库的 `orientation:` 不自动判断、默认 `.portrait`。`portrait-upside-down` 的换算与 `rot180` 的对应没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向；跟着转的 App 转过去后，坐标才按新方向换算。
-- 方向每读一次约 0.3 秒：`run` 里每个 `auto` 坐标步骤、`tap --text` 与 `find-text`（`auto` 时）各多这么多；转屏后约 1 秒内截图可能还没跟上字段，自己截图的命令等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`。坐标命令不对照截图：界面刚转完就用旧截图上的坐标，会按新方向换算。
+- 方向每读一次约 0.3 秒：`run` 里每个 `auto` 坐标步骤、`tap --text` 与 `find-text`（`auto` 时）、遇到确认框要点“允许”的 `paste --allow-prompt` 各多这么多；转屏后约 1 秒内截图可能还没跟上字段，自己截图的命令等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`。坐标命令不对照截图：界面刚转完就用旧截图上的坐标，会按新方向换算。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
 - 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后 0.5 秒读一次屏，更晚弹出的框会被当作没有；带 `.restoringPasteboard` 时没看到框会再隔 0.5 秒读第二次，晚于第二次读屏才弹出的框仍会漏判，这时剪贴板已写回，点“允许”会粘进原来的内容。
 - 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
