@@ -48,7 +48,7 @@ public struct RecognizedText: Hashable, Sendable {
 
 extension RecognizedText: CustomStringConvertible {
     public var description: String {
-        "\"\(string)\" at pixel (\(frame.midX), \(frame.midY))"
+        "\"\(string)\" at \(location())"
     }
 }
 

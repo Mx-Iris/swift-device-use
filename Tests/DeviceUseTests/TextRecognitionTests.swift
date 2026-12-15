@@ -156,6 +156,7 @@ struct TextRecognitionTests {
             string: "设置", confidence: 0.5, frame: CGRect(x: 100.1749, y: 1102.7769, width: 51.5, height: 27.5538))
         #expect(text.location() == .pixels(x: 126, y: 1117))
         #expect(text.location().description == "pixel (126.0, 1117.0)")
+        #expect(text.description == #""设置" at pixel (126.0, 1117.0)"#)
     }
 
     @Test("data that is not an image fails with textRecognitionFailed")

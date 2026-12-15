@@ -349,9 +349,9 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
    - 验收：真机、不发输入（主屏幕）：`device-use wait-for-text 设置 --timeout 5 --device <udid>` → 退出码 0；`device-use wait-for-text 不存在的文字 --timeout 3 --device <udid>` → 退出码 1、`textNotFound`，耗时不少于 3 秒
    - 证据：主屏幕上 `wait-for-text 设置 --timeout 5` → 退出码 0，`Found "设置" … after 1.56 seconds`（2.45 秒）；`wait-for-text 不存在的文字 --timeout 3` → 退出码 1，`textNotFound`，墙钟 4.01 秒；全部测试退出码 0。第一次跑时设备熄屏、截图全黑，按 Home 唤醒后补跑。
 
-C1. **检查点：真机上按文字点击与等待** —— 依赖：步骤 3–5。**要往真机发输入，实现时先征得用户同意。**
-   - 验收：`device-use run --device <udid>` 跑 `button home` / `tap --text 设置` / `wait-for-text 通用 --timeout 5` / `button home` 四行 → 退出码 0，第三步给出“通用”的位置
-   - 证据：
+C1. **检查点：真机上按文字点击与等待**（已完成） —— 依赖：步骤 3–5。**要往真机发输入，实现时先征得用户同意。**
+   - 验收：`device-use run --device <udid>` 跑 `launch com.apple.Preferences --terminate-existing` / `wait-for-text 通用 --timeout 5` / `tap --text 通用` / `wait-for-text 关于本机 --timeout 5` / `button home` 五行 → 退出码 0，第四步给出“关于本机”的位置
+   - 证据：上面的五行脚本 → 退出码 0，`Tapped "通用" at pixel (190.0, 1297.0)`、`Found "关于本机" … after 1.85 seconds`，共 6.9 秒。原定的 `tap --text 设置`（主屏幕图标下的名字）点了没反应、设置没打开，见决策日志；另发现识别模型闲置后会再次冷启动（一次 `wait-for-text` 用了 27.6 秒）。
 
 6. **`paste --allow-prompt`** —— 第 16、19、20 行
    - 依赖：步骤 2
@@ -392,6 +392,7 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 
 ## 后续项
 
+- **按文字偏移点击**（如 `tap --text 设置 --offset 0,-90`）：主屏幕图标下的名字不响应点按，要点它上方的图标；现在只能读出坐标后自己减。
 - **按序号挑选多处命中**（`--index`）与**按图标找**：见非目标，有需求再加。
 - **@3x 机型上是否也需要放大**：本次只在 @2x 的 iPhone 11 上做了实验；手边的 @3x 设备连上后再测，必要时调整阈值。
 
@@ -416,3 +417,6 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | 点击命令的输出写识别到的那一行原文（如 `Tapped "设置" at pixel (126.0, 1117.0)`）；先查方向再匹配；`--language` 要配 `--text`，`--text` 不能配非像素的 `--space` | 只靠包含命中时看得出点的是哪一行；横竖不一致时不论文字在不在都先报出 |
 | 2026-12-15 | `wait-for-text` 不带 `--orientation`，报截图像素；`--timeout` 可为 0（只读一次）；用会话时钟计时 | 它只报告不点击；时钟可注入，测试能精确断言用时 |
 | 2026-12-15 | `RecognizedText.location(orientation:)` 取整到整数像素 | 真机输出出现 `pixel (125.92499983982142, …)`；点按用不上亚像素精度；回归测试 `locationIsRoundedToWholePixels` |
+| 2026-12-15 | C1 改为在设置 App 里点“通用” | 真机上点主屏幕图标下的名字“设置”没有打开 App（点图标本身可以，见“动作后顺手截图”提案的 C1），这些名字不是可点的控件；不为此扩大范围，文档写明主屏幕上用 `launch` 或点图标，偏移点击列入后续项 |
+| 2026-12-15 | `RecognizedText.description` 也用取整后的位置 | `wait-for-text` 与多处命中的报错经它输出，真机上仍打出长小数；回归断言加在 `locationIsRoundedToWholePixels` |
+| 2026-12-15 | 识别模型闲置一阵后会再次冷启动（约 27 秒），不只开机后第一次 | 第 5 步与 C1 都遇到；文档要提醒，`wait-for-text` 的“至少试一次”正好兜住它 |
