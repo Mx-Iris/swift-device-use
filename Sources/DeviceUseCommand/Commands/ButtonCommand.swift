@@ -32,6 +32,11 @@ struct ButtonCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 0.1
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         _ = try secondsDuration(duration, optionName: "--duration")

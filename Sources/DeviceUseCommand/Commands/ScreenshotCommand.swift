@@ -13,18 +13,8 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var options: SessionOptions
 
-    private var destination: URL {
-        URL(filePath: path)
-    }
-
     func validate() throws {
-        let folder = destination.deletingLastPathComponent()
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),
-              isFolder.boolValue
-        else {
-            throw ValidationError("The folder for \(path) does not exist.")
-        }
+        _ = try ScreenshotDestination(validating: path)
     }
 
     func perform(on session: InputSession) async throws -> String {
@@ -34,19 +24,9 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     /// Saves the screenshot, and tells a caller who got a landscape picture of a portrait screen that
     /// coordinates read off it need `--orientation`.
     func report(on session: InputSession) async throws -> InputReport {
-        let screenshot = try await session.screenshot()
-        try screenshot.pngRepresentation.write(to: destination, options: .atomic)
-        let screenIsPortrait = session.screen.pixelHeight > session.screen.pixelWidth
-        let landscape = screenIsPortrait && screenshot.pixelWidth > screenshot.pixelHeight
-        return InputReport(
-            detail: "Saved the screenshot (\(screenshot.pixelWidth) × \(screenshot.pixelHeight) pixels) to \(path)",
-            note: landscape ? Self.landscapeHint : nil,
-            landscape: landscape)
+        let record = try await ScreenshotDestination(path: path).capture(from: session)
+        return InputReport(detail: record.detail, note: record.landscapeNote, landscape: record.landscape)
     }
-
-    /// The sentence that follows the result when the screenshot is landscape.
-    static let landscapeHint =
-        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
 
     func run() async throws {
         try await performInput(self)

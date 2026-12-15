@@ -9,23 +9,6 @@ struct ScreenshotCommandTests {
     private static let landscapeHint =
         "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
 
-    /// A folder for one test's PNG, removed when the test ends.
-    private final class TemporaryFolder {
-        let url = FileManager.default.temporaryDirectory.appending(path: "device-use-\(UUID().uuidString)")
-
-        init() throws {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        }
-
-        deinit {
-            try? FileManager.default.removeItem(at: url)
-        }
-
-        var pngPath: String {
-            url.appending(path: "screen.png").path(percentEncoded: false)
-        }
-    }
-
     /// Runs `screenshot` as a command on its own, on a portrait iPhone whose screenshot is `width` × `height`.
     private func runScreenshot(
         _ arguments: [String],

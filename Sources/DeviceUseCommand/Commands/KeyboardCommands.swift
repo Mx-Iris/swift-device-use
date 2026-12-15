@@ -19,6 +19,11 @@ struct TypeCommand: AsyncParsableCommand, InputStep {
     var stdin = false
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         guard (text == nil) == stdin else {
@@ -57,6 +62,11 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
     var stdin = false
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         guard (text == nil) == stdin else {
@@ -139,6 +149,11 @@ struct KeyCommand: AsyncParsableCommand, InputStep {
     var modifiers: ModifierList?
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func perform(on session: InputSession) async throws -> String {
         try await session.typeKey(key.key, modifierFlags: modifiers?.flags ?? [])

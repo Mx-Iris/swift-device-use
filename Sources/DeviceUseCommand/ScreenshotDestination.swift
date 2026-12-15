@@ -1,0 +1,71 @@
+import ArgumentParser
+import DeviceUse
+import Foundation
+
+/// Where a screenshot is written, checked before the session starts.
+///
+/// `screenshot <path>` and `--screenshot <path>` share it, so both follow the same rules: the folder must
+/// exist, an existing file is replaced, and the file is written atomically.
+struct ScreenshotDestination: Equatable {
+    var path: String
+
+    private var url: URL {
+        URL(filePath: path)
+    }
+
+    /// Takes a screenshot through `session`, writes it to ``path`` and reports what was saved.
+    func capture(from session: InputSession) async throws -> ScreenshotRecord {
+        let screenshot = try await session.screenshot()
+        try screenshot.pngRepresentation.write(to: url, options: .atomic)
+        let screenIsPortrait = session.screen.pixelHeight > session.screen.pixelWidth
+        return ScreenshotRecord(
+            path: path,
+            pixelWidth: screenshot.pixelWidth,
+            pixelHeight: screenshot.pixelHeight,
+            landscape: screenIsPortrait && screenshot.pixelWidth > screenshot.pixelHeight)
+    }
+}
+
+extension ScreenshotDestination {
+    /// A destination at `path`; a usage error when its folder does not exist.
+    init(validating path: String) throws {
+        let folder = URL(filePath: path).deletingLastPathComponent()
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),
+              isFolder.boolValue
+        else {
+            throw ValidationError("The folder for \(path) does not exist.")
+        }
+        self.init(path: path)
+    }
+}
+
+/// What a saved screenshot reports, in results and JSON.
+struct ScreenshotRecord: Encodable, Equatable {
+    var path: String
+    var pixelWidth: Int
+    var pixelHeight: Int
+    /// Whether the screenshot came out landscape on a portrait screen. Results report it on their own, so
+    /// it is not part of the JSON object.
+    var landscape: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case path
+        case pixelWidth
+        case pixelHeight
+    }
+
+    /// What was saved, such as "Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png".
+    var detail: String {
+        "Saved the screenshot (\(pixelWidth) × \(pixelHeight) pixels) to \(path)"
+    }
+
+    /// The hint that follows the result when ``landscape`` is true, `nil` otherwise.
+    var landscapeNote: String? {
+        landscape ? Self.landscapeHint : nil
+    }
+
+    /// The sentence that follows the result when the screenshot is landscape.
+    static let landscapeHint =
+        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
+}

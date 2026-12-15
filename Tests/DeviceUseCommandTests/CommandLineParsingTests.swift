@@ -1,4 +1,5 @@
 import ArgumentParser
+import Foundation
 import Testing
 import DeviceUse
 import TestingSupport
@@ -276,6 +277,110 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(["paste", "hello", "--stdin"]) == .validationFailure)
         let paste = try parse(["paste", "--", "-starts with a hyphen"], as: PasteCommand.self)
         #expect(paste.text == "-starts with a hyphen")
+    }
+
+    // MARK: - --screenshot
+
+    /// One invocation of every input step other than `screenshot`; `install` gets the app at `applicationPath`.
+    private static func screenshotAfterInputCommandArguments(applicationPath: String) -> [[String]] {
+        [
+            ["tap", "100", "100"],
+            ["double-tap", "100", "100"],
+            ["long-press", "100", "100"],
+            ["swipe", "700", "900", "100", "900"],
+            ["drag", "700", "600", "700", "1200"],
+            ["pinch", "414", "896", "--scale", "2"],
+            ["rotate", "414", "896", "--radians", "1"],
+            ["touch", "300,900", "0"],
+            ["button", "home"],
+            ["type", "hello"],
+            ["key", "return"],
+            ["paste", "hello"],
+            ["install", applicationPath],
+            ["launch", "com.example.MyApp"],
+            ["terminate", "com.example.MyApp"],
+            ["orientation"],
+        ]
+    }
+
+    /// An app bundle `install` accepts, inside `folder`.
+    private func applicationBundle(in folder: TemporaryFolder) throws -> String {
+        let applicationURL = folder.url.appending(path: "MyApp.app")
+        try FileManager.default.createDirectory(at: applicationURL, withIntermediateDirectories: true)
+        let propertyList = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.example.MyApp"], format: .xml, options: 0)
+        try propertyList.write(to: applicationURL.appending(path: "Info.plist"))
+        return applicationURL.path(percentEncoded: false)
+    }
+
+    @Test("every input step but screenshot takes --screenshot and --screenshot-delay")
+    func everyStepCommandExceptScreenshotOffersTheOption() throws {
+        let folder = try TemporaryFolder()
+        let commandArguments = Self.screenshotAfterInputCommandArguments(applicationPath: try applicationBundle(in: folder))
+
+        let inputStepNames = DeviceUseCommandLine.configuration.subcommands
+            .filter { subcommand in subcommand is any InputStep.Type }
+            .compactMap { subcommand in subcommand.configuration.commandName }
+        #expect(Set(commandArguments.map { arguments in arguments[0] }) == Set(inputStepNames).subtracting(["screenshot"]))
+
+        for arguments in commandArguments {
+            let subcommand = try #require(DeviceUseCommandLine.configuration.subcommands.first { subcommand in
+                subcommand.configuration.commandName == arguments[0]
+            })
+            let help = DeviceUseCommandLine.helpMessage(for: subcommand)
+            #expect(help.contains("--screenshot <"), "\(arguments[0]) --help lists --screenshot")
+            #expect(help.contains("--screenshot-delay <"), "\(arguments[0]) --help lists --screenshot-delay")
+
+            let plainStep = try #require(try DeviceUseCommandLine.parseAsRoot(arguments) as? any InputStep)
+            #expect(plainStep.screenshotAfterInput?.request == nil, "\(arguments[0]) asks for no screenshot by default")
+
+            let screenshotStep = try #require(
+                try DeviceUseCommandLine.parseAsRoot(arguments + ["--screenshot", folder.pngPath]) as? any InputStep)
+            #expect(
+                screenshotStep.screenshotAfterInput?.request
+                    == ScreenshotRequest(destination: ScreenshotDestination(path: folder.pngPath), delay: .milliseconds(500)),
+                "\(arguments[0]) --screenshot asks for a screenshot")
+        }
+
+        #expect(!DeviceUseCommandLine.helpMessage(for: ScreenshotCommand.self).contains("--screenshot"))
+        #expect(try parse(["screenshot", folder.pngPath], as: ScreenshotCommand.self).screenshotAfterInput == nil)
+        #expect(exitCodeOfParsing(["screenshot", folder.pngPath, "--screenshot", folder.path(of: "other.png")]) == .validationFailure)
+    }
+
+    @Test("--screenshot-delay takes zero or a positive number of seconds")
+    func screenshotDelayIsReadInSeconds() throws {
+        let folder = try TemporaryFolder()
+        let step = try #require(
+            try DeviceUseCommandLine.parseAsRoot(["tap", "1", "2", "--screenshot", folder.pngPath, "--screenshot-delay", "1.25"])
+                as? any InputStep)
+        #expect(step.screenshotAfterInput?.request?.delay == .milliseconds(1250))
+        let immediate = try #require(
+            try DeviceUseCommandLine.parseAsRoot(["tap", "1", "2", "--screenshot", folder.pngPath, "--screenshot-delay", "0"])
+                as? any InputStep)
+        #expect(immediate.screenshotAfterInput?.request?.delay == .zero)
+        for badDelay in ["-0.5", "nan", "inf"] {
+            #expect(
+                exitCodeOfParsing(["tap", "1", "2", "--screenshot", folder.pngPath, "--screenshot-delay", badDelay]) == .validationFailure,
+                "--screenshot-delay \(badDelay) is a usage error")
+        }
+    }
+
+    @Test("--screenshot-delay without --screenshot is a usage error")
+    func screenshotDelayWithoutScreenshotIsAUsageError() {
+        #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot-delay", "1"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["orientation", "--screenshot-delay", "0"]) == .validationFailure)
+    }
+
+    @Test("a --screenshot path in a missing folder is a usage error, reported before anything connects")
+    func missingScreenshotFolderIsAUsageErrorBeforeConnecting() {
+        let arguments = ["tap", "1", "2", "--screenshot", "/no-such-folder-for-device-use/after.png"]
+        #expect(exitCodeOfParsing(arguments) == .validationFailure)
+        do {
+            _ = try DeviceUseCommandLine.parseAsRoot(arguments)
+            Issue.record("parsing \(arguments) should fail")
+        } catch {
+            #expect(DeviceUseCommandLine.message(for: error).contains("The folder for /no-such-folder-for-device-use/after.png does not exist."))
+        }
     }
 
     @Test("a key is a key name or one character typed without Shift")

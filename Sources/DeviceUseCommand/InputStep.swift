@@ -10,6 +10,10 @@ protocol InputStep: ParsableCommand {
     /// The session options given with the step. Inside a script they stay at their defaults.
     var options: SessionOptions { get }
 
+    /// `--screenshot` and `--screenshot-delay` as given with the step; `nil` for a step that has neither,
+    /// which is only `screenshot`.
+    var screenshotAfterInput: ScreenshotAfterInputOptions? { get }
+
     /// Whether the step reads its text from standard input, which a script cannot offer.
     var readsStandardInput: Bool { get }
 
@@ -33,6 +37,10 @@ struct InputReport: Equatable {
 }
 
 extension InputStep {
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        nil
+    }
+
     var readsStandardInput: Bool {
         false
     }
@@ -47,14 +55,17 @@ extension InputStep {
     }
 }
 
-/// Starts a session, performs one step and prints the outcome. Failures print to standard error (or as
-/// JSON to standard output with `--json`) and exit with status 1.
+/// Starts a session, performs one step and prints the outcome. When the step asks for a screenshot with
+/// `--screenshot`, waits `--screenshot-delay` on `clock` after the input was delivered, saves the
+/// screenshot over the same session and reports it after the step's own result. Failures print to standard
+/// error (or as JSON to standard output with `--json`) and exit with status 1.
 ///
 /// `startSession` replaces the connection to the device chosen by `--device`, so tests can run a step on
 /// a recording session.
 func performInput(
     _ step: some InputStep,
     to streams: OutputStreams = .process,
+    clock: any Clock<Duration> = ContinuousClock(),
     startSession: (() async throws -> InputSession)? = nil
 ) async throws {
     let options = step.options
@@ -66,13 +77,28 @@ func performInput(
             session = try await InputSession(device: options.device, configuration: options.configuration)
         }
         let report = try await step.report(on: session)
+        var screenshotRecord: ScreenshotRecord? = nil
+        if let screenshotRequest = step.screenshotAfterInput?.request {
+            try await clock.sleep(for: screenshotRequest.delay)
+            screenshotRecord = try await screenshotRequest.destination.capture(from: session)
+        }
         let result = ActionResult(
             action: type(of: step).actionName,
             device: session.device.name,
             detail: report.detail,
-            landscape: report.landscape)
-        let sentence = "\(report.detail) on \(session.device.name)."
-        let humanReadable = report.note.map { note in "\(sentence) \(note)" } ?? sentence
+            landscape: screenshotRecord?.landscape ?? report.landscape,
+            screenshot: screenshotRecord)
+        var sentences = ["\(report.detail) on \(session.device.name)."]
+        if let note = report.note {
+            sentences.append(note)
+        }
+        if let screenshotRecord {
+            sentences.append("\(screenshotRecord.detail).")
+            if let landscapeNote = screenshotRecord.landscapeNote {
+                sentences.append(landscapeNote)
+            }
+        }
+        let humanReadable = sentences.joined(separator: " ")
         streams.standardOutput(CommandOutput.render(success: result, humanReadable: humanReadable, json: options.json))
     } catch {
         streams.writeFailure(CommandOutput.render(failure: error, json: options.json), json: options.json)

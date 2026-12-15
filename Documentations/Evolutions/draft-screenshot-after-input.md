@@ -1,6 +1,6 @@
 # Draft - 发完输入顺手截图：`--screenshot <path>`
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
@@ -146,6 +146,7 @@ struct ActionResult: Encodable, Equatable {
     var action: String
     var device: String
     var detail: String
+    var landscape: Bool?                   // set by screenshot and by --screenshot; omitted when nil
     var screenshot: ScreenshotRecord?      // omitted from JSON when nil
 }
 
@@ -178,7 +179,7 @@ extension CommandEnvelope.Failure {
 
 ## 落地步骤
 
-1. **单条命令的 `--screenshot`** —— 改动地图第 1–6、8、9 行
+1. **单条命令的 `--screenshot`**（已完成） —— 改动地图第 1–6、8、9 行
    - 依赖：无
    - 行为：
      - `screenshotOptionSavesAPNGAfterTheInput`
@@ -189,7 +190,7 @@ extension CommandEnvelope.Failure {
      - `screenshotCommandStillWritesTheSameFile`
      - `everyStepCommandExceptScreenshotOffersTheOption`
    - 验收：真机、不发输入：`time device-use orientation --device <udid> --screenshot /tmp/after.png` → 退出码 0，`sips -g pixelWidth -g pixelHeight /tmp/after.png` 为 828 × 1792，总耗时小于分开执行 `device-use orientation` 与 `device-use screenshot` 两条之和
-   - 证据：
+   - 证据：`device-use orientation --device <udid> --screenshot /tmp/after.png` → 退出码 0，`Saved the screenshot (828 × 1792 pixels)`，`sips` 核对 828 × 1792；合并命令 2.35–2.49 秒（默认 0.5 秒等待；`--screenshot-delay 0` 时 1.81–1.89 秒），分开跑 `orientation` 加 `screenshot` 2.5–2.6 秒；全部测试退出码 0。
 
 2. **截图失败与脚本里的截图** —— 第 5、7、9 行
    - 依赖：步骤 1
@@ -232,3 +233,6 @@ C1. **检查点：真机上带输入的一次完整循环** —— 依赖：步�
 | 2026-12-15 | 默认等 0.5 秒再截图，可用 `--screenshot-delay` 改 | 覆盖常见的导航与键盘动画；加载类等待由调用方加大或改用 `wait-for-text` |
 | 2026-12-15 | 截图失败时明说输入已送达，JSON 加 `inputDelivered` | 防止调用方把已经生效的点击再发一次 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
+| 2026-12-15 | 命令里的选项组叫 `screenshotOptions`，协议要求的 `screenshotAfterInput` 是返回它的计算属性；`performInput` 加可注入的时钟 | 协议要求可选类型且默认 `nil`，直接用非可选的 `@OptionGroup` 会被默认实现顶替、选项被悄悄忽略；覆盖测试经协议读取，漏写的命令会失败 |
+| 2026-12-15 | `--screenshot` 截到横屏图时带上横屏提示与顶层 `landscape` | 横屏坐标换算提案已先落地，与 `screenshot` 命令的输出形状一致 |
+| 2026-12-15 | 实测：带默认 0.5 秒等待的合并命令只比分开跑两条快 0.1–0.2 秒 | 收益主要在少一轮工具调用、省掉 agent 自己的 `sleep 1`；不等待时快约 0.7 秒 |

@@ -7,9 +7,11 @@ struct ActionResult: Encodable, Equatable {
     var action: String
     var device: String
     var detail: String
-    /// Whether a screenshot came out landscape on a portrait screen; only `screenshot` sets it. `nil` leaves
-    /// the key out.
+    /// Whether a screenshot came out landscape on a portrait screen; set by `screenshot` and by a step run
+    /// with `--screenshot`. `nil` leaves the key out.
     var landscape: Bool? = nil
+    /// The screenshot `--screenshot` saved after the input. `nil` leaves the key out.
+    var screenshot: ScreenshotRecord? = nil
 }
 
 /// The JSON object printed with `--json`: `{"ok": true, "data": …}` or `{"ok": false, "error": …}`, the

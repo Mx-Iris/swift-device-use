@@ -12,6 +12,11 @@ struct InstallCommand: AsyncParsableCommand, InputStep {
     var path: String
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         do {
@@ -55,6 +60,11 @@ struct LaunchCommand: AsyncParsableCommand, InputStep {
     var applicationArguments: [String] = []
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         _ = try environment()
@@ -96,6 +106,11 @@ struct TerminateCommand: AsyncParsableCommand, InputStep {
     var bundleIdentifier: String
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func perform(on session: InputSession) async throws -> String {
         let wasRunning = try await session.terminateApplication(bundleIdentifier: bundleIdentifier)

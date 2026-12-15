@@ -53,6 +53,11 @@ struct OrientationCommand: AsyncParsableCommand, InputStep {
     var orientationName: OrientationName?
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func perform(on session: InputSession) async throws -> String {
         if let orientationName {

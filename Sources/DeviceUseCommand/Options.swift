@@ -30,6 +30,51 @@ struct SessionOptions: ParsableArguments {
     }
 }
 
+/// `--screenshot` and `--screenshot-delay`: a screenshot taken after the step's input was delivered. Every
+/// input step but `screenshot` includes it.
+struct ScreenshotAfterInputOptions: ParsableArguments {
+    @Option(help: ArgumentHelp(
+        "Save a full-resolution screenshot here after the input was delivered. An existing file is replaced; the folder must exist.",
+        valueName: "path"))
+    var screenshot: String?
+
+    @Option(
+        name: .customLong("screenshot-delay"),
+        help: ArgumentHelp("Seconds to wait between the input and the screenshot (default 0.5).", valueName: "seconds"))
+    var screenshotDelay: Double?
+
+    /// How long to wait before the screenshot when `--screenshot-delay` is not given.
+    static let defaultDelay = Duration.milliseconds(500)
+
+    func validate() throws {
+        guard let screenshot else {
+            if screenshotDelay != nil {
+                throw ValidationError("--screenshot-delay needs --screenshot.")
+            }
+            return
+        }
+        if let screenshotDelay, !(screenshotDelay >= 0 && screenshotDelay.isFinite) {
+            throw ValidationError("--screenshot-delay must be zero or a positive number of seconds.")
+        }
+        _ = try ScreenshotDestination(validating: screenshot)
+    }
+
+    /// The screenshot asked for, or `nil` when there is none. ``validate()`` has already checked the folder.
+    var request: ScreenshotRequest? {
+        screenshot.map { path in
+            ScreenshotRequest(
+                destination: ScreenshotDestination(path: path),
+                delay: screenshotDelay.map { seconds in .seconds(seconds) } ?? Self.defaultDelay)
+        }
+    }
+}
+
+/// A screenshot to take after a step's input: where to write it and how long to wait first.
+struct ScreenshotRequest: Equatable {
+    var destination: ScreenshotDestination
+    var delay: Duration
+}
+
 /// The unit of the coordinates on the command line.
 enum CoordinateSpace: String, ExpressibleByArgument, CaseIterable {
     case pixels

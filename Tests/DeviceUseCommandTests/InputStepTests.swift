@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import Synchronization
 import Testing
 import DeviceUse
 import TestingSupport
@@ -149,6 +150,194 @@ struct InputStepTests {
         #expect(try await step(["orientation", "landscape-left"]).perform(on: session) == "Set the orientation to landscape left")
         #expect(devicectl.commands.last?.last == "landscapeLeft")
         #expect(transport.takeEvents().isEmpty)
+    }
+
+    // MARK: - --screenshot
+
+    /// A devicectl that captures `pngData` at `width` × `height` and records when, on `clock`, each capture
+    /// was asked for.
+    private final class TimedScreenshotDevicectl: Sendable {
+        private let captureTimes = Mutex<[Duration]>([])
+        private let clock: ImmediateClock
+        private let capturing: DevicectlClient
+
+        init(clock: ImmediateClock, pngData: Data = DevicectlClient.pngSignature, width: Int = 828, height: Int = 1792) {
+            self.clock = clock
+            capturing = DevicectlClient.capturingScreenshots(pngData, width: width, height: height)
+        }
+
+        /// The client to give an `InputSession`.
+        var client: DevicectlClient {
+            DevicectlClient { [self] arguments, standardInput in
+                captureTimes.withLock { $0.append(clock.elapsed) }
+                return try await capturing.runJSONCommand(arguments, standardInput)
+            }
+        }
+
+        /// When each capture was asked for, on the clock the devicectl was made with.
+        var times: [Duration] {
+            captureTimes.withLock { $0 }
+        }
+    }
+
+    /// Runs `arguments` as a command on its own on a recording session whose screenshots come from
+    /// `devicectl`, with every wait on `clock`.
+    private func runOnItsOwn(
+        _ arguments: [String],
+        clock: ImmediateClock,
+        transport: RecordingInputTransport,
+        devicectl: DevicectlClient,
+        recorded: RecordedStreams
+    ) async throws {
+        let parsedStep = try step(arguments)
+        try await performInput(parsedStep, to: recorded.streams, clock: clock) {
+            InputSession.recording(transport: transport, clock: clock, devicectl: devicectl)
+        }
+    }
+
+    private func decodedData(_ line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope["data"] as? [String: Any])
+    }
+
+    @Test("--screenshot saves a PNG after the input and reports it after the action")
+    func screenshotOptionSavesAPNGAfterTheInput() async throws {
+        let folder = try TemporaryFolder()
+        let pngData = DevicectlClient.pngSignature + Data([4, 5, 6])
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock, pngData: pngData)
+        let recorded = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--screenshot", folder.pngPath],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+
+        let events = transport.takeEvents()
+        let barrierTime = try #require(events.last.flatMap { event -> Duration? in
+            if case .barrier(let time) = event { time } else { nil }
+        })
+        #expect(devicectl.times.count == 1)
+        #expect(try #require(devicectl.times.first) > barrierTime)
+        #expect(try Data(contentsOf: URL(filePath: folder.pngPath)) == pngData)
+        #expect(recorded.standardOutput == [
+            "Tapped pixel (414.0, 896.0) on Test iPhone. Saved the screenshot (828 × 1792 pixels) to \(folder.pngPath).",
+        ])
+        #expect(recorded.standardError.isEmpty)
+    }
+
+    @Test("the screenshot is taken --screenshot-delay seconds after the input returned, half a second by default", arguments: [
+        ([String](), Duration.milliseconds(500)),
+        (["--screenshot-delay", "2"], Duration.seconds(2)),
+        (["--screenshot-delay", "0"], Duration.zero),
+    ])
+    func screenshotIsTakenAfterTheDelay(delayArguments: [String], expectedDelay: Duration) async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock)
+        let recorded = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--screenshot", folder.pngPath] + delayArguments,
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+
+        let events = transport.takeEvents()
+        guard case .barrier(let barrierTime) = try #require(events.last) else {
+            Issue.record("The tap did not end with a barrier: \(events)")
+            return
+        }
+        let inputReturnedTime = barrierTime + InputSession.Configuration().settleDuration
+        #expect(devicectl.times == [inputReturnedTime + expectedDelay])
+    }
+
+    @Test("with --json, the result has a screenshot object only when one was asked for")
+    func jsonIncludesScreenshotOnlyWhenRequested() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock)
+        let withScreenshot = RecordedStreams()
+        let withoutScreenshot = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--json", "--screenshot", folder.pngPath],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: withScreenshot)
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--json"],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: withoutScreenshot)
+
+        let screenshotData = try decodedData(try #require(withScreenshot.standardOutput.first))
+        #expect(screenshotData["detail"] as? String == "Tapped pixel (414.0, 896.0)")
+        let screenshot = try #require(screenshotData["screenshot"] as? [String: Any])
+        #expect(screenshot["path"] as? String == folder.pngPath)
+        #expect(screenshot["pixelWidth"] as? Int == 828)
+        #expect(screenshot["pixelHeight"] as? Int == 1792)
+        #expect(Set(screenshot.keys) == ["path", "pixelWidth", "pixelHeight"])
+        #expect(screenshotData["landscape"] as? Bool == false)
+
+        let plainData = try decodedData(try #require(withoutScreenshot.standardOutput.first))
+        #expect(plainData["screenshot"] == nil)
+        #expect(plainData["landscape"] == nil)
+        #expect(devicectl.times.count == 1)
+        _ = transport.takeEvents()
+    }
+
+    @Test("a landscape screenshot after the input carries the same hint and landscape flag as screenshot")
+    func screenshotAfterInputCarriesTheLandscapeHint() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock, width: 1792, height: 828)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--screenshot", folder.pngPath],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: humanReadable)
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--screenshot", folder.pngPath, "--json"],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: json)
+
+        #expect(humanReadable.standardOutput == [
+            "Tapped pixel (414.0, 896.0) on Test iPhone. Saved the screenshot (1792 × 828 pixels) to \(folder.pngPath). "
+                + "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.",
+        ])
+        #expect(try decodedData(try #require(json.standardOutput.first))["landscape"] as? Bool == true)
+        _ = transport.takeEvents()
+    }
+
+    @Test("screenshot writes the same file and prints the same result as before --screenshot existed")
+    func screenshotCommandStillWritesTheSameFile() async throws {
+        let folder = try TemporaryFolder()
+        let pngData = DevicectlClient.pngSignature + Data([7, 8, 9])
+        let commandPath = folder.path(of: "command.png")
+        let optionPath = folder.path(of: "option.png")
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock, pngData: pngData)
+        let command = RecordedStreams()
+        let commandJSON = RecordedStreams()
+        let option = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["screenshot", commandPath],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: command)
+        try await runOnItsOwn(
+            ["screenshot", commandPath, "--json"],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: commandJSON)
+        try await runOnItsOwn(
+            ["tap", "414", "896", "--screenshot", optionPath],
+            clock: clock, transport: transport, devicectl: devicectl.client, recorded: option)
+
+        #expect(command.standardOutput == ["Saved the screenshot (828 × 1792 pixels) to \(commandPath) on Test iPhone."])
+        let commandData = try decodedData(try #require(commandJSON.standardOutput.first))
+        #expect(commandData["screenshot"] == nil)
+        #expect(commandData["landscape"] as? Bool == false)
+        #expect(try Data(contentsOf: URL(filePath: commandPath)) == pngData)
+        #expect(try Data(contentsOf: URL(filePath: optionPath)) == pngData)
+        #expect(devicectl.times.count == 3)
+        _ = transport.takeEvents()
     }
 
     @Test("a step reports its subcommand's name as its action")

@@ -6,6 +6,11 @@ struct TapCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var location: LocationArguments
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func perform(on session: InputSession) async throws -> String {
         let location = try location.location
@@ -23,6 +28,11 @@ struct DoubleTapCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var location: LocationArguments
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func perform(on session: InputSession) async throws -> String {
         let location = try location.location
@@ -44,6 +54,11 @@ struct LongPressCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 0.8
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         _ = try secondsDuration(duration, optionName: "--duration")
@@ -82,6 +97,11 @@ struct SwipeCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 0.3
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     var startLocation: ScreenLocation {
         get throws { try coordinateFrame.location(x: fromX, y: fromY) }
@@ -132,6 +152,11 @@ struct DragCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 1
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     var startLocation: ScreenLocation {
         get throws { try coordinateFrame.location(x: fromX, y: fromY) }
@@ -174,6 +199,11 @@ struct PinchCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 0.4
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         guard scale > 0, scale.isFinite else {
@@ -208,6 +238,11 @@ struct RotateCommand: AsyncParsableCommand, InputStep {
     var duration: Double = 0.4
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         guard radians.isFinite else {
@@ -246,6 +281,11 @@ struct TouchCommand: AsyncParsableCommand, InputStep {
     @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
     @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
 
     func validate() throws {
         _ = try keyframes()
