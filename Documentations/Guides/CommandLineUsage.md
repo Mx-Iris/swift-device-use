@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)、[截图找字](../Evolutions/draft-screen-text-recognition.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -25,7 +25,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
 - **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
-- **发输入，也截图、转方向、打开 URL、装卸 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`open-url`、`install`、`launch`、`terminate`、`uninstall` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
+- **发输入，也截图、转方向、打开 URL、装卸 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`open-url`、`install`、`launch`、`terminate`、`uninstall` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。截图上的文字可以用 Mac 的 Vision 框架读出来，按文字找位置、点击、等待，见下文“截图找字”。
 
 ## 调用方必须遵守的契约
 
@@ -35,8 +35,13 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
 
-**粘贴可能先弹出系统的粘贴确认框。**
-`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。agent 应在 `paste` 之后截图，见到确认框就用 `tap` 点“允许粘贴”（iPhone 11 上约在像素 (266, 1004)，以截图为准）；也可以在设置里把该 App 的“从其他 App 粘贴”设为允许。
+**粘贴可能先弹出系统的粘贴确认框，带 `--allow-prompt` 就自动点掉。**
+`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在，再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
+
+确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，截图是横屏报 `locationOutOfBounds`（库拿不到界面方向，按竖屏换算会点错）。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
+
+**要保住设备剪贴板就带 `--restore-pasteboard`。**
+写入之前先用 `devicectl device pasteboard transfer from --data-policy all-resolved` 把设备剪贴板的全部项目与类型存到 Mac 上一个专用名字的剪贴板（`com.mxiris.device-use.saved-pasteboard.<UUID>`，不碰 Mac 自己的剪贴板）；粘贴后照 `--allow-prompt` 的办法认一次确认框：没有框，或框已经被点掉，就等 0.3 秒（让 App 先读到粘贴的文字）再 `transfer to` 写回，输出加上 `and restored the pasteboard`、`pasteOutcome` 多一个 `pasteboardRestored`；最后不论成败都释放那个 Mac 剪贴板。**框还在（没写 `--allow-prompt`）就不恢复**：App 还没读剪贴板，这时写回会让它粘进旧内容。输出是 `Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard`，设备剪贴板里留着粘贴的文字。两个选项一起用最省事：`paste "你好" --allow-prompt --restore-pasteboard`。存档、读屏、写回任何一步失败，说明里都写明粘贴做到哪一步、剪贴板此刻是什么。
 
 **输入法正在组字时，组合键可能只确认组字。**
 中文、日文输入法下打出带下划线的待选文字后，`key a --modifiers command` 这类组合键先把待选文字确认上屏，不会全选。先确认组字（或改用 `paste`），再发组合键。
@@ -105,8 +110,8 @@ device-use tap 509 818 --device "Lab iPhone" --screenshot /tmp/screen.png
 device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 ```
 
-**除 `devices`、`screenshot`、`run` 以外的命令都有这两个选项。**
-`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
+**除 `devices`、`screenshot`、`run`、`find-text`、`wait-for-text` 以外的命令都有这两个选项。**
+`find-text` 只有 `--screenshot`，意思是存下它读的那张图（没有等待）；`wait-for-text` 两个都没有。其余的 `tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
 
 **路径规则与 `screenshot <path>` 相同。**
 所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；路径为空、本身是文件夹或以 `/` 结尾，也是用法错误；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
@@ -127,6 +132,56 @@ device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 2026-12-15 在 iPhone 11 上实测：`orientation --screenshot` 一条 2.35–2.49 秒（含默认 0.5 秒等待，`--screenshot-delay 0` 时 1.81–1.89 秒），分开跑 `orientation` 与 `screenshot` 两条共 2.5–2.6 秒。对 agent 来说，少一轮“读上下文、发下一条命令”比这几百毫秒更值钱。
 
 库没有变化：在同一个 `InputSession` 上做完动作后接着调 `screenshot()`，本来就不用再建会话。
+
+## 截图找字
+
+```sh
+device-use find-text                               # 列出屏幕上的每一行文字与位置
+# "设置"  pixel (126, 1117)  52 × 28  confidence 1.00
+# Found 31 lines of text on Lab iPhone.
+device-use find-text 设置 --json                    # 只列读作“设置”的行
+device-use tap --text 通用                          # Tapped "通用" at pixel (190.0, 1297.0) on Lab iPhone.
+device-use wait-for-text 关于本机 --timeout 5        # Found "关于本机" at pixel (…) after 1.85 seconds on Lab iPhone.
+device-use wait-for-text 正在加载 --gone
+```
+
+```swift
+let general = try await session.locateText("通用")
+try await session.tap(at: general.location())
+let about = try await session.waitForText("关于本机", timeout: .seconds(5))
+try await session.waitForTextToDisappear("正在加载")
+let lines = try await session.screenshot().recognizedText()   // [RecognizedText]
+```
+
+**截一张新图，用 Vision 在 Mac 上按行识别，不发任何输入。**
+识别用 `.accurate` 级别，默认语言顺序 `zh-Hans`、`zh-Hant`、`ja-JP`、`ko-KR`、`en-US`；`--language <code>` 可以重复，写了就替换整个列表（排在前面的优先），库里是 `languages:` 参数、默认 `TextRecognitionLanguages.standard`。每行给出文字、置信度和截图上的像素矩形，按从上到下、从左到右排序；位置取整到整数像素。识别在 Mac 上做，设备上什么都不装。
+
+**匹配：去空白、不分大小写与全半角，整行优先。**
+比较前两边都去掉空白、折叠大小写与全半角（变音符不折叠）。有整行等于要找的文字的行时只取这些行；一行都没有时，取包含它的行。所以找“照片”会命中整行“照片”，而不会同时命中“处理完成后，照片将”。库里是 `Collection<RecognizedText>.matching(_:)`。
+
+**`find-text [<text>]` 只读不点。**
+不写文字时列出所有行，写了就只列命中的行（一行都没有时退出码 1、`textNotFound`；命中多行全部列出、退出码 0）。每行一条：文字、行中心的截图像素、尺寸、置信度；`--json` 时是 `texts` 数组，每项有 `text`、`centerX`、`centerY`、`width`、`height`、`confidence`。`--screenshot <path>` 同时存下所读的那张图。用途：查识别读成了什么、拿坐标给 `swipe` 之类用、点文字旁边没有字的东西（主屏幕名字上方的图标、行尾的开关）。
+
+**`tap`、`double-tap`、`long-press` 的 `--text <text>` 点在那一行的中心。**
+截图、识别、唯一命中后才发输入；`<x> <y>` 与 `--text` 二选一，都写或都不写是用法错误（退出码 64），`--text` 也不能配非像素的 `--space`，`--language` 只能配 `--text`。一行都没命中报 `textNotFound`，命中多行报 `multipleTextsMatched`，说明里逐个列出文字与坐标，两种情况都什么都不点；这时改用更长的文字，或用说明里的坐标。输出写识别到的那一行原文，如 `Tapped "通用" at pixel (190.0, 1297.0)`，只靠“包含”命中时也看得出点的是哪一行。
+
+**`wait-for-text <text>` 等文字出现，`--gone` 等它消失。**
+每隔 0.25 秒“截图 → 识别”一次，默认最多 10 秒（`--timeout <seconds>`，0 表示只读一次）。等到时输出用了多久，出现时还给出位置；超时报 `textNotFound`（`--gone` 时说明文字仍在）。出现时命中多行立刻报 `multipleTextsMatched`，再等也不会变成唯一；`--gone` 时多行命中算作仍在。**不论超时多短都至少完整读一次**，所以识别模型的冷启动不会让它还没读就超时。它是脚本步骤，`run` 里用它代替猜 `wait` 的秒数。
+
+**横屏：`tap --text`、`find-text` 带 `--orientation`。**
+文字的位置是截图上的像素，横屏截图要说明方向才能换算。`tap --text` 截到横屏图却没写 `--orientation` 时报 `locationOutOfBounds`、什么都不点，说明里提示补上；写了就照“横屏截图上的坐标带 `--orientation`”的规则换算。`find-text` 不写方向时照截图像素列出、附横屏提示，写了则每行多一个原生竖屏的像素（`--json` 里是 `portraitCenterX`、`portraitCenterY`）。两者在 `--orientation` 与截图横竖不一致时都报 `locationOutOfBounds`。`wait-for-text` 只报告不点击，没有 `--orientation`，位置是截图像素。
+
+**主屏幕上的 App 名字点了没反应。**
+主屏幕图标下面的名字只是标签，不是可点的控件：`tap --text 设置` 点中了“设置”二字，设置却没有打开。主屏幕上用 `launch <bundle-id>` 打开 App，或用 `find-text` 读出名字的位置后点它上方的图标。App 里的按钮、列表行、标签页、链接上的文字都能点。
+
+**通常半秒一次，但识别模型冷启动时要半分钟左右。**
+iPhone 11（828 × 1792）的一张截图识别约 0.5 秒，加上截图约 0.8 秒；单条命令再加建会话约 1 秒。系统要重新加载识别模型时，一次识别要 27–30 秒（实验里最长约一分钟）：不只是开机后的第一次，**闲置一阵之后也会再来一次**。命令并没有卡死，给足时间等它结束。`wait-for-text` 的“至少读一次”保证超时不会被冷启动吃掉，但这一条命令会突然变慢。
+
+**截图短边小于 1000 像素时先放大 2 倍再识别。**
+@2x 机型（iPhone 11 这类）的截图上，Vision 会认错或不太确定一些短的中文标签，放大后都认对了；位置照样按原图像素给出，调用方看不出区别。@3x 机型还没有实测过是否也需要放大。
+
+**只认文字。**
+图标、颜色、图片里的内容都找不到，没有文字的目标仍要看图估坐标。很短或不常见的标签可能认错，拿不准时对照截图或先 `find-text` 看读成了什么。
 
 ## 设备方向
 
@@ -258,8 +313,23 @@ Ran 5 steps on Lab iPhone.
 
 脚本从文件读（`device-use run steps.txt`），不给路径或写 `-` 时从标准输入读。
 
+**等界面用 `wait-for-text`，点有字的目标用 `tap --text`。**
+上面的 `wait 1.5` 是猜的：网络慢时不够，快时白等。下一屏有已知的文字时，让脚本等到它出现再走，出不来就在那一行停下（退出码 1、`textNotFound`）：
+
+```sh
+device-use run --device "Lab iPhone" <<'EOF'
+launch com.apple.Preferences --terminate-existing
+wait-for-text 通用 --timeout 5
+tap --text 通用
+wait-for-text 关于本机 --timeout 5
+button home
+EOF
+```
+
+这五行在 iPhone 11 上 6.9 秒跑完，输出里有 `Tapped "通用" at pixel (190.0, 1297.0)` 与 `Found "关于本机" at pixel (…) after 1.85 seconds`。
+
 **每行的写法与同名子命令完全相同，只是不写 `device-use`。**
-除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`，参数、选项与默认值都与子命令一致（包括 `--screenshot` 与 `--screenshot-delay`）；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
+除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`、`find-text`、`wait-for-text`，参数、选项与默认值都与子命令一致（包括 `--screenshot` 与 `--screenshot-delay`）；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等没有文字可等的动画或加载。
 
 **拆词照 shell，但不做任何展开。**
 空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-use type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
@@ -274,7 +344,7 @@ Ran 5 steps on Lab iPhone.
 后面的步骤不再发送，退出码 1。不带 `--json` 时，标准输出上已经打印了完成的那几步，标准错误上是 `Error: line N: <message> (M of K steps ran.)`。失败的手势照样会抬起手指与按键（见上文契约）。连接本身失败时，输出与单条命令完全相同。
 
 **每一步返回时输入已经送达，但界面未必已经变好。**
-和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己写 `wait`。脚本不读屏幕、没有条件判断：要看结果才能决定下一步时，把脚本分成几段，每段最后一行带 `--screenshot`。
+和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己等，有文字可等时用 `wait-for-text`，否则写 `wait`。脚本没有条件判断：`wait-for-text`、`tap --text` 能等界面、点屏幕上有的字，但某一步失败整份脚本就停。要看结果才能决定下一步时（可能弹也可能不弹的对话框、事先不知道内容的列表），把脚本分成几段，每段最后一行带 `--screenshot`。脚本里的 `paste` 带上 `--allow-prompt`；不带时放在最后一行。
 
 **`--json` 在结束时输出一个信封。**
 成功：`{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}`，带了 `--screenshot` 的步骤多一个 `screenshot: {path, pixelHeight, pixelWidth}`，人读输出那一行也接上 `Saved the screenshot …`（脚本里不加横屏提示，也没有 `landscape`）。某一步失败：`{"error": {"code", "completedSteps", "line", "message"}, "ok": false}`，`line` 是失败的那一行，`completedSteps` 是之前完成的步数。连接失败时没有这两个键，与单条命令相同。
@@ -293,6 +363,7 @@ Ran 5 steps on Lab iPhone.
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
+- 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 与 `--restore-pasteboard` 各多读一次屏；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
 - 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
 ## 已知限制
@@ -302,6 +373,12 @@ Ran 5 steps on Lab iPhone.
 - 坐标的方向要调用方用 `--orientation` 给出，不自动判断界面方向；传错不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。
 - `install` 还没有在真机上装过 App 来核实；`uninstall` 也还没有在真机上卸载过 App，删除这一步是按 `devicectl` 的帮助写的（没装时报 `applicationNotFound` 已在真机上核实）；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
+- 截图找字只认文字，找不到图标；主屏幕图标下的 App 名字点了没反应，要用 `launch` 或点图标。多处命中时没有按序号挑选的选项，改用更长的文字或坐标。
+- 识别模型冷启动（开机后第一次，以及闲置一阵之后）时一次识别要 27–30 秒，单条命令会突然变慢。
+- 识别只在 @2x 的 iPhone 11 上实测过；@3x 机型是否也要放大没有核实。
+- `paste --restore-pasteboard` 只在真机上用文字内容核实过：图片等非文字内容、多个项目、机密类型（密码）能否完整存档并写回，写回后剪贴板内容的来源是否变成 `dtpasteboardd`（用户之后再粘贴时可能又弹确认框），都没有核实。
+- `paste --restore-pasteboard` 不带 `--allow-prompt` 时，确认框还在就不恢复，设备剪贴板里留着粘贴的文字。
+- `paste --allow-prompt` 在 Command-V 之后 0.5 秒读屏；确认框比这更晚弹出时会被当作没有框。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
 - 依赖 Xcode 安装的私有框架 CoreDevice，Xcode 升级可能让它失效，见[实现说明](../Internal/CoreDeviceBinding.md)。
@@ -316,6 +393,8 @@ Ran 5 steps on Lab iPhone.
 - `open-url` 在 iOS 27.2.1 的 iPhone 11 上核实：`open-url https://www.apple.com/cn/` 带 `--screenshot --screenshot-delay 2`，截图里 Safari 打开了 apple.com.cn；`open-url maps://` 把地图带到前台；`open-url nosuchscheme://x` 退出码 1、报 `devicectlFailed` 并带上 devicectl 的原文。`uninstall com.example.not-installed` 退出码 1、报 `applicationNotFound`。单元测试覆盖两者传给 `devicectl` 的参数、没装、失败透传、URL 的 scheme 校验与脚本步骤。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `--screenshot` 的单元测试在 `InputStepTests`、`RunCommandTests`、`CommandLineParsingTests`：截图在等待之后、文件写对、文件夹缺失在连接前报出、JSON 只在要了截图时多键、截图失败时带 `inputDelivered`、脚本步骤带截图，以及十八个命令都有这个选项。真机（iPhone 11，只读方向、不发触摸）上 `orientation --screenshot` 存下 828 × 1792 的 PNG，两行带 `--screenshot` 的脚本加 `--json` 两步各带 `screenshot`。
+- 截图找字：`TextRecognitionTests` 用 CoreText 现画的中英文图片核对识别、像素坐标、放大后换回原图、排序与匹配规则（不提交真机截图）；`InputSessionTextTests` 用识别器替身核对唯一命中、未找到、多处命中、等出现与消失、零超时也读一次；`TextCommandTests` 核对 `find-text`、`tap --text`、`wait-for-text` 的输出、二选一校验、横屏换算与拒收、脚本步骤。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在；设置 App 里五行脚本 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 退出码 0。`tap --text 设置`（主屏幕上的名字）没有打开设置，见已知限制。
+- 粘贴的两个选项：`InputSessionPasteTests`、`InputSessionPasteboardRestoreTests` 核对五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、存档在任何输入之前、写回在点允许之后、框还在时不写回、四种失败下都释放 Mac 剪贴板。真机（iPhone 11、Safari 地址栏）上先用 `devicectl` 放入标记文字，`paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框、地址栏是“你好”，之后读回标记文字、类型不变；只写 `--restore-pasteboard` 时输出说明没有恢复、剪贴板里是粘贴的文字。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
 ## 延伸阅读
@@ -325,5 +404,6 @@ Ran 5 steps on Lab iPhone.
 - [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：为什么方向由调用方显式给出、不自动判断
 - [顺手截图的提案](../Evolutions/draft-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
 - [打开 URL 与卸载的提案](../Evolutions/draft-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
+- [截图找字的提案](../Evolutions/draft-screen-text-recognition.md)：为什么用 Vision、默认语言顺序与放大怎么定的、多处命中为什么报错、恢复剪贴板为什么走 `devicectl` 而不是私有接口
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

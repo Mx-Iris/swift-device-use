@@ -8,7 +8,7 @@ The tool is not installed under this name. Up to 0.3.0 it was called `device-inp
 
 ## A subcommand or option from the skill is rejected
 
-`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.7.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.6.0 build answers `open-url` and `uninstall` that way too (`Unknown subcommand 'open-url'`), because they arrived in 0.7.0; the fix is the same rebuild.
+`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.8.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
 
 ## The command says no device is connected, but the iPhone is plugged in
 
@@ -20,9 +20,31 @@ The transport shown is the one CoreDevice's last tunnel used. It may tunnel over
 
 ## Pasted text did not appear
 
-1. Screenshot: a system alert asking whether the app may paste from “dtpasteboardd” is waiting. Tap “Allow Paste”.
+1. Screenshot: a system alert asking whether the app may paste from “dtpasteboardd” is waiting. Tap “Allow Paste” (`tap --text "Allow Paste"`), and pass `--allow-prompt` to later pastes so they answer it themselves. If `paste --allow-prompt` failed with a message that starts `The text was written to the pasteboard and Command-V was sent`, the prompt was there but its Allow button could not be read or tapped: tap it yourself, do not paste again.
 2. No alert: the field did not have keyboard focus. Tap the field, then paste again.
 3. Text appeared next to old text: the field was not empty. Select all (`key a --modifiers command`) and delete first — after any input-method composition has been committed.
+
+## The pasteboard holds the pasted text after `--restore-pasteboard`
+
+- The output said `left the paste prompt waiting without restoring the pasteboard`: `--allow-prompt` was missing, and the prompt was still waiting for Allow, so the app had not read the text yet and restoring would have pasted the old content instead. Tap Allow, then put the user's content back only if you know it; next time pass both options.
+- The command failed while restoring (`The text was pasted, but the device pasteboard could not be restored`): devicectl failed on `pasteboard transfer`. The saved copy is gone; tell the user what their pasteboard holds now.
+- Restoring has been checked only with text. Images, several items and sensitive types such as passwords may not come back complete, and the restored content may count as pasted from “dtpasteboardd”, so the app could ask again the next time the user pastes it.
+
+## `tap --text` touched an app name on the home screen and nothing opened
+
+App names under home screen icons are labels, not buttons: touching them does nothing. Start the app with `launch <bundle-id>`, or read the name's pixel with `find-text <name>` and tap the icon above it, at the height you read off the screenshot. Text inside apps (buttons, list rows, links, tabs) responds as expected.
+
+## `find-text` or `tap --text` does not find text that is on the screen
+
+- Run `find-text` without text to list what recognition read. Short labels can be misread or merged with a neighbour; use the text as read, a longer part of the line, or coordinates.
+- The text is in a language outside the default list (Simplified and Traditional Chinese, Japanese, Korean, English): pass `--language` with its code, most likely first. The option replaces the whole list, so add the others the screen mixes in.
+- Matching ignores whitespace, letter case and character width, but not accents: write `é` where the screen shows it.
+- Icons, symbols and text drawn inside images are not reliable targets; read coordinates off the screenshot.
+- The screen was still changing: `wait-for-text` waits until the text is there.
+
+## A text command took half a minute
+
+`find-text`, `wait-for-text`, `--text` and `paste --allow-prompt` read the screen with the Mac's Vision framework. A reading takes about half a second, but when the recognition model has to load it takes up to about a minute (27 to 30 seconds measured): the first time after the Mac starts, and again after the Mac has gone a while without recognizing text. It is not a hang; let the command finish. `wait-for-text` reads the screen once in full however short its `--timeout`, so the load does not make it time out, but the command takes that long.
 
 ## Typed letters turned into Chinese or Japanese candidates
 

@@ -117,7 +117,7 @@ struct ScreenOrientationOption: ParsableArguments {
     // included, as a value; `validate()` turns those two away with a hint.
     @Option(
         help: ArgumentHelp(
-            "The orientation the device was in when the screenshot the coordinates come from was taken: \(Self.screenOrientationNames). Coordinates are converted to the native portrait orientation. (default: portrait)",
+            "The orientation the device was in when the screenshot was taken, the one the coordinates were read off or the one --text and find-text read: \(Self.screenOrientationNames). Positions on it are converted to the native portrait orientation. (default: portrait)",
             valueName: "orientation"),
         completion: .list(["portrait", "portrait-upside-down", "landscape-left", "landscape-right"]),
         transform: { name in

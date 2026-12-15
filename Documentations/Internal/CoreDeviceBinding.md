@@ -1,11 +1,11 @@
 # DeviceUse：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)；文字识别、粘贴确认框与恢复剪贴板见[截图找字](../Evolutions/draft-screen-text-recognition.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
 
-把 Xcode 27 Device Hub 操控真机用的 CoreDevice 远程 HID 能力包成库和命令行。私有 API 只用于发输入；设备解析、屏幕尺寸、剪贴板、截图、方向、App 的安装启动与结束走 `devicectl` 的公开 JSON。
+把 Xcode 27 Device Hub 操控真机用的 CoreDevice 远程 HID 能力包成库和命令行。私有 API 只用于发输入；设备解析、屏幕尺寸、剪贴板（含存档与恢复）、截图、方向、App 的安装启动与结束走 `devicectl` 的公开 JSON；截图上的文字用 Vision 在 Mac 上识别。
 
 ## 关键设计决策
 
@@ -72,6 +72,27 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 **方向走 `devicectl device orientation`。**
 同一次探针里，CoreDeviceService 列出真机的开发者磁盘映像提供 `com.apple.coredevice.feature.remote.devicecontrol.orientation`。逆向时以为它只在模拟器插件里，实测 `orientation set` 在 iPhone 11 上 0.29 秒生效，`get` 读回设置的值（读到的是设置的方向，不是传感器的方向）。所以 `DeviceOrientation` 的原始值直接用 `devicectl` 的方向名。
 
+**文字识别用 Vision 的 `RecognizeTextRequest`，`.accurate`，中文在前。**
+`VisionTextRecognizer` 是识别的唯一实现，默认语言顺序 `zh-Hans, zh-Hant, ja-JP, ko-KR, en-US`（`TextRecognitionLanguages.standard`）。提案阶段拿真机截图做的小实验定下这几条：英文排在前面时中文几乎认不出；开自动语言检测会把中英混排认错；`.fast` 级别几乎认不出界面上的字。Vision 给的框是图片的比例，用原图尺寸换算回像素（`toImageCoordinates(_:origin: .upperLeft)`），所以放大与否不影响坐标。结果按阅读顺序排（`sortedInReadingOrder()`）：两行中心的垂直距离小于较矮那行高度的一半就算同一行、按 x 排，否则按 y 排。
+
+**截图短边小于 1000 像素时先放大 2 倍。**
+@2x 的 iPhone 11（828 × 1792）上，Vision 会把“播客”这类短的中文标签认错或给很低的置信度，放大 2 倍后都对了。阈值 `upscalingThreshold = 1000` 按实验定，只在 @2x 机型上验证过；@3x 机型截图短边超过 1000，不放大，效果待测。
+
+**识别模型会冷启动，而且不止一次。**
+系统加载识别模型时一次识别要 27–30 秒（提案实验里最长约一分钟），之后约 0.5 秒。真机验收时发现，不只开机后的第一次，闲置一阵之后也会再冷启动一次（一次 `wait-for-text` 用了 27.6 秒）。库不预热、不缓存：每条命令重新截图识别，常驻进程另写提案。等待循环 `repeatUntilFound` 因此**先完整试一次再看时间**，每次之间隔 250 毫秒、最后一次在到点时开始，所以冷启动不会让 `wait-for-text` 还没读就超时；超时为 0 就只读一次。`waitForText` 遇到多处命中立即报错，再等也不会变成唯一；`waitForTextToDisappear` 把多处命中算作仍在。
+
+**识别器可注入，测试不依赖 Vision 的输出。**
+`TextRecognizing` 是包内协议，`InputSession` 的包内初始化器收下它，默认 `VisionTextRecognizer()`；测试用 `RecordingTextRecognizer` 按调用次序返回预设的行。Vision 本身只在 `TextRecognitionTests` 里用 CoreText 现画的中英文图片测，不提交真机截图。`InputSession.readTextOnScreen(languages:)` 是 `package` 级的“截图加识别结果”：`find-text` 与 `tap --text` 都要同时拿到截图（保存、判断横屏、换算）和识别结果，公开 API 因此不必扩大。
+
+**粘贴确认框靠 `dtpasteboardd` 认，按钮按整行匹配。**
+确认框的标题在各种语言里都含写入方的名字 `dtpasteboardd`，所以有一行含它就认为框在；允许按钮按已知的五种写法（英、简中、繁中、日、韩）整行匹配，因为每种语言的“不允许粘贴”都包含“允许粘贴”。截图是横屏、或多行都是按钮文字时报错且什么都不点：库拿不到界面方向，按竖屏换算会点错。看到确认框之后的失败说明都以 “The text was written to the pasteboard and Command-V was sent” 开头，防止调用方重复粘贴。
+
+**恢复剪贴板走 `devicectl device pasteboard transfer`，不加私有接口。**
+提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错、取消都会释放。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
+
+**日志不记屏幕上的文字与粘贴的内容。**
+识别与找字的日志只记行数、截图尺寸、耗时与位置，粘贴只记字符数与确认框、恢复的结果，不写识别出的文字和要粘贴的文字：屏幕与剪贴板上可能有用户的私人内容。
+
 ## 模块结构
 
 ```
@@ -88,6 +109,8 @@ Sources/DeviceUse/
 ├── ApplicationBundle.swift              # 从 .app 的 Info.plist 读 bundle ID
 ├── Gestures/GesturePlanner.swift        # 手势 → 带时间的触点序列（纯计算），含双击、拖动、关键帧
 ├── Gestures/TouchKeyframe.swift         # touch(through:) 的关键帧
+├── TextRecognition/                     # RecognizedText、TextRecognizing 与 Vision 实现（放大、排序）、matching(_:)
+├── Pasteboard/SavedPasteboard.swift     # 恢复剪贴板用的专用 Mac 剪贴板：名字与释放
 ├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
 ├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配；截图、方向、App 命令
 └── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（后取能力的等待）
@@ -95,10 +118,10 @@ Sources/DeviceUseCommand/                # device-use 命令行
 ├── DeviceUseCommandLine.swift           # 根命令与子命令列表
 ├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
 ├── CommandOutput.swift                  # --json 信封、ScriptResult、OutputStreams
-├── Options.swift                        # --device / --json / --space / --orientation 等共用选项
-├── Commands/                            # 各子命令；RunCommand 读脚本、解析、建一个会话执行
+├── Options.swift                        # --device / --json / --space / --orientation / --language 等共用选项，TargetArguments（<x> <y> 或 --text）
+├── Commands/                            # 各子命令；TextCommands 是 find-text 与 wait-for-text；RunCommand 读脚本、解析、建一个会话执行
 └── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
-Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、RecordingDevicectl、devicectl 样本
+Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、RecordingDevicectl、RecordingTextRecognizer、devicectl 样本
 ```
 
 ## 核心算法与数据流
@@ -126,11 +149,15 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。之后经用户同意，在地图 App 里逐步截图确认了 `launch`（返回 pid，`result.process.processIdentifier` 与假设一致）、`double-tap`、两指 `touch`、`drag`（0.2 秒按住，以免地图落下标记点）与 `terminate`（含“没在运行”与“没装”两种情况）。`install` 没有可装的 App，没有验证。
 - 横屏坐标（2026-12-15）：全部 163 个单元测试通过，新增四个方向、三种单位的换算与越界，`--orientation` 的解析、拒收平放与脚本行，横屏截图的提示与 JSON 的 `landscape`，以及插件两份清单与文档里最低版本号的一致性。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari 核实 `landscape-left`、`landscape-right`：截图 1792 × 828 并打印横屏提示，从截图读的坐标带 `--orientation` 点中地址栏。`portrait-upside-down` 没有可用的 iPad，未核实。
 
+- 截图找字（2026-12-15）：`swift test` 全部通过，新增识别（现画的中英文图片、坐标、放大、排序、匹配）、会话里的找字与等待、`find-text`、`tap --text`、`wait-for-text`、粘贴确认框与恢复剪贴板的测试，以及 skill 错误表覆盖每个错误码的检查。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在，“设置”在 (126, 1117)；设置 App 里 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 的脚本 6.9 秒跑完。Safari 地址栏里 `paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框，之后剪贴板读回原来的标记文字、类型不变；只写 `--restore-pasteboard` 时确认框还在、不恢复。
+
 ## 已知降级
 
 - 横屏：方向要调用方用 `--orientation` / `orientation:` 给出；不给就按竖屏解释，给错一侧会点到关于屏幕中心对称的位置，都不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向，不改变坐标怎么解释。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
-- 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
+- 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后只在 0.5 秒时读一次屏，更晚弹出的框会被当作没有。
+- 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
+- 截图找字：识别模型冷启动（开机后第一次，以及闲置一阵后）时一次要 27–30 秒；主屏幕图标下的 App 名字不响应点按，`tap --text` 点了没反应；只在 @2x 的 iPhone 11 上实测过。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 
@@ -140,6 +167,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 读界面：XCTest 远程自动化走不通（见上文），可行的路是设备上的 UI 测试 runner App（由 `xcodebuild test-without-building` 启动），或核实无障碍审计通道对非 Xcode 进程开放到什么程度；各写一份提案。
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
+- 按文字偏移点击（如 `tap --text 设置 --offset 0,-90`），用来点主屏幕名字上方的图标；按序号挑选多处命中（`--index`）；@3x 机型上是否也要放大。
 - 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接；另写提案，复用 `InputStep`。
 
 ## 延伸阅读

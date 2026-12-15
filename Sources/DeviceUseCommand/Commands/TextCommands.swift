@@ -14,8 +14,9 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
             screenshot, and how sure the recognition is; with --orientation, also the pixel in the native \
             portrait orientation. It sends no input.
 
-            The first recognition after the Mac starts can take about a minute while the system loads the \
-            recognition model; later ones take about half a second.
+            Recognition takes about half a second, but up to about a minute when the system has to load its \
+            recognition model: the first time after the Mac starts, and again after a while without \
+            recognition.
             """)
 
     @Argument(help: "The text to look for. Omit it to list every line.")
@@ -140,8 +141,9 @@ struct WaitForTextCommand: AsyncParsableCommand, InputStep {
             multipleTextsMatched at once. The screen is always read at least once, however short the \
             timeout. It sends no input.
 
-            The first recognition after the Mac starts can take about a minute while the system loads the \
-            recognition model; later ones take about half a second.
+            Recognition takes about half a second, but up to about a minute when the system has to load its \
+            recognition model: the first time after the Mac starts, and again after a while without \
+            recognition.
             """)
 
     @Argument(help: "The text to wait for.")

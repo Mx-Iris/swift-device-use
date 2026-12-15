@@ -1,25 +1,24 @@
 ---
 name: device-use-cli
 description: >-
-  Driving a physical iPhone or iPad from the Mac with the device-use CLI — tap, double-tap,
-  long-press, swipe, drag, pinch, rotate and one- or two-finger keyframe touches, hardware
-  buttons (home, lock, volume), typing, keyboard shortcuts and exact-text paste over CoreDevice
-  remote HID, plus full-resolution screenshots, device orientation, opening URLs and deep links,
-  and installing, launching, ending and uninstalling apps, one command at a time or as a script
-  over one connection (device-use run). Use when asked to tap, swipe or type on a real
+  Driving a physical iPhone or iPad from the Mac with the device-use CLI — tap, long-press,
+  swipe, drag, pinch, rotate and keyframe touches, hardware buttons, typing, keyboard shortcuts
+  and exact-text paste over CoreDevice remote HID, plus full-resolution screenshots, finding,
+  tapping and waiting for text read off the screen, device orientation, opening URLs and deep
+  links, and installing, launching, ending and uninstalling apps, one command at a time or as a
+  script over one connection (device-use run). Use when asked to tap, swipe or type on a real
   (physical) device, to automate a connected iPhone or iPad, or when sim-use reports that a verb
-  is not supported on physical iOS devices. Covers the screenshot, coordinates, input,
-  screenshot loop, coordinate spaces, type versus paste, the system paste prompt, multi-step
-  scripts and choosing the device. Triggers on device-use, device-use run, device-input (its
-  former name), physical device input, real iPhone tap, tap on device, swipe on iPhone, type on
-  iPad.
+  is not supported on physical iOS devices. Covers the screenshot loop, coordinate spaces, text
+  on screen, type versus paste, the system paste prompt, multi-step scripts and choosing the
+  device. Triggers on device-use, device-use run, device-input (its former name), physical
+  device input, real iPhone tap, tap on device, swipe on iPhone, type on iPad.
 ---
 
 # device-use
 
 `device-use` sends input to a physical iPhone or iPad connected to this Mac and takes its screenshots: work in a loop of screenshot, input, screenshot. For simulators use `sim-use` instead.
 
-Only drive a device when the user asked you to. Every command changes what is on a real device that may belong to someone; do not press `lock` or the volume buttons, change the orientation, or paste over the user's pasteboard, unless the task needs it. Run `uninstall` only when the user asked for that app to be removed: it deletes the app and its data at once, with no confirmation.
+Only drive a device when the user asked you to. Every command changes what is on a real device that may belong to someone; do not press `lock` or the volume buttons, change the orientation, or paste over the user's pasteboard, unless the task needs it (when it does, `paste --restore-pasteboard` puts the pasteboard back). Run `uninstall` only when the user asked for that app to be removed: it deletes the app and its data at once, with no confirmation.
 
 ## 1. Preflight
 
@@ -28,7 +27,7 @@ device-use --version
 device-use devices
 ```
 
-**`--version` must print 0.7.0 or later**; this skill describes 0.7.0. When the shell finds no `device-use`, or it prints an older version, stop and ask the user to install it, by double-clicking `Install device-use.command` in their swift-device-use checkout or running `swift build -c release` there. An older binary lacks subcommands and options used below and rejects them with misleading errors such as `Unknown option '--device'`, `Unknown option '--orientation'` or `Unknown option '--screenshot'`; do not work around a missing subcommand or option with other tools. Up to 0.3.0 the tool was called `device-input`: do not use a leftover `device-input` in its place.
+**`--version` must print 0.8.0 or later**; this skill describes 0.8.0. When the shell finds no `device-use`, or it prints an older version, stop and ask the user to install it, by double-clicking `Install device-use.command` in their swift-device-use checkout or running `swift build -c release` there. An older binary lacks subcommands and options used below and rejects them with misleading errors such as `Unknown option '--device'`, `Unknown option '--orientation'`, `Unknown option '--screenshot'` or `Unknown option '--text'`; do not work around a missing subcommand or option with other tools. Up to 0.3.0 the tool was called `device-input`: do not use a leftover `device-input` in its place.
 
 `devices` prints one line per known iPhone or iPad:
 
@@ -48,16 +47,20 @@ Requirements: Xcode 27 installed (it provides the private CoreDevice framework),
 # 1. Look: a full-resolution screenshot (sends no input); only needed for the first step
 device-use screenshot /tmp/screen.png --device <udid>
 
-# 2. Compute the pixel coordinates of the target in that PNG
+# 2. Pick the target. When it shows text, name the text; otherwise read its pixel coordinates off the PNG
 
 # 3. Act, and look again in the same command
+device-use tap --text "General" --device <udid> --screenshot /tmp/screen.png
+# Tapped "General" at pixel (190.0, 1297.0) on <name>. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
 device-use tap 509 818 --device <udid> --screenshot /tmp/screen.png
 # Tapped pixel (509.0, 818.0) on <name>. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
 
-# 4. Read the new screenshot, compute, act with --screenshot again, and so on
+# 4. Read the new screenshot, pick, act with --screenshot again, and so on
 ```
 
-`device-use` cannot read the view hierarchy; the screenshot is the only source of what is on screen and of coordinates.
+`device-use` cannot read the view hierarchy; the screenshot is the only source of what is on screen. It can read the text on it, though: see [Text on the screen](#text-on-the-screen).
+
+**Tap text by name when the target has text.** A button, list row, tab or link that shows a label is reached with `tap --text "<label>"` (also `double-tap --text`, `long-press --text`): the command takes a screenshot, finds the line that reads the label and touches its middle, so no coordinates are estimated. Read pixel coordinates off the screenshot only for targets without text, such as icons, switches and images. **Exception: app names under home screen icons do not respond to taps.** `tap --text Settings` on the home screen touches the name and nothing opens; start the app with `launch <bundle-id>`, or tap the icon above the name.
 
 **Go to a page by URL when one leads there.** To reach a web page or a screen deep inside an app, `open-url` with the page's address or the app's deep link (a custom scheme such as `myapp://orders/42`, or a universal link) gets there in one command, where tapping through each level costs a screenshot and a tap per level. Write the whole URL, scheme included: `open-url https://www.apple.com`, not `open-url apple.com` (a usage error, exit status 64). Add `--screenshot` with a delay that lets the page load. Fall back to tapping when the app has no deep link for that screen or the link fails.
 
@@ -66,9 +69,9 @@ device-use open-url https://www.apple.com/cn/ --device <udid> --screenshot /tmp/
 device-use open-url maps:// --device <udid> --screenshot /tmp/screen.png
 ```
 
-**Act with `--screenshot <path>`.** Every command that sends input or changes the device (all of them except `devices`, `screenshot` and `run`) takes it: after the input has been delivered, the command waits `--screenshot-delay` seconds (default 0.5), takes a full-resolution screenshot over the same connection and saves it to the path. One command instead of two saves a connection and a tool call; do not add a `sleep` between the action and a separate `screenshot`. The path follows the rules of `screenshot <path>`: the folder must exist (checked before anything is sent; a missing folder is a usage error, exit status 64) and an existing file is replaced. `--screenshot-delay` without `--screenshot` is a usage error, and so is a negative delay; 0 takes the screenshot at once. With `--json`, the result adds `"screenshot": {"path": ..., "pixelWidth": ..., "pixelHeight": ...}`.
+**Act with `--screenshot <path>`.** Every command that sends input or changes the device (all of them except `devices`, `screenshot`, `run`, `find-text` and `wait-for-text`) takes it: after the input has been delivered, the command waits `--screenshot-delay` seconds (default 0.5), takes a full-resolution screenshot over the same connection and saves it to the path. One command instead of two saves a connection and a tool call; do not add a `sleep` between the action and a separate `screenshot`. The path follows the rules of `screenshot <path>`: the folder must exist (checked before anything is sent; a missing folder is a usage error, exit status 64) and an existing file is replaced. `--screenshot-delay` without `--screenshot` is a usage error, and so is a negative delay; 0 takes the screenshot at once. With `--json`, the result adds `"screenshot": {"path": ..., "pixelWidth": ..., "pixelHeight": ...}`.
 
-**Pick the delay for what the action starts.** 0.5 seconds covers a navigation push or the keyboard sliding in. After an action that loads something (launching an app, a search, a web page), pass a longer delay such as `--screenshot-delay 2`, or take another `screenshot` when the first one still shows the old screen or a spinner. A command returns once the device has received the input, not once the app has finished reacting: trust the screenshot, not the assumption.
+**Pick the delay for what the action starts.** 0.5 seconds covers a navigation push or the keyboard sliding in. After an action that loads something (launching an app, a search, a web page), pass a longer delay such as `--screenshot-delay 2`, or take another `screenshot` when the first one still shows the old screen or a spinner. When you know a text the next screen shows, `wait-for-text "<text>"` waits exactly as long as it takes instead. A command returns once the device has received the input, not once the app has finished reacting: trust the screenshot, not the assumption.
 
 **When only the screenshot fails, the input was delivered: do not send it again.** The command then exits with status 1 and says so, `Error: Tapped pixel (509.0, 818.0), but the screenshot failed: ...`; with `--json` the error object adds `"inputDelivered": true` next to `code` and `message`. Take the screenshot with `device-use screenshot` and continue from what it shows. When the input itself fails, no screenshot is taken and the error is the usual one.
 
@@ -79,6 +82,29 @@ device-use open-url maps:// --device <udid> --screenshot /tmp/screen.png
 sips -c 520 828 --cropOffset 640 0 /tmp/screen.png --out /tmp/region.png
 # A point at (x, y) in the crop is (x, y + 640) on the screen
 ```
+
+### Text on the screen
+
+`device-use` reads text off a new screenshot with the Mac's Vision framework. It sends no input to do so.
+
+```bash
+device-use find-text --device <udid>                  # every line of text, with its middle pixel
+# "General"  pixel (190, 1297)  128 × 40  confidence 1.00
+# ...
+# Found 31 lines of text on <name>.
+device-use find-text "Wi-Fi" --device <udid>          # only the lines that read it
+device-use wait-for-text "About" --timeout 5 --device <udid>
+# Found "About" at pixel (126.0, 412.0) after 1.85 seconds on <name>.
+device-use wait-for-text "Loading" --gone --device <udid>
+```
+
+- **Matching** ignores whitespace, letter case and full-width versus half-width characters. A line equal to the text wins over lines that only contain it, so `Photos` finds the line `Photos` and not `Photos will be deleted`. Use the text as it appears on screen, in the device's language.
+- **`tap --text` needs exactly one line.** None fails with `textNotFound`; several fail with `multipleTextsMatched`, whose message lists each line with its pixel. Either way nothing is touched. Then pass longer text that only one line reads, or the pixel from the message as coordinates. `<x> <y>` and `--text` exclude each other, and `--text` takes only the default `--space pixels`.
+- **`find-text <text>` gives coordinates without acting**: for targets next to a label (the icon above a home screen name, a switch at the end of a row), for `swipe` or `drag`, or to see what recognition read. Several matching lines are all listed, with exit status 0. `--screenshot <path>` saves the screenshot it read (it takes no `--screenshot-delay`); with `--json`, each line in `texts` has `text`, `centerX`, `centerY`, `width`, `height` and `confidence`.
+- **`wait-for-text <text>`** reads the screen every quarter of a second until one line reads the text (`--gone`: until none does), 10 seconds by default (`--timeout <seconds>`, 0 reads once). In time, it says how long it took and where the line is; otherwise it fails with `textNotFound`. Several matching lines fail with `multipleTextsMatched` at once. Use it after an action that loads, instead of guessing a `wait` or a `--screenshot-delay`.
+- **Recognition is slow now and then.** A screen takes about half a second to read, but up to about a minute (about 30 seconds measured) when the Mac's recognition model has to load: the first time after the Mac starts, and again after a while without recognition. Give such commands time instead of cancelling them. `wait-for-text` always reads the screen once in full, however short `--timeout`, so a slow load does not make it time out.
+- **Languages**: Simplified and Traditional Chinese, Japanese, Korean and English (`zh-Hans`, `zh-Hant`, `ja-JP`, `ko-KR`, `en-US`) by default. `--language <code>`, repeatable, replaces the whole list, the most likely first; it goes with `find-text`, `wait-for-text` and `--text`.
+- Only text is found: icons, colours and images are not. Check against the screenshot when a label is short or unusual; recognition can misread it.
 
 ### Landscape
 
@@ -92,6 +118,7 @@ device-use tap 896 66 --orientation landscape-left --device <udid> --screenshot 
 ```
 
 - `--orientation` names the orientation the device was in when the screenshot was taken: `portrait` (the default), `landscape-left` (top edge on the left), `landscape-right` (top edge on the right) or `portrait-upside-down` (iPad). Every coordinate command takes it (`tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`), and so does each of those lines in a `run` script.
+- **Text in landscape**: `tap --text` and `find-text` take `--orientation` too, for the orientation of the screenshot they take themselves. `tap --text` on a landscape screenshot without it fails with `locationOutOfBounds` and touches nothing; pass the orientation and run it again. `find-text` without it lists the landscape screenshot's own pixels and adds the landscape hint; with it, each line also gets its pixel in portrait. `--orientation` that does not match the screenshot's shape fails with `locationOutOfBounds` in both. `wait-for-text` reports the screenshot's own pixels and takes no `--orientation`.
 - Pass the orientation you set with `orientation`. A device lying flat reports `face up`, which does not say which way the interface turned, and `--orientation face-up` or `face-down` is a usage error (exit status 64); when you need landscape, set `landscape-left` or `landscape-right` yourself so you know which one to pass.
 - Go by the screenshot, not by the orientation you set: an app that does not rotate, and the iPhone home screen, stay portrait in `landscape-left`, and their screenshots need no `--orientation`. The one exception is an iPad turned `portrait-upside-down` with the app following it: the screenshot looks portrait but its coordinates are turned half a circle, so pass `--orientation portrait-upside-down`.
 - Bounds are checked in the screenshot's own frame: in landscape on iPhone 11, x runs to 1792 and y to 828. With `--space points`, points are measured in the same turned screen; with `--space normalized`, give fractions of the landscape screenshot.
@@ -113,7 +140,7 @@ device-use touch <keyframe> <seconds> [<keyframe> <seconds> ...]     one or two 
 device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <s>]
 device-use type <text> | --stdin
 device-use key <key> [--modifiers command,shift,option,control]
-device-use paste <text> | --stdin [--allow-prompt] [--restore-pasteboard]   taps Allow on the prompt; puts the old pasteboard back
+device-use paste <text> | --stdin [--allow-prompt] [--restore-pasteboard]   taps Allow Paste; puts the old pasteboard back
 device-use screenshot <path>                                         PNG; the folder must exist
 device-use orientation [portrait|landscape-left|landscape-right|portrait-upside-down|face-up|face-down]
 device-use install <path/to/MyApp.app>                               a built .app; does not build
@@ -121,14 +148,14 @@ device-use launch <bundle-id> [--terminate-existing] [--environment name=value .
 device-use terminate <bundle-id>                                     not running is not an error
 device-use uninstall <bundle-id>                                     deletes the app and its data; only when asked
 device-use open-url <url>                                            with its scheme: https://…, myapp://…
-device-use find-text [<text>] [--screenshot <path>]                  text read off a new screenshot, with positions
-device-use wait-for-text <text> [--timeout <s>] [--gone]            until the text appears (--gone: goes away); default 10
+device-use find-text [<text>] [--screenshot <path>]                  lines of text on screen, with their pixels; sends no input
+device-use wait-for-text <text> [--timeout <s>] [--gone]            until the text appears (--gone: goes away); default 10 s
 device-use run [<script-file> | -]                                   steps from a file or stdin
 ```
 
-Every input command also takes `--device <id>` and `--json`; every one except `devices`, `screenshot` and `run` takes `--screenshot <path>` and `--screenshot-delay <seconds>` (default 0.5, see [the loop](#2-the-loop-look-compute-act-look-again)); and coordinate commands take `--space pixels|points|normalized` (default `pixels`) and `--orientation portrait|landscape-left|landscape-right|portrait-upside-down` (default `portrait`).
+Every input command also takes `--device <id>` and `--json`. Every one except `devices`, `screenshot`, `run`, `find-text` and `wait-for-text` takes `--screenshot <path>` and `--screenshot-delay <seconds>` (default 0.5, see [the loop](#2-the-loop-look-compute-act-look-again)); `find-text` takes only `--screenshot <path>`, which saves the screenshot it read. Coordinate commands, and `find-text`, take `--orientation portrait|landscape-left|landscape-right|portrait-upside-down` (default `portrait`); coordinate commands also take `--space pixels|points|normalized` (default `pixels`). `find-text`, `wait-for-text` and `--text` take `--language <code>`, see [Text on the screen](#text-on-the-screen).
 
-- **Coordinates** are measured from the top-left corner of the screen as the screenshot shows it; for a landscape screenshot, say which way with `--orientation` (see [Landscape](#landscape)). `points` are UIKit points (pixels ÷ scale); `normalized` are fractions from 0 to 1. Locations off the screen fail with `locationOutOfBounds` and send nothing.
+- **Coordinates** are measured from the top-left corner of the screen as the screenshot shows it; for a landscape screenshot, say which way with `--orientation` (see [Landscape](#landscape)). `points` are UIKit points (pixels ÷ scale); `normalized` are fractions from 0 to 1. Locations off the screen fail with `locationOutOfBounds` and send nothing. `tap`, `double-tap` and `long-press` take `--text <text>` instead of `<x> <y>`.
 - **Scrolling**: to move content down the page, swipe upwards (from a larger y to a smaller one). Paging sideways on the home screen: `swipe 700 900 100 900`.
 - **Drag versus swipe**: `drag` holds still first (`--hold`, default 0.5 s) so the app picks the item up, then moves without lifting; use it to reorder a list or move an icon. `swipe` starts moving at once; use it to scroll.
 - **Keyframes** for `touch`: `x,y` for one finger or `x,y+x,y` for two (no spaces), each followed by the seconds the fingers take to reach the next keyframe; after the last keyframe, the seconds before they lift (0 lifts at once). Every keyframe places the same number of fingers, at most two. Two fingers sliding up together: `touch 300,1400+528,1400 0.4 300,600+528,600 0`.
@@ -138,28 +165,28 @@ Every input command also takes `--device <id>` and `--json`; every one except `d
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-use type -- -flag`.
 
-With `--json`, each command prints `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status: 0 success, 64 usage error, 1 any other failure. Each command takes about one second, almost all of it spent connecting; `run` pays that once for a whole script.
+With `--json`, each command prints `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status: 0 success, 64 usage error, 1 any other failure. Each command takes about one second, almost all of it spent connecting, plus about half a second for each reading of the screen in `find-text`, `wait-for-text`, `--text` and `paste --allow-prompt` (see [Text on the screen](#text-on-the-screen) for the slow ones); `run` pays the connection once for a whole script.
 
 ### Several steps over one connection: `run`
 
-When you already know the next few steps (tap a field, type, press return, wait, scroll), put them in a script for `device-use run`. It connects once, so each step costs only its own duration instead of about a second.
+When you already know the next few steps (tap a field, type, press return, wait for the result, scroll), put them in a script for `device-use run`. It connects once, so each step costs only its own duration instead of about a second.
 
 ```bash
 device-use run --device <udid> <<'EOF'
-tap 414 120              # the search field
-type "San Francisco"
-key return
-wait 1.5                 # let the results load
-swipe 414 1500 414 600
+launch com.apple.Preferences --terminate-existing
+wait-for-text General --timeout 5   # until Settings shows its list
+tap --text General
+wait-for-text About --timeout 5
+tap --text About --screenshot /tmp/screen.png
 EOF
 ```
 
-- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, `find-text`, `wait-for-text`, with the same arguments and options, including `--screenshot` and `--screenshot-delay` on the steps that send input. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, `find-text`, `wait-for-text`, with the same arguments and options, including `--screenshot` and `--screenshot-delay` on the steps that send input. `wait <seconds>` pauses without sending input; prefer `wait-for-text` when the next screen shows a known text, so the script waits as long as the screen takes and stops (exit status 1, `textNotFound`) when it never comes.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-use run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
 - The run stops at the first step that fails (exit status 1); the error names the line and says how many steps ran. With `--json`, the error object adds `line` and `completedSteps`, and success lists every step, with `screenshot` on the steps that saved one. When only a line's `--screenshot` failed, that line is not counted in `completedSteps` but its input was delivered (`"inputDelivered": true`): continue after that line, do not run it again.
-- A script can save screenshots (a `screenshot <path>` line, or `--screenshot` on a step) but cannot react to them. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, with `--screenshot` on its last line, and continue with a new one after reading it; put a `paste` last in its script.
+- A script has no conditions: `wait-for-text` and `tap --text` let it wait for a screen and tap what is on it, but a step that fails stops the run. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog that may or may not show, a list whose entries you do not know), end the script there, with `--screenshot` on its last line, and continue with a new one after reading it. Write `paste` with `--allow-prompt` in a script; without it, put the `paste` last.
 
 ## 4. Entering text
 
@@ -168,11 +195,15 @@ EOF
 | How | Presses the keys of a US keyboard, with Shift where needed | Writes the device pasteboard, then presses Command-V |
 | Goes through the input method | Yes | No |
 | Characters | ASCII letters, digits, punctuation, space, tab, newline | Anything, including CJK and emoji |
-| Side effects | None | Replaces the device's pasteboard; may trigger a system prompt |
+| Side effects | None | Replaces the device's pasteboard (`--restore-pasteboard` puts it back); may trigger a system prompt (`--allow-prompt` answers it) |
 
 - **`type` follows the active keyboard.** With a Chinese or Japanese input method active, typed letters become composition candidates, not text. Text a US keyboard cannot type fails with `unsupportedCharacter` before any key is sent.
 - **While the input method is composing** (underlined candidate text in the field), a shortcut such as `key a --modifiers command` only commits the composition; it does not select all. Commit or clear the composition first, or use `paste`.
-- **`paste` may show a system prompt** the first time an app receives it: “<App>” would like to paste from “dtpasteboardd” (the developer pasteboard service devicectl writes through), with “Allow Paste” and “Don't Allow Paste”. The text appears only after “Allow Paste”. Run every `paste` with `--screenshot`; if the prompt is in the screenshot, tap “Allow Paste” using coordinates read from the full-resolution screenshot. The user can avoid it by allowing pasting from other apps in that app's settings.
+- **Pass `--allow-prompt` to every `paste`.** An app may answer a paste with a system prompt: “<App>” would like to paste from “dtpasteboardd” (the developer pasteboard service devicectl writes through), with “Allow Paste” and “Don't Allow Paste”, and the text appears only after Allow. With `--allow-prompt`, half a second after Command-V the command reads the screen; when a line mentions `dtpasteboardd`, it taps the line that reads exactly “Allow Paste” (or 允许粘贴, 允許貼上, ペーストを許可, 붙여넣기 허용), never “Don't Allow Paste”. The output says which happened: `Pasted 2 characters and allowed the paste prompt` or `Pasted 2 characters without a paste prompt` (with `--json`, `pasteOutcome` has `promptAppeared` and `promptAllowed`).
+- **When the prompt is there but Allow cannot be tapped**, the command fails (`textNotFound` when no line reads an Allow label, `multipleTextsMatched` when several do, `locationOutOfBounds` when the screenshot is landscape) and taps nothing. The message starts with `The text was written to the pasteboard and Command-V was sent`: do not paste again; take a screenshot and tap “Allow Paste” yourself (`tap --text "Allow Paste"`, with `--orientation` in landscape).
+- **Pass `--restore-pasteboard` when the user's pasteboard must survive**, which is whenever the device is not a test device you were told to use freely. Before writing, the command saves the device pasteboard to a Mac pasteboard of its own (the Mac's own pasteboard is untouched), and writes it back once the paste went through: when there was no prompt, or once `--allow-prompt` tapped Allow. The output adds `and restored the pasteboard` (`pasteboardRestored` in JSON). Without `--allow-prompt`, a prompt that is still waiting keeps the pasteboard from being restored, because the app has not read the pasted text yet: the output says `left the paste prompt waiting without restoring the pasteboard`, and the device pasteboard keeps the pasted text. Use both options together: `paste "<text>" --allow-prompt --restore-pasteboard`.
+- Restoring has been checked only with text on the pasteboard. Whether images, several items or sensitive content such as passwords come back complete, and whether the restored content then counts as pasted from `dtpasteboardd`, is not known. When the user's pasteboard matters beyond text, say so instead of promising it comes back unchanged.
+- The user can avoid the prompt for good by allowing pasting from other apps in that app's settings.
 - A text field must have keyboard focus: tap it first.
 
 ## 5. When a command fails
@@ -183,21 +214,25 @@ EOF
 | `multipleDevicesMatched` | The identifier or the automatic choice matched several devices | Pass the UDID |
 | `deviceNotConnected` | CoreDevice could not open a connection | Ask the user to check the cable, unlock the device and trust the Mac |
 | `inputUnavailable` | Connected without remote input | Device locked, Developer Mode off, or developer disk image not mounted; opening Xcode's Devices window or Device Hub mounts it |
-| `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting"); for `open-url`, also when no app handles the URL ("Unable to determine the default application for the specified URL") | Run the same command once more; this failure is intermittent. If it repeats, report it. For an `open-url` that no app handles, check the scheme instead of retrying. If the message says `but the screenshot failed` (`inputDelivered` with `--json`), the input already arrived: take a `screenshot` instead of repeating the action |
-| `locationOutOfBounds` | Coordinates off the screen, or a two-finger gesture too close to an edge | Recompute from the screenshot; check `--space` |
+| `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting"); for `open-url`, also when no app handles the URL ("Unable to determine the default application for the specified URL") | Run the same command once more; this failure is intermittent. If it repeats, report it. For an `open-url` that no app handles, check the scheme instead of retrying. If the message says `but the screenshot failed` (`inputDelivered` with `--json`), the input already arrived: take a `screenshot` instead of repeating the action. For `paste --restore-pasteboard`, the message says whether anything was pasted and what the pasteboard holds now |
+| `locationOutOfBounds` | Coordinates off the screen, or a two-finger gesture too close to an edge; for `tap --text` and `find-text`, a landscape screenshot without `--orientation`, or `--orientation` that does not match the screenshot | Recompute from the screenshot; check `--space`; pass the orientation the screenshot shows |
 | `unsupportedCharacter` | `type` got a character a US keyboard cannot type | Use `paste` |
 | `applicationNotFound` | `launch`, `terminate` or `uninstall` named a bundle identifier that is not installed | Check the identifier; `install` the app first. After `uninstall`, the app is gone, so this is expected |
 | `coreDeviceFailed` | CoreDevice rejected an event | Retry once; if it repeats, report the message |
+| `textNotFound` | No line on the screen reads the text (`find-text`, `--text`); `wait-for-text` timed out; `paste --allow-prompt` saw the prompt but no Allow label | Run `find-text` to see what was read and use the text as recognized, or coordinates; raise `--timeout`. For `paste`, the text was sent: tap Allow yourself, do not paste again |
+| `multipleTextsMatched` | Several lines read the text; the message lists each with its pixel | Use longer text that only one line reads, or the pixel from the message as coordinates. Nothing was touched |
+| `textRecognitionFailed` | Vision could not read the screenshot | Retry once; if it repeats, report the message and work from the screenshot |
 
 More symptoms and their causes are in `references/troubleshooting.md`.
 
 ## 6. What it cannot do
 
-- The view hierarchy and element lookup: work from screenshots.
+- The view hierarchy and element lookup: work from screenshots and the text read off them. Targets without text (icons, switches, images) need coordinates.
+- Tapping app names on the home screen: they do not respond; use `launch` or the icon.
 - Telling which way the interface is turned: pass `--orientation` yourself, as in [Landscape](#landscape).
 - Simulators: use `sim-use`.
 - iPad pointer and trackpad, Digital Crown, or devices reached only over Wi‑Fi (untested).
 
 ## 7. From Swift
 
-The same input is available as a library, `DeviceUse` from the swift-device-use package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `screenshot()`, `orientation`, `setOrientation(_:)`, `installApplication(at:)`, `launchApplication(bundleIdentifier:arguments:environment:terminatingExisting:)`, `terminateApplication(bundleIdentifier:)`, `uninstallApplication(bundleIdentifier:)`, `open(_:)` (a `URL`), `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:)`. Locations are `.pixels(x:y:)`, `.points(x:y:)` or `.normalized(x:y:)`, each with an optional `orientation:` such as `.landscapeLeft` for a landscape screenshot. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.
+The same input is available as a library, `DeviceUse` from the swift-device-use package: `let session = try await InputSession(device: "<udid>")`, then `tap(at:)`, `doubleTap(at:)`, `swipe(from:to:duration:)`, `press(at:forDuration:thenDragTo:duration:)`, `touch(through:)`, `screenshot()`, `orientation`, `setOrientation(_:)`, `installApplication(at:)`, `launchApplication(bundleIdentifier:arguments:environment:terminatingExisting:)`, `terminateApplication(bundleIdentifier:)`, `uninstallApplication(bundleIdentifier:)`, `open(_:)` (a `URL`), `press(_:)`, `typeText(_:)`, `typeKey(_:modifierFlags:)`, `paste(_:options:)` (with `[.allowingPrompt, .restoringPasteboard]`, returning a `PasteOutcome`), `locateText(_:languages:)`, `waitForText(_:timeout:languages:)` and `waitForTextToDisappear(_:timeout:languages:)`; a `Screenshot` reads its own text with `recognizedText(languages:)`, and a `RecognizedText` gives its touch point with `location(orientation:)`. Locations are `.pixels(x:y:)`, `.points(x:y:)` or `.normalized(x:y:)`, each with an optional `orientation:` such as `.landscapeLeft` for a landscape screenshot. Reuse one session for a sequence of actions; the connection cost is then paid once. See the package README and `Documentations/Guides/CommandLineUsage.md`.

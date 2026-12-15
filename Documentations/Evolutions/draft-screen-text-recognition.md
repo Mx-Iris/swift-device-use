@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（读界面走不通的探针结论）；依赖同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)（`ScreenOrientation`）；另见 [动作后顺手截图](draft-screenshot-after-input.md)、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)
 - **实现分支 / PR**: `feature/screen-text-recognition`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图找字”一节与粘贴、`run` 两节、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“截图找字（text recognition）”
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -377,18 +377,29 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复**（已完成，
    - 验收：先用 `devicectl device pasteboard transfer to` 从一个准备好的 Mac 剪贴板给设备放一段文字加一张图片，`devicectl device pasteboard info` 记下项目与类型；在备忘录的新备忘录里 `paste "你好" --allow-prompt --restore-pasteboard` → 截图里出现“你好”，输出说明遇到并点掉了确认框；再 `pasteboard info` → 与先前的项目与类型相同。另试一次不写 `--allow-prompt` 只写 `--restore-pasteboard`，确认框在时输出说明没有恢复。核实机密类型与“恢复后来源变成 dtpasteboardd”两条推测。
    - 证据：iPhone 11、Safari 地址栏（全选后粘贴）：先用 `devicectl device pasteboard copy` 放入标记文字（一项、三种文本类型）；`paste "你好" --allow-prompt --restore-pasteboard --json` → 退出码 0，`promptAppeared`、`promptAllowed`、`pasteboardRestored` 都为 true，截图里地址栏是“你好”，之后 `pasteboard paste` 读回标记文字、`pasteboard info` 仍是同样三种类型（5.8 秒）。只写 `--restore-pasteboard` → 退出码 0，`left the paste prompt waiting without restoring the pasteboard`，`find-text 粘贴` 看到确认框，剪贴板里是粘贴的文字；最后 `tap --text 不允许粘贴` 关掉。没测：图片等非文字内容（准备它要动 Mac 自己的剪贴板）、机密类型、恢复后的来源是否变成 dtpasteboardd。
 
-8. **文档、skill 与版本** —— 第 21–27 行
+8. **文档、skill 与版本**（已完成） —— 第 21–27 行
    - 依赖：C1、C2
    - 行为：
      - 使用指南、实现说明、术语表、README、skill 与 troubleshooting 覆盖新命令、新选项、新错误码与冷启动
      - 两份 `plugin.json` 的 `version` 相同且都升了
      - skill 的 preflight 版本等于 `device-use --version`
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 的 description 少于 1024 个字符、不含尖括号；skill 里的命令对照 `--help` 核对过
-   - 证据：
+   - 证据：`claude-isolated plugin validate` 两条 → 退出码 0；`device-use --version` → 0.8.0，两份 `plugin.json` 都是 0.8.0；skill 的 description 999 个字符；新增 `skillErrorTableListsEveryErrorCode`（从源码读错误码，改文档前缺三个新码而失败）；全部测试退出码 0。
 
 ## 实测结果
 
-实现后填写。
+- 最终验证：`queued-build swift test` → 退出码 0；`claude-isolated plugin validate` 两条都通过。
+- 真机（iPhone 11，iOS 27.2.1）：`find-text` 认出主屏幕 18 个名称；设置 App 里“启动 → 等‘通用’→ 点‘通用’→ 等‘关于本机’→ Home”五步脚本 6.9 秒跑完；Safari 地址栏里自动点掉“允许粘贴”并恢复剪贴板，见 C1、C2。
+
+| 操作 | 耗时（秒） |
+|---|---|
+| 识别一张 828 × 1792 截图（热） | 0.4–0.6 |
+| `find-text`（含建会话、截图） | 约 2 |
+| 冷启动后的第一次识别 | 27–30 |
+| `paste --allow-prompt --restore-pasteboard`（遇到确认框） | 5.8 |
+
+- 与预期不符：主屏幕图标下的名字点了没反应；识别模型闲置后会再次冷启动；见决策日志。
+- 没做的验证：图片等非文字内容的剪贴板恢复、机密类型、繁中日韩的按钮文字、@3x 机型上的放大阈值。
 
 ## 后续项
 
@@ -425,3 +436,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复**（已完成，
 | 2026-12-15 | 库直接 import AppKit 释放专用剪贴板，释放写在 `defer` 里；三种失败（存档、读屏、写回）各有说明，写明剪贴板此刻的状态 | 正常、抛错、取消都会释放；调用方知道剪贴板里是什么 |
 | 2026-12-15 | 只写 `--restore-pasteboard` 时只认确认框、不点；框还在时结果写“left the paste prompt waiting without restoring the pasteboard” | 不替调用方点允许；脚本只打印这一句，所以写进主句 |
 | 2026-12-15 | C2 只用文字内容核实恢复 | 给设备剪贴板放图片要先写 Mac 剪贴板（或写一个专用剪贴板的小程序），不碰用户的 Mac 剪贴板就做不了；多类型、多项内容的完整性留作推测，写进使用指南的已知限制 |
+| 2026-12-15 | skill 建议每次 `paste` 都带 `--allow-prompt`，设备不是明确可随便用的测试机时再加 `--restore-pasteboard` | 前者省掉一轮截图和算坐标；后者多约 1 秒，只在要保住主人剪贴板时值得 |

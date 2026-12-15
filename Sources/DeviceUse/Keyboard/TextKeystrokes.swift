@@ -58,7 +58,7 @@ package enum TextKeystrokes {
                     .joined(separator: " ")
                 throw DeviceUseError(
                     .unsupportedCharacter,
-                    "\"\(character)\" (\(scalars)) cannot be typed with a US keyboard layout. Use paste(_:) for such text.")
+                    "\"\(character)\" (\(scalars)) cannot be typed with a US keyboard layout. Use paste(_:options:) for such text.")
             }
             return keystroke
         }

@@ -22,8 +22,8 @@ public struct Screenshot: Sendable {
 extension Screenshot {
     /// Recognizes the lines of text on the screenshot, top to bottom and left to right.
     ///
-    /// The first recognition after the Mac starts can take about a minute while the system loads the
-    /// recognition model; later ones take about half a second.
+    /// Recognition takes about half a second, but up to about a minute when the system has to load its
+    /// recognition model: the first time after the Mac starts, and again after a while without recognition.
     ///
     /// - Throws: ``DeviceUseError/Code/textRecognitionFailed`` when the screenshot cannot be read as an
     ///   image or Vision fails.

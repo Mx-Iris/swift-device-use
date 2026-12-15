@@ -1,14 +1,16 @@
 # swift-device-use
 
-Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac, take its screenshots, set its orientation, open URLs on it and install, launch, end or remove its apps — from Swift with the `DeviceUse` library, or from a shell with the `device-use` command.
+Send touch, keyboard and hardware-button input to a physical iPhone or iPad from a Mac, take its screenshots and read the text on them, set its orientation, open URLs on it and install, launch, end or remove its apps — from Swift with the `DeviceUse` library, or from a shell with the `device-use` command.
 
 Input travels over CoreDevice's remote HID channel, the same one Xcode 27's Device Hub uses when you drive a connected device with the mouse and keyboard. Nothing is installed on the device and no entitlements are needed.
 
 ```sh
 device-use tap 509 818                         # pixel coordinates from a screenshot
+device-use tap --text "General"                # or the text on screen
 device-use swipe 700 900 100 900               # page sideways
 device-use button home
-device-use paste "こんにちは"                    # exact text, whatever the input method
+device-use paste "こんにちは" --allow-prompt     # exact text, whatever the input method
+device-use wait-for-text "Done" --timeout 5    # until the screen shows it
 device-use key v --modifiers command           # a keyboard shortcut
 ```
 
@@ -30,7 +32,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.7.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.8.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -70,22 +72,23 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. It does not change how coordinates are read; `--orientation` on the coordinate commands does.
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running. **`uninstall`** removes an installed app together with its data, without asking for confirmation.
 - **`open-url`** opens a URL with the app registered for its scheme and brings that app to the foreground: a web page, a custom-scheme deep link such as `myapp://orders/42`, or a universal link. Write the URL with its scheme; `open-url apple.com` is a usage error. A deep link reaches a screen inside an app in one command instead of a tap per level.
-- **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
-- **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
+- **Text on the screen** is read off a new screenshot with the Mac's Vision framework (Chinese, Japanese, Korean and English by default; `--language` changes the list). `find-text` lists each line with the pixel at its middle and sends no input; `tap --text "Settings"` (also `double-tap`, `long-press`) touches the middle of the one line that reads it; `wait-for-text` waits until a text appears, or with `--gone` until it goes away, 10 seconds by default. Whitespace, letter case and character width are ignored, and a line equal to the text wins over lines that only contain it. No match fails with `textNotFound`, several with `multipleTextsMatched`, and nothing is touched. A reading takes about half a second, but up to about a minute when macOS loads its recognition model: after the Mac starts, and again after a while without recognition. App names under home screen icons do not respond to taps; use `launch` there.
+- **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard, and an app may first ask whether it may paste from “dtpasteboardd”: `--allow-prompt` reads the screen after pasting and taps Allow Paste when that prompt is there, and `--restore-pasteboard` saves the device's pasteboard to a private Mac pasteboard first and writes it back once the paste went through (not while the prompt still waits for Allow). Restoring has been checked with text only.
+- **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate; `wait-for-text` waits for it).
 - **`--screenshot <path>` looks at the result in the same command.** After the input was delivered, the command waits `--screenshot-delay` seconds (0.5 by default; raise it for screens that load) and saves a full-resolution screenshot under the rules of `screenshot <path>`: the folder must exist, checked before connecting, and an existing file is replaced. If only the screenshot fails, the command exits with status 1 and says the input was delivered (`"inputDelivered": true` with `--json`), so do not send it again. `run` script lines take the option too.
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
 
 ### Several steps over one connection
 
-Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait <seconds>` pauses between steps.
+Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait-for-text` waits for a screen to show up; `wait <seconds>` pauses for a fixed time.
 
 ```sh
 device-use run --device "My iPhone" <<'EOF'
-tap 414 120              # the search field
-type "San Francisco"
-key return
-wait 1.5
-swipe 414 1500 414 600
+launch com.apple.Preferences --terminate-existing
+wait-for-text General --timeout 5
+tap --text General
+wait-for-text About --timeout 5
+tap 414 120              # coordinates still work for anything without text
 EOF
 ```
 
@@ -105,6 +108,10 @@ try await session.press(at: .pixels(x: 700, y: 600), forDuration: .milliseconds(
 try await session.typeKey(.return)
 let screenshot = try await session.screenshot()   // screenshot.pngRepresentation is the PNG
 
+let general = try await session.waitForText("General", timeout: .seconds(5))
+try await session.tap(at: general.location())
+try await session.paste("你好", options: [.allowingPrompt, .restoringPasteboard])
+
 do {
     try await session.typeText("naïve")
 } catch DeviceUseError.Code.unsupportedCharacter {
@@ -120,7 +127,7 @@ Add the package to `Package.swift`:
 
 ## Agent plugin
 
-The repository is also a plugin marketplace for Claude Code and Codex. Its `device-use` plugin teaches coding agents to drive a physical device with the command line: the screenshot, coordinates, input, screenshot loop, coordinate spaces, `type` versus `paste`, and what each error means.
+The repository is also a plugin marketplace for Claude Code and Codex. Its `device-use` plugin teaches coding agents to drive a physical device with the command line: the screenshot, coordinates, input, screenshot loop, tapping and waiting for text on screen, coordinate spaces, `type` versus `paste`, and what each error means.
 
 In a Claude Code session:
 
@@ -142,7 +149,7 @@ If you installed the plugin under its old name, remove it and its marketplace fi
 
 ## How it works and what can break
 
-CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size, the pasteboard, screenshots, orientation, URLs and apps go through `devicectl`'s versioned JSON output instead of private API.
+CoreDevice is a private Swift framework that ships without a module, so the package carries a stub of it in `Frameworks/CoreDevice.xcframework`: a hand-written `.swiftinterface` that declares only the dozen APIs used, and a text-based stub of the framework's exports. Builds link against the stub; at run time the binary loads the real framework from its absolute install name. Device lookup, screen size, the pasteboard, screenshots, orientation, URLs and apps go through `devicectl`'s versioned JSON output instead of private API, and text is recognized on the Mac with Vision.
 
 Because the API is private, an Xcode update can rename or remove what the stub declares; a binary built against a missing symbol then fails at launch with a dyld error rather than misbehaving. After updating Xcode, run:
 

@@ -118,6 +118,22 @@ struct AgentPluginTests {
         #expect(!description.contains("<") && !description.contains(">"))
     }
 
+    /// The codes `DeviceUseError.Code` declares, read from its source: the type is a struct of static
+    /// members and cannot list them itself.
+    private func errorCodeNames() throws -> [String] {
+        let source = try contents(of: "Sources/DeviceUse/DeviceUseError.swift")
+        return source.matches(of: /public static let (\w+) = Code\("\w+"\)/).map { match in String(match.output.1) }
+    }
+
+    @Test func skillErrorTableListsEveryErrorCode() throws {
+        let skill = try contents(of: Self.skillPath)
+        let codeNames = try errorCodeNames()
+        #expect(!codeNames.isEmpty, "DeviceUseError.swift no longer declares codes the way this test reads them")
+        for codeName in codeNames {
+            #expect(skill.contains("| `\(codeName)` |"), "The skill's table of error codes lacks \(codeName)")
+        }
+    }
+
     @Test func skillHasNoPreExecutionBlock() throws {
         let skill = try contents(of: Self.skillPath)
         #expect(!skill.contains("!`"), "Claude Code would run an exclamation mark followed by a backticked command")
