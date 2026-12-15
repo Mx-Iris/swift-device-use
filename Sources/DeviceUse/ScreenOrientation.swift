@@ -24,6 +24,18 @@ public enum ScreenOrientation: String, Hashable, Sendable, CaseIterable {
         }
     }
 
+    /// The orientation of an interface turned `degrees` clockwise from the native one, as a display reports
+    /// it: 0 portrait, 90 landscape-right, 180 portrait-upside-down, 270 landscape-left; `nil` otherwise.
+    public init?(rotationFromNativeOrientation degrees: Int) {
+        switch degrees {
+        case 0: self = .portrait
+        case 90: self = .landscapeRight
+        case 180: self = .portraitUpsideDown
+        case 270: self = .landscapeLeft
+        default: return nil
+        }
+    }
+
     /// Whether the screen is turned a quarter from portrait, so a screenshot's width and height swap.
     var isLandscape: Bool {
         self == .landscapeLeft || self == .landscapeRight

@@ -6,9 +6,10 @@ public struct ScreenGeometry: Hashable, Sendable {
     public var pixelHeight: Int
     /// Pixels per point, such as 2 or 3.
     public var pointScale: Double
-    /// How far the current interface orientation is rotated from the native one, in degrees (0, 90, 180 or
-    /// 270), as CoreDevice reports it. Screen locations carry the orientation they were read in and are not
-    /// adjusted by this value.
+    /// How far the interface orientation was rotated from the native one when the geometry was read, in
+    /// degrees (0, 90, 180 or 270), as CoreDevice reports it. It follows the interface, so it changes when
+    /// the interface turns. Screen locations carry the orientation they were read in and are not adjusted by
+    /// this value.
     public var rotationFromNativeOrientation: Int
 
     public init(pixelWidth: Int, pixelHeight: Int, pointScale: Double, rotationFromNativeOrientation: Int = 0) {
@@ -16,6 +17,12 @@ public struct ScreenGeometry: Hashable, Sendable {
         self.pixelHeight = pixelHeight
         self.pointScale = pointScale
         self.rotationFromNativeOrientation = rotationFromNativeOrientation
+    }
+
+    /// How the interface was turned when the geometry was read; `nil` for an angle the display did not report
+    /// as a quarter turn.
+    public var screenOrientation: ScreenOrientation? {
+        ScreenOrientation(rotationFromNativeOrientation: rotationFromNativeOrientation)
     }
 }
 

@@ -90,60 +90,118 @@ enum CoordinateSpace: String, ExpressibleByArgument, CaseIterable {
     }
 }
 
-/// `--space` and `--orientation`: the unit of the coordinates and the orientation of the screenshot they
-/// were read off. Every command that takes coordinates includes it.
+/// `--space` and `--orientation`: the unit of the coordinates and the orientation to read them in. Every
+/// command that takes coordinates includes it.
 struct CoordinateFrameOptions: ParsableArguments {
     @Option(help: "The unit of the coordinates.")
     var space: CoordinateSpace = .pixels
 
     @OptionGroup var screenOrientationOption: ScreenOrientationOption
 
-    /// The orientation `--orientation` names.
-    var screenOrientation: ScreenOrientation {
-        get throws {
-            try screenOrientationOption.screenOrientation
-        }
+    /// The orientation to read the coordinates in on `session`: the one `--orientation` names, or with
+    /// `auto` the interface's, read afresh when ``InputStepContext/readsScreenOrientationFreshly`` is set.
+    func screenOrientation(on session: InputSession) async throws -> ScreenOrientation {
+        try await screenOrientationOption.resolved(on: session, freshly: InputStepContext.readsScreenOrientationFreshly)
     }
 
-    func location(x: Double, y: Double) throws -> ScreenLocation {
-        space.location(x: x, y: y, orientation: try screenOrientation)
+    /// The orientation to read the coordinates in when the interface is turned `interfaceOrientation`.
+    func screenOrientation(interfaceOrientation: ScreenOrientation) throws -> ScreenOrientation {
+        try screenOrientationOption.coordinateOrientation.resolved(interfaceOrientation: interfaceOrientation)
+    }
+
+    func location(x: Double, y: Double, in orientation: ScreenOrientation) -> ScreenLocation {
+        space.location(x: x, y: y, orientation: orientation)
     }
 }
 
-/// `--orientation`: the orientation the device was in when a screenshot was taken. The coordinate commands
-/// read their coordinates in it; `find-text` converts the lines it reads to portrait with it.
+/// How `--orientation` says to read coordinates: in the orientation the interface is in, or in one given.
+enum CoordinateOrientation: Equatable {
+    /// `auto`: the orientation the device's interface is in.
+    case automatic
+    /// The orientation of the screenshot the coordinates were read off, such as `landscape-left`.
+    case fixed(ScreenOrientation)
+
+    /// The orientation to read coordinates in when the interface is turned `interfaceOrientation`.
+    func resolved(interfaceOrientation: ScreenOrientation) -> ScreenOrientation {
+        switch self {
+        case .automatic: interfaceOrientation
+        case .fixed(let orientation): orientation
+        }
+    }
+}
+
+/// `--orientation`: how to read coordinates, `auto` (the default) for the orientation the interface is in,
+/// or the orientation of the screenshot they were read off. The coordinate commands read their coordinates
+/// in it; `find-text` converts the lines it reads to portrait with it.
 struct ScreenOrientationOption: ParsableArguments {
+    /// `--orientation` as written, before face-up and face-down are turned away.
+    enum Argument: Equatable {
+        case automatic
+        case named(OrientationName)
+    }
+
     // The transform keeps ArgumentParser from listing every `OrientationName`, face-up and face-down
     // included, as a value; `validate()` turns those two away with a hint.
     @Option(
         help: ArgumentHelp(
-            "The orientation the device was in when the screenshot was taken, the one the coordinates were read off or the one --text and find-text read: \(Self.screenOrientationNames). Positions on it are converted to the native portrait orientation. (default: portrait)",
+            "How to read the coordinates, and the lines --text and find-text read: auto for the orientation the interface is in, or the orientation of the screenshot they were read off, \(Self.screenOrientationNames). Positions on it are converted to the native portrait orientation. (default: auto)",
             valueName: "orientation"),
-        completion: .list(["portrait", "portrait-upside-down", "landscape-left", "landscape-right"]),
+        completion: .list(["auto", "portrait", "portrait-upside-down", "landscape-left", "landscape-right"]),
         transform: { name in
-            guard let orientationName = OrientationName(rawValue: name) else {
-                throw ValidationError("expected \(Self.screenOrientationNames)")
+            if name == Self.automaticName {
+                return .automatic
             }
-            return orientationName
+            guard let orientationName = OrientationName(rawValue: name) else {
+                throw ValidationError("expected auto, \(Self.screenOrientationNames)")
+            }
+            return .named(orientationName)
         })
-    var orientation: OrientationName = .portrait
+    var orientation: Argument = .automatic
+
+    /// How `--orientation` spells ``CoordinateOrientation/automatic``.
+    private static let automaticName = "auto"
 
     /// The orientations that say which way the screen is turned, as the command line spells them.
     private static let screenOrientationNames = "portrait, portrait-upside-down, landscape-left or landscape-right"
 
     func validate() throws {
-        _ = try screenOrientation
+        _ = try coordinateOrientation
     }
 
-    /// The orientation `--orientation` names; a usage error for `face-up` and `face-down`, which do not say
-    /// which way the screen is turned.
-    var screenOrientation: ScreenOrientation {
+    /// What `--orientation` says; a usage error for `face-up` and `face-down`, which do not say which way the
+    /// screen is turned.
+    var coordinateOrientation: CoordinateOrientation {
         get throws {
-            guard let screenOrientation = ScreenOrientation(orientation.orientation) else {
-                throw ValidationError(
-                    "--orientation \(orientation.rawValue) does not say which way the screen is turned; give the orientation the screenshot was taken in: \(Self.screenOrientationNames).")
+            switch orientation {
+            case .automatic:
+                return .automatic
+            case .named(let orientationName):
+                guard let screenOrientation = ScreenOrientation(orientationName.orientation) else {
+                    throw ValidationError(
+                        "--orientation \(orientationName.rawValue) does not say which way the screen is turned; give the orientation the screenshot was taken in: \(Self.screenOrientationNames).")
+                }
+                return .fixed(screenOrientation)
             }
-            return screenOrientation
+        }
+    }
+
+    /// The orientation to read coordinates in on `session`: the one `--orientation` names, or with `auto`
+    /// the interface's. `freshly` reads it from the device (about 0.3 seconds), for a step that may follow
+    /// a turn of the interface; otherwise it is the orientation the session started in, which costs nothing.
+    func resolved(on session: InputSession, freshly: Bool) async throws -> ScreenOrientation {
+        switch try coordinateOrientation {
+        case .fixed(let orientation):
+            orientation
+        case .automatic:
+            freshly ? try await session.screenOrientation : session.screenOrientationAtStart
+        }
+    }
+
+    /// The orientation to read the text on a new screenshot in: the one `--orientation` names, and portrait
+    /// with `auto`, so a landscape screenshot read without a named orientation is reported as before.
+    var textReadingOrientation: ScreenOrientation {
+        get throws {
+            try coordinateOrientation.resolved(interfaceOrientation: .portrait)
         }
     }
 }
@@ -182,10 +240,9 @@ struct LocationArguments: ParsableArguments {
 
     @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
-    var location: ScreenLocation {
-        get throws {
-            try coordinateFrame.location(x: x, y: y)
-        }
+    /// The point, read in `orientation`.
+    func location(in orientation: ScreenOrientation) -> ScreenLocation {
+        coordinateFrame.location(x: x, y: y, in: orientation)
     }
 }
 
@@ -229,29 +286,31 @@ struct TargetArguments: ParsableArguments {
 
     private static let missingTargetMessage = "Give the point to touch as <x> <y>, or the text to touch with --text."
 
-    /// The point `<x> <y>` name; `nil` with `--text`.
-    var location: ScreenLocation? {
-        get throws {
-            guard let x, let y else { return nil }
-            return try coordinateFrame.location(x: x, y: y)
-        }
+    /// The point `<x> <y>` name, read in `orientation`; `nil` with `--text`.
+    func location(in orientation: ScreenOrientation) -> ScreenLocation? {
+        guard let x, let y else { return nil }
+        return coordinateFrame.location(x: x, y: y, in: orientation)
     }
 
-    /// Where to touch on `session`'s device: the point `<x> <y>` name, or the middle of the one line that
-    /// reads `--text` on a new screenshot, converted with `--orientation`.
+    /// Where to touch on `session`'s device: the point `<x> <y>` name, read in the orientation `--orientation`
+    /// resolves to, or the middle of the one line that reads `--text` on a new screenshot, converted with
+    /// `--orientation`.
     ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads the text,
     ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
     ///   ``DeviceUseError/Code/locationOutOfBounds`` when `--orientation` disagrees with the screenshot's
-    ///   shape, including a landscape screenshot without `--orientation`.
+    ///   shape, including a landscape screenshot without a named `--orientation`.
     func touchTarget(on session: InputSession) async throws -> TouchTarget {
-        if let location = try location {
-            return TouchTarget(location: location)
+        if x != nil, y != nil {
+            let orientation = try await coordinateFrame.screenOrientation(on: session)
+            if let location = location(in: orientation) {
+                return TouchTarget(location: location)
+            }
         }
         guard let text else {
             throw ValidationError(Self.missingTargetMessage)
         }
-        let orientation = try coordinateFrame.screenOrientation
+        let orientation = try coordinateFrame.screenOrientationOption.textReadingOrientation
         let textOnScreen = try await session.readTextOnScreen(languages: recognition.languages)
         try textOnScreen.screenshot.checkOrientation(orientation, allowingPortraitForLandscape: false)
         let line = try session.onlyLine(reading: text, in: textOnScreen)
@@ -300,14 +359,16 @@ func readStandardInput() throws -> String {
 /// Reads the arguments of `touch`: keyframes and durations in turn, each keyframe `x,y` for one finger or
 /// `x,y+x,y` for two.
 enum TouchKeyframeArgument {
-    static func keyframes(parsing arguments: [String], in coordinateFrame: CoordinateFrameOptions) throws -> [TouchKeyframe] {
+    /// The keyframes `arguments` give, their coordinates in `space` read in `orientation`.
+    static func keyframes(parsing arguments: [String], space: CoordinateSpace, orientation: ScreenOrientation) throws -> [TouchKeyframe] {
         guard !arguments.isEmpty, arguments.count.isMultiple(of: 2) else {
             throw ValidationError(
                 "touch takes keyframes and durations in turn, such as 300,900 0.5 500,900 0; got \(arguments.count) arguments.")
         }
         var keyframes: [TouchKeyframe] = []
         for pairStart in stride(from: 0, to: arguments.count, by: 2) {
-            let locations = try self.locations(parsing: arguments[pairStart], argumentNumber: pairStart + 1, in: coordinateFrame)
+            let locations = try self.locations(
+                parsing: arguments[pairStart], argumentNumber: pairStart + 1, space: space, orientation: orientation)
             if let firstKeyframe = keyframes.first, firstKeyframe.locations.count != locations.count {
                 throw ValidationError(
                     "argument \(pairStart + 1): every keyframe must place as many fingers as the first, \(firstKeyframe.locations.count).")
@@ -329,7 +390,8 @@ enum TouchKeyframeArgument {
     private static func locations(
         parsing argument: String,
         argumentNumber: Int,
-        in coordinateFrame: CoordinateFrameOptions
+        space: CoordinateSpace,
+        orientation: ScreenOrientation
     ) throws -> [ScreenLocation] {
         let fingers = argument.split(separator: "+", omittingEmptySubsequences: false)
         let coordinates = fingers.map { finger in
@@ -341,6 +403,6 @@ enum TouchKeyframeArgument {
             throw ValidationError(
                 "argument \(argumentNumber): expected a keyframe like 300,900 or 300,900+528,900, not \"\(argument)\".")
         }
-        return try coordinates.map { pair in try coordinateFrame.location(x: pair[0]!, y: pair[1]!) }
+        return coordinates.map { pair in space.location(x: pair[0]!, y: pair[1]!, orientation: orientation) }
     }
 }

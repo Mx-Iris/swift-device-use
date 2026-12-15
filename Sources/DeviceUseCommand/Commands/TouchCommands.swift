@@ -103,12 +103,14 @@ struct SwipeCommand: AsyncParsableCommand, InputStep {
         screenshotOptions
     }
 
-    var startLocation: ScreenLocation {
-        get throws { try coordinateFrame.location(x: fromX, y: fromY) }
+    /// Where the finger starts, read in `orientation`.
+    func startLocation(in orientation: ScreenOrientation) -> ScreenLocation {
+        coordinateFrame.location(x: fromX, y: fromY, in: orientation)
     }
 
-    var endLocation: ScreenLocation {
-        get throws { try coordinateFrame.location(x: toX, y: toY) }
+    /// Where the finger ends, read in `orientation`.
+    func endLocation(in orientation: ScreenOrientation) -> ScreenLocation {
+        coordinateFrame.location(x: toX, y: toY, in: orientation)
     }
 
     func validate() throws {
@@ -116,9 +118,10 @@ struct SwipeCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let start = try startLocation
-        let end = try endLocation
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
+        let orientation = try await coordinateFrame.screenOrientation(on: session)
+        let start = startLocation(in: orientation)
+        let end = endLocation(in: orientation)
         try await session.swipe(from: start, to: end, duration: movementDuration)
         return "Swiped from \(start) to \(end)"
     }
@@ -158,12 +161,14 @@ struct DragCommand: AsyncParsableCommand, InputStep {
         screenshotOptions
     }
 
-    var startLocation: ScreenLocation {
-        get throws { try coordinateFrame.location(x: fromX, y: fromY) }
+    /// Where the finger starts, read in `orientation`.
+    func startLocation(in orientation: ScreenOrientation) -> ScreenLocation {
+        coordinateFrame.location(x: fromX, y: fromY, in: orientation)
     }
 
-    var endLocation: ScreenLocation {
-        get throws { try coordinateFrame.location(x: toX, y: toY) }
+    /// Where the finger ends, read in `orientation`.
+    func endLocation(in orientation: ScreenOrientation) -> ScreenLocation {
+        coordinateFrame.location(x: toX, y: toY, in: orientation)
     }
 
     func validate() throws {
@@ -172,10 +177,11 @@ struct DragCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let start = try startLocation
-        let end = try endLocation
         let holdDuration = try secondsDuration(hold, optionName: "--hold")
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
+        let orientation = try await coordinateFrame.screenOrientation(on: session)
+        let start = startLocation(in: orientation)
+        let end = endLocation(in: orientation)
         try await session.press(at: start, forDuration: holdDuration, thenDragTo: end, duration: movementDuration)
         return "Dragged from \(start) to \(end) after holding for \(holdDuration)"
     }
@@ -213,8 +219,8 @@ struct PinchCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let center = try center.location
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
+        let center = center.location(in: try await center.coordinateFrame.screenOrientation(on: session))
         try await session.pinch(around: center, scale: scale, duration: movementDuration)
         return "Pinched by \(scale) around \(center)"
     }
@@ -252,8 +258,8 @@ struct RotateCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let center = try center.location
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
+        let center = center.location(in: try await center.coordinateFrame.screenOrientation(on: session))
         try await session.rotate(around: center, by: radians, duration: movementDuration)
         return "Rotated by \(radians) radians around \(center)"
     }
@@ -288,15 +294,17 @@ struct TouchCommand: AsyncParsableCommand, InputStep {
     }
 
     func validate() throws {
-        _ = try keyframes()
+        // Whether the keyframes parse does not depend on the orientation they are read in.
+        _ = try keyframes(in: .portrait)
     }
 
-    func keyframes() throws -> [TouchKeyframe] {
-        try TouchKeyframeArgument.keyframes(parsing: keyframesAndDurations, in: coordinateFrame)
+    /// The keyframes, their coordinates read in `orientation`.
+    func keyframes(in orientation: ScreenOrientation) throws -> [TouchKeyframe] {
+        try TouchKeyframeArgument.keyframes(parsing: keyframesAndDurations, space: coordinateFrame.space, orientation: orientation)
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let keyframes = try keyframes()
+        let keyframes = try keyframes(in: try await coordinateFrame.screenOrientation(on: session))
         try await session.touch(through: keyframes)
         let fingerCount = keyframes[0].locations.count
         return "Touched with \(fingerCount == 1 ? "1 finger" : "\(fingerCount) fingers") through \(keyframes.count == 1 ? "1 keyframe" : "\(keyframes.count) keyframes")"

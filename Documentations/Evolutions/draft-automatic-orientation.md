@@ -1,6 +1,6 @@
 # Draft - 自动判断界面方向：坐标命令默认按屏幕当前方向换算
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
@@ -183,7 +183,7 @@ struct ScreenOrientationOption: ParsableArguments {
 
 ## 落地步骤
 
-1. **库：从显示器得到界面方向** —— 改动地图第 1–4 行
+1. **库：从显示器得到界面方向**（已完成） —— 改动地图第 1–4 行
    - 依赖：无
    - 行为：
      - `quarterTurnsMapToScreenOrientations`
@@ -191,9 +191,9 @@ struct ScreenOrientationOption: ParsableArguments {
      - `screenOrientationAtStartComesFromTheSessionGeometry`
      - `screenOrientationReadsTheDisplayEachTime`
    - 验收：`queued-build swift test --filter "ScreenLocationTests|InputSessionScreenTests"` → 退出码 0（只有单元测试）
-   - 证据：
+   - 证据：`queued-build swift test --filter "ScreenLocationTests|InputSessionScreenTests"` → 退出码 0（四个角度的对应、其他角度为 `nil`、启动时的值不调 devicectl、每次读取都问 devicectl、不认识的角度报 `devicectlFailed`）；写实现前编译失败。
 
-2. **命令行：`--orientation auto` 为默认** —— 第 5–7 行
+2. **命令行：`--orientation auto` 为默认**（已完成） —— 第 5–7 行
    - 依赖：步骤 1
    - 行为：
      - `orientationDefaultsToAuto`
@@ -201,7 +201,7 @@ struct ScreenOrientationOption: ParsableArguments {
      - `fixedOrientationOverridesAuto`
      - `faceUpIsStillAUsageError`
    - 验收：单元测试（记录用的会话报告 `rot270` 时，`tap 896 66` 换成 `(762, 896)`）；`device-use tap 1 2 --orientation auto --device nonexistent` → 退出码 1、`deviceNotFound`（说明解析通过）
-   - 证据：
+   - 证据：会话报 `rot270` 时 `tap 896 66` 落在 (762, 896) 且不调 devicectl（`autoUsesTheSessionOrientationAtStart`）；`device-use tap 1 2 --orientation auto --device nonexistent` → 退出码 1、`deviceNotFound`；全部测试退出码 0。
 
 3. **脚本里每个坐标步骤前重读方向** —— 第 8–9 行
    - 依赖：步骤 2
@@ -256,3 +256,5 @@ C1. **检查点：真机上不写方向也点得准** —— 依赖：步骤 2�
 | 2026-12-15 | 截图与方向字段对不上时等 1 秒重试一次再报错 | 小实验：转屏后约 1 秒内截图可能还没跟上字段 |
 | 2026-12-15 | 库的 `ScreenLocation` 保持显式方向 | 它是纯值，没有会话，改默认会让含义取决于调用时的界面 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；检查点 C1 的真机输入已获授权 |
+| 2026-12-15 | “现读方向”用 `@TaskLocal` 的 `InputStepContext.readsScreenOrientationFreshly` 传给步骤，不改 `perform(on:)`；`--orientation` 内部存 `.automatic` 或具体名字，平放方向仍在 `validate()` 里拒绝 | 二十来个步骤与测试不用改签名；保留原有报错文字 |
+| 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都小 |

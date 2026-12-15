@@ -47,22 +47,31 @@ struct CommandLineParsingTests {
         }
     }
 
-    private func coordinateFrame(_ arguments: [String] = []) throws -> CoordinateFrameOptions {
-        try CoordinateFrameOptions.parse(arguments)
-    }
-
-    /// The locations each coordinate command would touch, in the order its coordinates are written.
-    private func locations(parsing arguments: [String]) throws -> [ScreenLocation] {
-        switch try DeviceUseCommandLine.parseAsRoot(arguments) {
-        case let tap as TapCommand: [try #require(try tap.target.location)]
-        case let doubleTap as DoubleTapCommand: [try #require(try doubleTap.target.location)]
-        case let longPress as LongPressCommand: [try #require(try longPress.target.location)]
-        case let pinch as PinchCommand: [try pinch.center.location]
-        case let rotate as RotateCommand: [try rotate.center.location]
-        case let swipe as SwipeCommand: [try swipe.startLocation, try swipe.endLocation]
-        case let drag as DragCommand: [try drag.startLocation, try drag.endLocation]
-        case let touch as TouchCommand: try touch.keyframes().flatMap(\.locations)
-        case let command: throw ValidationError("\(type(of: command)) is not a coordinate command")
+    /// The locations each coordinate command would touch, in the order its coordinates are written, when the
+    /// interface is turned `interfaceOrientation`.
+    private func locations(parsing arguments: [String], interfaceOrientation: ScreenOrientation = .portrait) throws -> [ScreenLocation] {
+        func orientation(_ coordinateFrame: CoordinateFrameOptions) throws -> ScreenOrientation {
+            try coordinateFrame.screenOrientation(interfaceOrientation: interfaceOrientation)
+        }
+        return switch try DeviceUseCommandLine.parseAsRoot(arguments) {
+        case let tap as TapCommand:
+            [try #require(tap.target.location(in: try orientation(tap.target.coordinateFrame)))]
+        case let doubleTap as DoubleTapCommand:
+            [try #require(doubleTap.target.location(in: try orientation(doubleTap.target.coordinateFrame)))]
+        case let longPress as LongPressCommand:
+            [try #require(longPress.target.location(in: try orientation(longPress.target.coordinateFrame)))]
+        case let pinch as PinchCommand:
+            [pinch.center.location(in: try orientation(pinch.center.coordinateFrame))]
+        case let rotate as RotateCommand:
+            [rotate.center.location(in: try orientation(rotate.center.coordinateFrame))]
+        case let swipe as SwipeCommand:
+            [swipe.startLocation(in: try orientation(swipe.coordinateFrame)), swipe.endLocation(in: try orientation(swipe.coordinateFrame))]
+        case let drag as DragCommand:
+            [drag.startLocation(in: try orientation(drag.coordinateFrame)), drag.endLocation(in: try orientation(drag.coordinateFrame))]
+        case let touch as TouchCommand:
+            try touch.keyframes(in: try orientation(touch.coordinateFrame)).flatMap(\.locations)
+        case let command:
+            throw ValidationError("\(type(of: command)) is not a coordinate command")
         }
     }
 
@@ -80,11 +89,8 @@ struct CommandLineParsingTests {
 
     @Test("coordinates are pixels unless --space says otherwise")
     func parsesCoordinatesInPixelsByDefault() throws {
-        let tap = try parse(["tap", "509", "818"], as: TapCommand.self)
-        #expect(try tap.target.location == .pixels(x: 509, y: 818))
-
-        let normalizedTap = try parse(["tap", "0.5", "0.25", "--space", "normalized"], as: TapCommand.self)
-        #expect(try normalizedTap.target.location == .normalized(x: 0.5, y: 0.25))
+        #expect(try locations(parsing: ["tap", "509", "818"]) == [.pixels(x: 509, y: 818)])
+        #expect(try locations(parsing: ["tap", "0.5", "0.25", "--space", "normalized"]) == [.normalized(x: 0.5, y: 0.25)])
     }
 
     // MARK: - --text
@@ -102,8 +108,8 @@ struct CommandLineParsingTests {
         }
         let parsedTarget = try #require(target)
         #expect(parsedTarget.text == "设置")
-        #expect(try parsedTarget.location == nil)
-        #expect(try parsedTarget.coordinateFrame.screenOrientation == .landscapeLeft)
+        #expect(parsedTarget.location(in: .portrait) == nil)
+        #expect(try parsedTarget.coordinateFrame.screenOrientationOption.coordinateOrientation == .fixed(.landscapeLeft))
     }
 
     @Test("coordinates and --text together are a usage error, reported before anything connects", arguments: textTargetCommands)
@@ -157,16 +163,51 @@ struct CommandLineParsingTests {
         #expect(normalizedLocations.first == .normalized(x: 900, y: 400, orientation: .landscapeRight))
     }
 
-    @Test("without --orientation coordinates are read in portrait", arguments: coordinateCommandArguments)
-    func orientationDefaultsToPortrait(arguments: [String]) throws {
-        let defaultLocations = try locations(parsing: arguments)
-        #expect(defaultLocations.first == .pixels(x: 900, y: 400))
-        #expect(defaultLocations.allSatisfy { $0.description.hasPrefix("pixel (") && !$0.description.contains(" in ") })
-        #expect(try locations(parsing: arguments + ["--orientation", "portrait"]) == defaultLocations)
+    @Test(
+        "without --orientation, or with --orientation auto, coordinates are read in the interface's orientation",
+        arguments: coordinateCommandArguments)
+    func orientationDefaultsToAuto(arguments: [String]) throws {
+        let parsedCommand = try DeviceUseCommandLine.parseAsRoot(arguments)
+        let defaultOrientation = try #require(Self.coordinateFrame(of: parsedCommand)).screenOrientationOption.coordinateOrientation
+        #expect(defaultOrientation == .automatic)
+
+        let portraitLocations = try locations(parsing: arguments)
+        #expect(portraitLocations.first == .pixels(x: 900, y: 400))
+        #expect(portraitLocations.allSatisfy { $0.description.hasPrefix("pixel (") && !$0.description.contains(" in ") })
+
+        let landscapeLocations = try locations(parsing: arguments, interfaceOrientation: .landscapeLeft)
+        #expect(landscapeLocations.first == .pixels(x: 900, y: 400, orientation: .landscapeLeft))
+        #expect(landscapeLocations.allSatisfy { $0.description.hasSuffix(" in landscape-left") })
+        #expect(try locations(parsing: arguments + ["--orientation", "auto"], interfaceOrientation: .landscapeLeft) == landscapeLocations)
     }
 
-    @Test("--orientation face-up or face-down is a usage error, reported before anything connects", arguments: coordinateCommandArguments)
-    func faceUpOrientationIsAUsageError(arguments: [String]) throws {
+    @Test("a fixed --orientation wins over the interface's orientation", arguments: coordinateCommandArguments)
+    func fixedOrientationOverridesAuto(arguments: [String]) throws {
+        let portraitLocations = try locations(parsing: arguments + ["--orientation", "portrait"], interfaceOrientation: .landscapeLeft)
+        #expect(portraitLocations.first == .pixels(x: 900, y: 400))
+        #expect(portraitLocations == (try locations(parsing: arguments, interfaceOrientation: .portrait)))
+
+        let rightLocations = try locations(parsing: arguments + ["--orientation", "landscape-right"], interfaceOrientation: .landscapeLeft)
+        #expect(rightLocations.first == .pixels(x: 900, y: 400, orientation: .landscapeRight))
+    }
+
+    /// The `--space` and `--orientation` options of a parsed coordinate command.
+    private static func coordinateFrame(of command: ParsableCommand) -> CoordinateFrameOptions? {
+        switch command {
+        case let tap as TapCommand: tap.target.coordinateFrame
+        case let doubleTap as DoubleTapCommand: doubleTap.target.coordinateFrame
+        case let longPress as LongPressCommand: longPress.target.coordinateFrame
+        case let pinch as PinchCommand: pinch.center.coordinateFrame
+        case let rotate as RotateCommand: rotate.center.coordinateFrame
+        case let swipe as SwipeCommand: swipe.coordinateFrame
+        case let drag as DragCommand: drag.coordinateFrame
+        case let touch as TouchCommand: touch.coordinateFrame
+        default: nil
+        }
+    }
+
+    @Test("--orientation face-up or face-down is still a usage error, reported before anything connects", arguments: coordinateCommandArguments)
+    func faceUpIsStillAUsageError(arguments: [String]) throws {
         for flatOrientation in ["face-up", "face-down"] {
             #expect(exitCodeOfParsing(arguments + ["--orientation", flatOrientation]) == .validationFailure)
         }
@@ -182,13 +223,14 @@ struct CommandLineParsingTests {
     @Test("touch keyframes are read in the orientation --orientation gives, every finger of every keyframe")
     func touchKeyframesUseTheGivenOrientation() throws {
         let touch = try parse(["touch", "300,900+528,900", "0.5", "--orientation", "landscape-left"], as: TouchCommand.self)
-        #expect(try touch.keyframes() == [
+        #expect(try touch.keyframes(in: touch.coordinateFrame.screenOrientation(interfaceOrientation: .portrait)) == [
             TouchKeyframe(.pixels(x: 300, y: 900, orientation: .landscapeLeft), .pixels(x: 528, y: 900, orientation: .landscapeLeft), duration: .milliseconds(500)),
         ])
 
         let keyframes = try TouchKeyframeArgument.keyframes(
             parsing: ["300,900+528,900", "0.5", "380,900+448,900", "0"],
-            in: coordinateFrame(["--orientation", "landscape-right", "--space", "points"]))
+            space: .points,
+            orientation: .landscapeRight)
         #expect(keyframes == [
             TouchKeyframe(.points(x: 300, y: 900, orientation: .landscapeRight), .points(x: 528, y: 900, orientation: .landscapeRight), duration: .milliseconds(500)),
             TouchKeyframe(.points(x: 380, y: 900, orientation: .landscapeRight), .points(x: 448, y: 900, orientation: .landscapeRight), duration: .zero),
@@ -198,16 +240,16 @@ struct CommandLineParsingTests {
     @Test("a swipe reads four coordinates in one space")
     func parsesSwipeCoordinates() throws {
         let swipe = try parse(["swipe", "700", "900", "100", "900", "--space", "points", "--device", "Lab iPhone"], as: SwipeCommand.self)
-        #expect(try swipe.startLocation == .points(x: 700, y: 900))
-        #expect(try swipe.endLocation == .points(x: 100, y: 900))
+        #expect(swipe.startLocation(in: .portrait) == .points(x: 700, y: 900))
+        #expect(swipe.endLocation(in: .portrait) == .points(x: 100, y: 900))
         #expect(swipe.options.device == "Lab iPhone")
     }
 
     @Test("a drag holds half a second and moves for a second unless told otherwise")
     func parsesDragWithXcodeDefaults() throws {
         let drag = try parse(["drag", "700", "600", "700", "1200"], as: DragCommand.self)
-        #expect(try drag.startLocation == .pixels(x: 700, y: 600))
-        #expect(try drag.endLocation == .pixels(x: 700, y: 1200))
+        #expect(drag.startLocation(in: .portrait) == .pixels(x: 700, y: 600))
+        #expect(drag.endLocation(in: .portrait) == .pixels(x: 700, y: 1200))
         #expect(drag.hold == 0.5)
         #expect(drag.duration == 1)
 
@@ -220,13 +262,13 @@ struct CommandLineParsingTests {
     @Test("touch takes keyframes and durations in turn, one or two fingers per keyframe")
     func touchArgumentsAlternateKeyframesAndDurations() throws {
         let touch = try parse(["touch", "300,900+528,900", "0.5", "380,900+448,900", "0", "--space", "points"], as: TouchCommand.self)
-        let keyframes = try touch.keyframes()
+        let keyframes = try touch.keyframes(in: .portrait)
         #expect(keyframes == [
             TouchKeyframe(.points(x: 300, y: 900), .points(x: 528, y: 900), duration: .milliseconds(500)),
             TouchKeyframe(.points(x: 380, y: 900), .points(x: 448, y: 900), duration: .zero),
         ])
 
-        let oneFinger = try TouchKeyframeArgument.keyframes(parsing: ["10.5,20", "1.25"], in: coordinateFrame())
+        let oneFinger = try TouchKeyframeArgument.keyframes(parsing: ["10.5,20", "1.25"], space: .pixels, orientation: .portrait)
         #expect(oneFinger == [TouchKeyframe(.pixels(x: 10.5, y: 20), duration: .milliseconds(1250))])
     }
 
@@ -241,7 +283,7 @@ struct CommandLineParsingTests {
     func rejectsMalformedTouchArguments(arguments: [String], message: String) {
         #expect(exitCodeOfParsing(["touch"] + arguments) == .validationFailure)
         #expect {
-            try TouchKeyframeArgument.keyframes(parsing: arguments, in: coordinateFrame())
+            try TouchKeyframeArgument.keyframes(parsing: arguments, space: .pixels, orientation: .portrait)
         } throws: { error in
             (error as? ValidationError)?.message == message
         }
@@ -251,7 +293,7 @@ struct CommandLineParsingTests {
     func touchRejectsMixedFingerCountsBeforeConnecting() {
         #expect(exitCodeOfParsing(["touch", "300,900+528,900", "0.5", "380,900", "0"]) == .validationFailure)
         #expect {
-            try TouchKeyframeArgument.keyframes(parsing: ["300,900+528,900", "0.5", "380,900", "0"], in: coordinateFrame())
+            try TouchKeyframeArgument.keyframes(parsing: ["300,900+528,900", "0.5", "380,900", "0"], space: .pixels, orientation: .portrait)
         } throws: { error in
             (error as? ValidationError)?.message == "argument 3: every keyframe must place as many fingers as the first, 2."
         }

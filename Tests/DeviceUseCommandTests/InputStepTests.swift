@@ -34,6 +34,62 @@ struct InputStepTests {
         ])
     }
 
+    @Test("without --orientation a command reads its coordinates in the orientation the session started in, without asking the device again")
+    func autoUsesTheSessionOrientationAtStart() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let landscapeLeftScreen = ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: 270)
+        // The unimplemented devicectl fails the step if it reads the display.
+        let session = InputSession.recording(transport: transport, clock: clock, screen: landscapeLeftScreen, devicectl: .unimplemented)
+
+        let detail = try await step(["tap", "896", "66"]).perform(on: session)
+
+        // Landscape-left pixel (896, 66) is portrait pixel (828 − 66, 896) = (762, 896).
+        let portraitPoint = NormalizedPoint(horizontal: 762.0 / 828, vertical: 896.0 / 1792)
+        #expect(detail == "Tapped pixel (896.0, 66.0) in landscape-left")
+        #expect(transport.takeEvents() == [
+            .touch(TouchContacts(primary: portraitPoint), .start, at: .zero),
+            .touch(TouchContacts(primary: portraitPoint), .end, at: .milliseconds(80)),
+            .barrier(at: .milliseconds(80)),
+        ])
+    }
+
+    @Test("a fixed --orientation wins over the orientation the session started in")
+    func fixedOrientationOverridesAutoOnTheSession() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let landscapeLeftScreen = ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: 270)
+        let session = InputSession.recording(transport: transport, clock: clock, screen: landscapeLeftScreen)
+
+        let detail = try await step(["tap", "414", "896", "--orientation", "portrait"]).perform(on: session)
+
+        let center = NormalizedPoint(horizontal: 0.5, vertical: 0.5)
+        #expect(detail == "Tapped pixel (414.0, 896.0)")
+        #expect(transport.takeEvents().first == .touch(TouchContacts(primary: center), .start, at: .zero))
+    }
+
+    @Test("a step asked to read the orientation freshly reads the display instead of using the one at the start")
+    func autoReadsTheDisplayWhenAskedToReadFreshly() async throws {
+        let devicectl = RecordingDevicectl { _ in DevicectlFixtures.displayListDocument(currentOrientation: "rot270") }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+        let tapStep = try step(["tap", "896", "66"])
+        let fixedStep = try step(["tap", "414", "896", "--orientation", "portrait"])
+
+        let detail = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
+            try await tapStep.perform(on: session)
+        }
+        #expect(detail == "Tapped pixel (896.0, 66.0) in landscape-left")
+        #expect(devicectl.commands.count == 1)
+
+        _ = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
+            try await fixedStep.perform(on: session)
+        }
+        #expect(devicectl.commands.count == 1)
+        _ = transport.takeEvents()
+    }
+
     @Test("every input command sends its input through the session it is given", arguments: [
         ["tap", "100", "100"],
         ["double-tap", "100", "100"],

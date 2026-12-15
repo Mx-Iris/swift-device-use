@@ -217,6 +217,30 @@ public actor InputSession {
         return Screenshot(pngRepresentation: pngData, pixelWidth: size.width, pixelHeight: size.height)
     }
 
+    /// How the interface is turned now, read from the device's primary display (about 0.3 seconds). It is
+    /// the orientation of a screenshot taken now, the one to pass to ``ScreenLocation/pixels(x:y:orientation:)``
+    /// and its siblings for coordinates read off it.
+    ///
+    /// - Throws: ``DeviceUseError/Code/devicectlFailed`` when the display reports an angle that is not a
+    ///   quarter turn.
+    public var screenOrientation: ScreenOrientation {
+        get async throws {
+            let geometry = try await devicectl.primaryDisplayGeometry(ofDevice: device.coreDeviceIdentifier.uuidString)
+            guard let screenOrientation = geometry.screenOrientation else {
+                throw DeviceUseError(
+                    .devicectlFailed,
+                    "devicectl reported the display turned \(geometry.rotationFromNativeOrientation) degrees, which is not a quarter turn.")
+            }
+            return screenOrientation
+        }
+    }
+
+    /// How the interface was turned when the session started; reading it costs nothing. Portrait when the
+    /// display reported an angle that is not a quarter turn.
+    public nonisolated var screenOrientationAtStart: ScreenOrientation {
+        screen.screenOrientation ?? .portrait
+    }
+
     /// The device's orientation: the one it was last set to with ``setOrientation(_:)``, or else how the
     /// device is physically held.
     public var orientation: DeviceOrientation {

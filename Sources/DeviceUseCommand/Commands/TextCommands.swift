@@ -94,7 +94,7 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
     ///   ``DeviceUseError/Code/locationOutOfBounds`` when `--orientation` disagrees with the screenshot's
     ///   shape. The screenshot is saved either way.
     private func read(on session: InputSession) async throws -> Reading {
-        let orientation = try screenOrientationOption.screenOrientation
+        let orientation = try screenOrientationOption.textReadingOrientation
         let textOnScreen = try await session.readTextOnScreen(languages: recognition.languages)
         let screenshotRecord = try screenshot.map { path in
             try ScreenshotDestination(path: path).save(textOnScreen.screenshot, of: session.screen)

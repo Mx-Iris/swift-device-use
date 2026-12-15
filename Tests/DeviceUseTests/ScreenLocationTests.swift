@@ -125,6 +125,25 @@ struct ScreenLocationOrientationTests {
         }
     }
 
+    @Test("a display turned by a quarter turn names the matching screen orientation", arguments: [
+        (0, ScreenOrientation.portrait),
+        (90, .landscapeRight),
+        (180, .portraitUpsideDown),
+        (270, .landscapeLeft),
+    ])
+    func quarterTurnsMapToScreenOrientations(degrees: Int, expected: ScreenOrientation) {
+        #expect(ScreenOrientation(rotationFromNativeOrientation: degrees) == expected)
+        let turnedScreen = ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: degrees)
+        #expect(turnedScreen.screenOrientation == expected)
+    }
+
+    @Test("an angle that is not a quarter turn names no screen orientation", arguments: [-90, 45, 360, 450])
+    func otherAnglesHaveNoScreenOrientation(degrees: Int) {
+        #expect(ScreenOrientation(rotationFromNativeOrientation: degrees) == nil)
+        let turnedScreen = ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: degrees)
+        #expect(turnedScreen.screenOrientation == nil)
+    }
+
     @Test("only the four upright orientations say which way the screen is turned")
     func faceUpAndFaceDownHaveNoScreenOrientation() {
         #expect(ScreenOrientation(DeviceOrientation.faceUp) == nil)

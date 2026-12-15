@@ -26,6 +26,14 @@ protocol InputStep: ParsableCommand {
     func report(on session: InputSession) async throws -> InputReport
 }
 
+/// What the caller of a step tells it beyond the session, for the duration of the step.
+enum InputStepContext {
+    /// Whether a step that reads coordinates with `--orientation auto` reads the interface's orientation from
+    /// the device before it acts, instead of using the one the session started with. A caller whose session
+    /// outlives a turn of the interface sets it; a command on its own leaves it unset.
+    @TaskLocal static var readsScreenOrientationFreshly = false
+}
+
 /// What a step run as a command on its own reports.
 struct InputReport: Equatable {
     /// What the step did, as ``InputStep/perform(on:)`` describes it.
