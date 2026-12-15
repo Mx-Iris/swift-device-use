@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`screenshot` 子命令）；同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)（横屏提示复用它）、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)、[截图找字](draft-screen-text-recognition.md)
 - **实现分支 / PR**: `feature/screenshot-after-input`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“发完输入顺手截图：`--screenshot`”一节与“一次连接执行多步：`run`”一节
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -218,7 +218,16 @@ C1. **检查点：真机上带输入的一次完整循环**（已完成） —�
 
 ## 实测结果
 
-实现后填写。
+- 最终验证：`queued-build swift test` → 退出码 0；`claude-isolated plugin validate` 两条都通过。
+- 真机（iPhone 11，iOS 27.2.1）：点开设置后默认 0.5 秒截下的图已是设置首页，见 C1。
+
+| 做法 | 耗时（秒） |
+|---|---|
+| `orientation --screenshot`，默认等 0.5 秒 | 2.35–2.49 |
+| `orientation --screenshot --screenshot-delay 0` | 1.81–1.89 |
+| 分开跑 `orientation` 与 `screenshot` | 2.5–2.6 |
+
+- 与预期不符：带默认等待时只比分开跑快 0.1–0.2 秒；收益主要是少一轮工具调用，以及 agent 不再自己 `sleep 1`。
 
 ## 后续项
 
