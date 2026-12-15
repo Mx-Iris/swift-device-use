@@ -71,4 +71,55 @@ struct AgentPluginTests {
         let commandLineVersion = DeviceUseCommandLine.configuration.version
         #expect(!versionComponents(commandLineVersion).lexicographicallyPrecedes(versionComponents(minimum)))
     }
+
+    private static let skillPath = "AgentPlugins/device-use/skills/device-use-cli/SKILL.md"
+
+    /// The names of the command line's subcommands, such as `tap` and `open-url`.
+    private var subcommandNames: [String] {
+        DeviceUseCommandLine.configuration.subcommands.compactMap { subcommand in subcommand.configuration.commandName }
+    }
+
+    @Test func skillAndReadmeListEverySubcommand() throws {
+        let skill = try contents(of: Self.skillPath)
+        let readme = try contents(of: "README.md")
+        for subcommandName in subcommandNames {
+            #expect(skill.contains("device-use \(subcommandName) "), "The skill's command list lacks \(subcommandName)")
+            #expect(readme.contains("device-use \(subcommandName) "), "The README's command list lacks \(subcommandName)")
+        }
+    }
+
+    @Test func skillNamesEveryScriptStep() throws {
+        let skill = try contents(of: Self.skillPath)
+        let stepListLine = try #require(
+            skill.split(separator: "\n").first { line in line.hasPrefix("- Each line is a subcommand without the `device-use` prefix") },
+            "The skill no longer lists the script steps")
+        for stepName in InputScript.stepNames {
+            #expect(
+                stepListLine.contains("`\(stepName)`") || stepListLine.contains("`\(stepName) "),
+                "The skill's list of script steps lacks \(stepName)")
+        }
+    }
+
+    /// The skill's frontmatter `description`, folded (`>-`) over several indented lines, with its runs of
+    /// white space collapsed into single spaces as the loaders read it.
+    private func skillDescription() throws -> String {
+        let lines = try contents(of: Self.skillPath).split(separator: "\n", omittingEmptySubsequences: false)
+        let descriptionStart = try #require(lines.firstIndex { line in line.hasPrefix("description:") })
+        let descriptionLines = lines[(descriptionStart + 1)...].prefix { line in line.hasPrefix(" ") }
+        let text = ([String(lines[descriptionStart].dropFirst("description:".count))] + descriptionLines.map(String.init))
+            .joined(separator: " ")
+            .replacingOccurrences(of: ">-", with: "")
+        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    @Test func skillDescriptionFitsTheLoaders() throws {
+        let description = try skillDescription()
+        #expect(description.count < 1024, "The skill's description has \(description.count) characters")
+        #expect(!description.contains("<") && !description.contains(">"))
+    }
+
+    @Test func skillHasNoPreExecutionBlock() throws {
+        let skill = try contents(of: Self.skillPath)
+        #expect(!skill.contains("!`"), "Claude Code would run an exclamation mark followed by a backticked command")
+    }
 }

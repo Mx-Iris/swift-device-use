@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -25,7 +25,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
 - **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
-- **发输入，也截图、转方向、装 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`install`、`launch`、`terminate` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
+- **发输入，也截图、转方向、打开 URL、装卸 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`open-url`、`install`、`launch`、`terminate`、`uninstall` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。
 
 ## 调用方必须遵守的契约
 
@@ -106,7 +106,7 @@ device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 ```
 
 **除 `devices`、`screenshot`、`run` 以外的命令都有这两个选项。**
-`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
+`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
 
 **路径规则与 `screenshot <path>` 相同。**
 所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；路径为空、本身是文件夹或以 `/` 结尾，也是用法错误；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
@@ -149,12 +149,13 @@ try await session.setOrientation(.landscapeLeft)
 **用完改回去。**
 设备会一直报告设置的方向，用完请设回 `portrait`，别给设备的主人留下一个“转不回来”的设备。读、写方向在 iPhone 11 上各约 0.3 秒，都不发触摸或按键。
 
-## 安装、启动、结束 App
+## 安装、启动、结束、卸载 App
 
 ```sh
 device-use install Build/Products/Debug-iphoneos/MyApp.app
 device-use launch com.example.MyApp --terminate-existing --environment DEBUG_MODE=1 -- --reset-state
 device-use terminate com.example.MyApp
+device-use uninstall com.example.MyApp
 ```
 
 ```swift
@@ -162,6 +163,7 @@ let bundleIdentifier = try await session.installApplication(at: URL(filePath: "B
 let processIdentifier = try await session.launchApplication(
     bundleIdentifier: bundleIdentifier, arguments: ["--reset-state"], environment: ["DEBUG_MODE": "1"], terminatingExisting: true)
 let wasRunning = try await session.terminateApplication(bundleIdentifier: bundleIdentifier)
+try await session.uninstallApplication(bundleIdentifier: bundleIdentifier)
 ```
 
 **`install` 只装已经构建好的 `.app`，不编译。**
@@ -173,7 +175,36 @@ let wasRunning = try await session.terminateApplication(bundleIdentifier: bundle
 **`terminate` 对 App 的进程发 SIGTERM，没在运行不算错。**
 它按 App 安装位置找出所有可执行文件在这个 App 包里的进程（包括 App 的扩展），逐个结束；一个都没有就输出 “was not running”、退出码 0，所以重复执行不会失败。设备上没有这个 App 时报 `applicationNotFound`。
 
-三个命令都经 `devicectl`，不发触摸或按键，都能写进 `run` 脚本。
+**`uninstall` 连同数据删掉 App，没有确认步骤。**
+先用与 `terminate` 相同的查询确认装了这个 App，没装报 `applicationNotFound`；装了就经 `devicectl device uninstall app` 删除，输出 `Uninstalled <bundle-id>`。App 的数据随之删除、无法找回，命令不会先问一句，所以确认由调用方负责：agent 只在用户要求时卸载（比如要测首次启动的引导页、权限弹窗），不要拿它处理“App 表现不对”。bundle ID 为空或只有空白是用法错误（退出码 64），在连接设备之前报出。
+
+四个命令都经 `devicectl`，不发触摸或按键，都能写进 `run` 脚本。
+
+## 打开 URL
+
+```sh
+device-use open-url https://www.apple.com/cn/ --screenshot /tmp/screen.png --screenshot-delay 2
+device-use open-url maps://
+device-use open-url myapp://orders/42
+```
+
+```swift
+try await session.open(URL(string: "myapp://orders/42")!)
+```
+
+**用默认处理这个 URL 的 App 打开，并把它带到前台。**
+网页在默认浏览器里打开，自定义 scheme 与 universal link 在注册了它的 App 里打开。经 `devicectl device process openURL`，不发触摸或按键，成功输出 `Opened <url>`。要到网页或 App 里的某个深层页面时，App 支持深链（deep link，用 URL 直接打开 App 内某个页面）就用它，一条命令就到，不必从首页逐级“截图 → 算坐标 → 点”。
+
+**URL 必须带 scheme。**
+`device-use open-url apple.com` 是用法错误（退出码 64），在连接设备之前报出：`Error: "apple.com" has no scheme; write the full URL, such as https://apple.com.` 脚本里同样在检查阶段报出。
+
+**没有 App 处理这个 URL 时报 `devicectlFailed`。**
+说明里带上 devicectl 的原文，例如 iPhone 11 上 `open-url nosuchscheme://x` 报 `Unable to determine the default application for the specified URL.`（CoreDeviceError 10007）。设备锁屏等其他失败也原样报 `devicectlFailed`。这类失败重试没有用，先检查 scheme 写得对不对、对应的 App 装了没有。
+
+**命令返回时 App 未必已经加载好页面。**
+命令在 `devicectl` 报告打开成功后就返回，不等页面加载完；网页、要联网的页面要多等一会儿，带 `--screenshot` 时加大 `--screenshot-delay`。
+
+不支持 `devicectl` 的 `--no-activate`、`--terminate-existing`、`--display`：打开 URL 就是为了看到它。
 
 ## 双击、拖动与关键帧触摸
 
@@ -228,7 +259,7 @@ Ran 5 steps on Lab iPhone.
 脚本从文件读（`device-use run steps.txt`），不给路径或写 `-` 时从标准输入读。
 
 **每行的写法与同名子命令完全相同，只是不写 `device-use`。**
-除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`orientation`，参数、选项与默认值都与子命令一致（包括 `--screenshot` 与 `--screenshot-delay`）；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
+除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`，参数、选项与默认值都与子命令一致（包括 `--screenshot` 与 `--screenshot-delay`）；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
 
 **拆词照 shell，但不做任何展开。**
 空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-use type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
@@ -262,14 +293,14 @@ Ran 5 steps on Lab iPhone.
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
-- 耗时：`install`、`launch` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程。
+- 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
 ## 已知限制
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
 - 坐标的方向要调用方用 `--orientation` 给出，不自动判断界面方向；传错不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。
-- `install` 还没有在真机上装过 App 来核实；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
+- `install` 还没有在真机上装过 App 来核实；`uninstall` 也还没有在真机上卸载过 App，删除这一步是按 `devicectl` 的帮助写的（没装时报 `applicationNotFound` 已在真机上核实）；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
@@ -282,8 +313,9 @@ Ran 5 steps on Lab iPhone.
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
 - 横屏坐标在 iPhone 11 的 Safari 里核实了 `landscape-left` 与 `landscape-right`：从横屏截图读的坐标带 `--orientation` 点中地址栏（见上文换算的原理）。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
+- `open-url` 在 iOS 27.2.1 的 iPhone 11 上核实：`open-url https://www.apple.com/cn/` 带 `--screenshot --screenshot-delay 2`，截图里 Safari 打开了 apple.com.cn；`open-url maps://` 把地图带到前台；`open-url nosuchscheme://x` 退出码 1、报 `devicectlFailed` 并带上 devicectl 的原文。`uninstall com.example.not-installed` 退出码 1、报 `applicationNotFound`。单元测试覆盖两者传给 `devicectl` 的参数、没装、失败透传、URL 的 scheme 校验与脚本步骤。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
-- `--screenshot` 的单元测试在 `InputStepTests`、`RunCommandTests`、`CommandLineParsingTests`：截图在等待之后、文件写对、文件夹缺失在连接前报出、JSON 只在要了截图时多键、截图失败时带 `inputDelivered`、脚本步骤带截图，以及十六个命令都有这个选项。真机（iPhone 11，只读方向、不发触摸）上 `orientation --screenshot` 存下 828 × 1792 的 PNG，两行带 `--screenshot` 的脚本加 `--json` 两步各带 `screenshot`。
+- `--screenshot` 的单元测试在 `InputStepTests`、`RunCommandTests`、`CommandLineParsingTests`：截图在等待之后、文件写对、文件夹缺失在连接前报出、JSON 只在要了截图时多键、截图失败时带 `inputDelivered`、脚本步骤带截图，以及十八个命令都有这个选项。真机（iPhone 11，只读方向、不发触摸）上 `orientation --screenshot` 存下 828 × 1792 的 PNG，两行带 `--screenshot` 的脚本加 `--json` 两步各带 `screenshot`。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
 ## 延伸阅读
@@ -292,5 +324,6 @@ Ran 5 steps on Lab iPhone.
 - [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
 - [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：为什么方向由调用方显式给出、不自动判断
 - [顺手截图的提案](../Evolutions/draft-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
+- [打开 URL 与卸载的提案](../Evolutions/draft-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

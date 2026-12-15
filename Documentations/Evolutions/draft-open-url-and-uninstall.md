@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（`install`、`launch`、`terminate`）；同批起草的 [横屏坐标换算](draft-landscape-coordinates.md)、[动作后顺手截图](draft-screenshot-after-input.md)、[截图找字](draft-screen-text-recognition.md)（粘贴后恢复剪贴板放在那里）
 - **实现分支 / PR**: `feature/open-url-and-uninstall`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“安装、启动、结束、卸载 App”与“打开 URL”两节
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -61,6 +61,7 @@
 | `README.md` | 修改 | 命令概览加两行 | 同上 | 3 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md` | 修改 | 命令表加两行；`uninstall` 只在用户要求时用；导航优先用深链；preflight 最低版本；description 提到打开 URL 与卸载 | agent 用法改变 | 3 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | 两份 `version` 同时升 | skill 改了 | 3 |
+| `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | skill 与 README 列出每个子命令与脚本步骤；description 少于 1024 个字符、不含尖括号；skill 不含预执行块 | description 已贴近上限，防止以后加命令时漏改或超长 | 3 |
 
 ## 架构图
 
@@ -168,18 +169,20 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
    - 验收：`device-use open-url https://www.apple.com/cn/ --device <udid>` 后截图，Safari 在前台显示该页；`open-url maps://` 打开地图；`open-url nosuchscheme://x` → 退出码 1，记下 devicectl 的原文；`uninstall <用户指定的 App>` 后 `launch` 同一 bundle ID → `applicationNotFound`。记下 `openURL` 的 JSON `result` 结构。
    - 证据：iPhone 11：`open-url https://www.apple.com/cn/ --screenshot … --screenshot-delay 2` → 截图里 Safari 打开 apple.com.cn；`open-url maps://` → 地图在前台（“搜索地点或地址”）；`open-url nosuchscheme://x` → 退出码 1，`devicectlFailed`，devicectl 原文 `Unable to determine the default application for the specified URL. (… CoreDeviceError error 10007)`。`openURL` 的 JSON：`info.outcome` 为 `success`，`result` 有 `deviceIdentifier`、`process`（`processIdentifier`、`executable`、`auditToken`）与 `url`。卸载还没在真机上做，等用户指定要删的 App。
 
-3. **文档、skill 与版本** —— 第 6、9–12 行
+3. **文档、skill 与版本**（已完成） —— 第 6、9–12 行
    - 依赖：C1（文档写真机上看到的报错）
    - 行为：
      - 使用指南、README、skill 写明两个命令与 `uninstall` 的使用约束
      - 两份 `plugin.json` 的 `version` 相同且都升了
      - skill 的 preflight 版本等于 `device-use --version`
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 的 description 仍少于 1024 个字符、不含尖括号
-   - 证据：
+   - 证据：`claude-isolated plugin validate` 两条 → 退出码 0；`device-use --version` → 0.7.0，两份 `plugin.json` 都是 0.7.0；skill 的 description 合并空白后 1008 个字符、不含尖括号（新增守卫测试 `skillDescriptionFitsTheLoaders`）；全部测试退出码 0。
 
 ## 实测结果
 
-实现后填写。
+- 最终验证：`queued-build swift test` → 退出码 0；`claude-isolated plugin validate` 两条都通过。
+- 真机（iPhone 11，iOS 27.2.1）：`open-url` 打开 Safari 网页与地图都成功，没有 App 处理的 scheme 报 `devicectlFailed`，见 C1。
+- 没做的验证：真机上卸载一个已安装的 App，等用户指定要删哪个。
 
 ## 后续项
 
@@ -196,3 +199,4 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
 | 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都很小，一次读代码就能做完，省一个 subagent |
 | 2026-12-15 | `uninstall` 校验 bundle ID 非空；两个命令都带 `--screenshot`；库的日志只记 URL 的 scheme | 空 ID 在连接前就报用法错误；与其他步骤命令一致；URL 里可能带 token |
+| 2026-12-15 | skill 的 description 删去“the channel Xcode's Device Hub uses”，腾出位置写打开 URL 与卸载 | description 已到 1002 个字符，上限 1024；触发词都保留 |
