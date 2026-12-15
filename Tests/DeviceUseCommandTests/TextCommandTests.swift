@@ -985,3 +985,144 @@ struct PasteAllowPromptCommandTests {
         #expect(touchCount(transport.takeEvents()) == 1)
     }
 }
+
+@Suite("paste --restore-pasteboard")
+struct PasteRestorePasteboardCommandTests {
+    private static let promptTitle = RecognizedText(
+        string: "“备忘录”想从“dtpasteboardd”粘贴", confidence: 1, frame: CGRect(x: 180, y: 780, width: 470, height: 36))
+    private static let allowButton = RecognizedText(
+        string: "允许粘贴", confidence: 1, frame: CGRect(x: 350, y: 900, width: 128, height: 36))
+
+    /// A devicectl that saves, writes and restores the pasteboard, captures iPhone 11 screenshots, and records
+    /// the pasteboard commands it ran.
+    private final class PasteboardDevicectl: Sendable {
+        private let recordedPasteboardCommands = Mutex<[[String]]>([])
+
+        /// The first four words of each pasteboard command, oldest first.
+        var pasteboardCommands: [[String]] {
+            recordedPasteboardCommands.withLock { $0 }
+        }
+
+        var client: DevicectlClient {
+            let screenshots = DevicectlClient.capturingScreenshots()
+            return DevicectlClient { [self] arguments, standardInput in
+                if arguments.starts(with: ["device", "capture", "screenshot"]) {
+                    return try await screenshots.runJSONCommand(arguments, standardInput)
+                }
+                recordedPasteboardCommands.withLock { $0.append(Array(arguments.prefix(4))) }
+                return Data(#"{"info": {"outcome": "success"}, "result": {}}"#.utf8)
+            }
+        }
+    }
+
+    /// Runs `paste` with `arguments` as a command on its own on a session whose screen shows `lines`.
+    @discardableResult
+    private func runPaste(
+        _ arguments: [String],
+        lines: [RecognizedText],
+        devicectl: PasteboardDevicectl = PasteboardDevicectl(),
+        recorded: RecordedStreams
+    ) async throws -> (error: (any Error)?, events: [RecordingInputTransport.Event]) {
+        let command = try #require(try DeviceUseCommandLine.parseAsRoot(["paste"] + arguments) as? PasteCommand)
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        do {
+            try await performInput(command, to: recorded.streams, clock: clock) {
+                InputSession.recording(
+                    transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: RecordingTextRecognizer(lines: lines))
+            }
+            return (nil, transport.takeEvents())
+        } catch {
+            return (error, transport.takeEvents())
+        }
+    }
+
+    private func decodedData(in line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope["data"] as? [String: Any])
+    }
+
+    @Test("without a prompt, paste --restore-pasteboard saves and restores the pasteboard and says so")
+    func restorePasteboardSaysItRestoredThePasteboard() async throws {
+        let recorded = RecordedStreams()
+        let devicectl = PasteboardDevicectl()
+
+        let run = try await runPaste(["你好", "--restore-pasteboard"], lines: [], devicectl: devicectl, recorded: recorded)
+
+        #expect(run.error == nil)
+        #expect(devicectl.pasteboardCommands == [
+            ["device", "pasteboard", "transfer", "from"],
+            ["device", "pasteboard", "copy", "--device"],
+            ["device", "pasteboard", "transfer", "to"],
+        ])
+        #expect(recorded.standardOutput == ["Pasted 2 characters without a paste prompt and restored the pasteboard on Test iPhone."])
+    }
+
+    @Test("with --allow-prompt too, paste allows the prompt, restores the pasteboard and says both")
+    func restorePasteboardWithAllowPromptSaysBoth() async throws {
+        let recorded = RecordedStreams()
+
+        let run = try await runPaste(
+            ["你好", "--allow-prompt", "--restore-pasteboard"], lines: [Self.promptTitle, Self.allowButton], recorded: recorded)
+
+        #expect(run.error == nil)
+        #expect(recorded.standardOutput == ["Pasted 2 characters, allowed the paste prompt and restored the pasteboard on Test iPhone."])
+    }
+
+    @Test("while the prompt waits, paste --restore-pasteboard taps nothing and says the pasteboard holds the pasted text")
+    func restorePasteboardSaysWhenThePromptWaits() async throws {
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let devicectl = PasteboardDevicectl()
+        let lines = [Self.promptTitle, Self.allowButton]
+
+        let run = try await runPaste(["你好", "--restore-pasteboard"], lines: lines, devicectl: devicectl, recorded: recorded)
+        try await runPaste(["你好", "--restore-pasteboard", "--json"], lines: lines, recorded: jsonRecorded)
+
+        #expect(run.error == nil)
+        #expect(!run.events.contains { event in
+            if case .touch = event { true } else { false }
+        })
+        #expect(!devicectl.pasteboardCommands.contains(["device", "pasteboard", "transfer", "to"]))
+        #expect(recorded.standardOutput == [
+            "Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard on Test iPhone. The device pasteboard holds the pasted text until it is restored or replaced.",
+        ])
+        let data = try decodedData(in: try #require(jsonRecorded.standardOutput.first))
+        #expect(data["detail"] as? String == "Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard")
+        let outcome = try #require(data["pasteOutcome"] as? [String: Bool])
+        #expect(outcome == ["promptAppeared": true, "promptAllowed": false, "pasteboardRestored": false])
+    }
+
+    @Test("with --json, paste --restore-pasteboard reports that the pasteboard was restored")
+    func restorePasteboardJSONReportsTheRestore() async throws {
+        let recorded = RecordedStreams()
+
+        try await runPaste(["你好", "--restore-pasteboard", "--json"], lines: [], recorded: recorded)
+
+        let data = try decodedData(in: try #require(recorded.standardOutput.first))
+        let outcome = try #require(data["pasteOutcome"] as? [String: Bool])
+        #expect(outcome == ["promptAppeared": false, "promptAllowed": false, "pasteboardRestored": true])
+    }
+
+    @Test("a script line can paste with --restore-pasteboard")
+    func scriptLineCanRestoreThePasteboard() async throws {
+        let script = try InputScript(parsing: #"paste "你好" --restore-pasteboard"#)
+        guard case .input(let pasteStep) = try #require(script.steps.first).action else {
+            Issue.record("paste --restore-pasteboard did not parse as an input step")
+            return
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl()
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: RecordingTextRecognizer(lines: []))
+
+        let detail = try await pasteStep.perform(on: session)
+
+        #expect(detail == "Pasted 2 characters without a paste prompt and restored the pasteboard")
+        #expect(devicectl.pasteboardCommands.last == ["device", "pasteboard", "transfer", "to"])
+        #expect(!transport.takeEvents().contains { event in
+            if case .touch = event { true } else { false }
+        })
+    }
+}

@@ -539,24 +539,56 @@ public actor InputSession {
     /// appears only once someone taps Allow. With ``PasteOptions/allowingPrompt``, the session reads the
     /// screen half a second after Command-V and taps Allow when the prompt is there.
     ///
+    /// With ``PasteOptions/restoringPasteboard``, the session first saves the device pasteboard, every item
+    /// and type, to a Mac pasteboard of its own (never the Mac's general pasteboard), reads the screen for
+    /// the prompt after Command-V, and writes the saved pasteboard back 0.3 seconds after the paste went
+    /// through: when there was no prompt, or once Allow was tapped. While the prompt still waits for Allow,
+    /// the app has not read the pasteboard yet, so it is left holding the pasted text and
+    /// ``PasteOutcome/pasteboardRestored`` is `false`. The Mac pasteboard is removed in every case.
+    ///
     /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
     ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
     ///   Allow label, ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
     ///   ``DeviceUseError/Code/locationOutOfBounds`` when the screenshot is landscape, so where Allow is
-    ///   cannot be told. Nothing is tapped then; each message says the text was sent.
+    ///   cannot be told. Nothing is tapped then; each message says the text was sent. With
+    ///   ``PasteOptions/restoringPasteboard``, each message also says whether the pasteboard was restored.
     @discardableResult
     public func paste(_ text: String, options: PasteOptions = []) async throws -> PasteOutcome {
-        try await devicectl.copyToPasteboard(text, ofDevice: device.coreDeviceIdentifier.uuidString)
-        try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
-        var outcome = PasteOutcome()
-        if options.contains(.allowingPrompt) {
+        let deviceIdentifier = device.coreDeviceIdentifier.uuidString
+        let savedPasteboard = options.contains(.restoringPasteboard) ? SavedPasteboard() : nil
+        // The saved copy stays on the Mac's pasteboard server until it is released, whatever happens below.
+        defer { savedPasteboard?.release() }
+        if let savedPasteboard {
             do {
-                outcome = try await allowPastePrompt()
+                try await devicectl.transferPasteboardToHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
             } catch let error as DeviceUseError {
-                throw DeviceUseError(error.code, "The text was written to the pasteboard and Command-V was sent, but \(error.description)")
+                throw DeviceUseError(error.code, "Could not save the device pasteboard, so nothing was pasted: \(error.description)")
             }
         }
-        #log(.info, "Pasted \(text.count) characters; prompt appeared: \(outcome.promptAppeared), allowed: \(outcome.promptAllowed)")
+        try await devicectl.copyToPasteboard(text, ofDevice: deviceIdentifier)
+        try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
+        var outcome = PasteOutcome()
+        if options.contains(.allowingPrompt) || savedPasteboard != nil {
+            do {
+                outcome = try await checkPastePrompt(tappingAllow: options.contains(.allowingPrompt))
+            } catch let error as DeviceUseError {
+                let restoreNote = savedPasteboard == nil ? "" : " The device pasteboard was not restored and holds the pasted text."
+                throw DeviceUseError(
+                    error.code, "The text was written to the pasteboard and Command-V was sent, but \(error.description)\(restoreNote)")
+            }
+        }
+        if let savedPasteboard, !outcome.promptAppeared || outcome.promptAllowed {
+            do {
+                try await clock.sleep(for: Self.pasteboardRestoreDelay)
+                try await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+            } catch let error as DeviceUseError {
+                throw DeviceUseError(
+                    error.code,
+                    "The text was pasted, but the device pasteboard could not be restored and may hold the pasted text: \(error.description)")
+            }
+            outcome.pasteboardRestored = true
+        }
+        #log(.info, "Pasted \(text.count) characters; prompt appeared: \(outcome.promptAppeared), allowed: \(outcome.promptAllowed), pasteboard restored: \(outcome.pasteboardRestored)")
         return outcome
     }
 
@@ -566,6 +598,10 @@ public actor InputSession {
     /// How long after Command-V the screen is read for the paste prompt.
     private static let pastePromptDelay: Duration = .milliseconds(500)
 
+    /// How long after the paste went through (no prompt, or Allow tapped) the saved pasteboard is written
+    /// back, so the app has read the pasted text first. Nothing tells when an app reads the pasteboard.
+    private static let pasteboardRestoreDelay: Duration = .milliseconds(300)
+
     /// What appears in the paste prompt's title in every language: the service devicectl writes the
     /// pasteboard through, as in “Notes” would like to paste from “dtpasteboardd”.
     private static let pastePromptMarker = "dtpasteboardd"
@@ -574,12 +610,16 @@ public actor InputSession {
     /// Korean. Matched as whole lines only: each Don't Allow label contains its Allow label.
     private static let pastePromptAllowLabels = ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可", "붙여넣기 허용"]
 
-    /// Waits ``pastePromptDelay``, reads the screen and, when the paste prompt is on it, taps Allow.
-    private func allowPastePrompt() async throws -> PasteOutcome {
+    /// Waits ``pastePromptDelay`` and reads the screen for the paste prompt. When it is there and
+    /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting.
+    private func checkPastePrompt(tappingAllow: Bool) async throws -> PasteOutcome {
         try await clock.sleep(for: Self.pastePromptDelay)
         let textOnScreen = try await readTextOnScreen()
         guard !textOnScreen.lines.matching(Self.pastePromptMarker).isEmpty else {
             return PasteOutcome()
+        }
+        guard tappingAllow else {
+            return PasteOutcome(promptAppeared: true)
         }
         let allowLines = textOnScreen.lines.matchingExactly(anyOf: Self.pastePromptAllowLabels)
         let labelList = Self.pastePromptAllowLabels.joined(separator: ", ")
@@ -679,18 +719,26 @@ public struct PasteOptions: OptionSet, Hashable, Sendable {
 
     /// After pasting, recognize the system's “Allow Paste” prompt on the screen and tap Allow.
     public static let allowingPrompt = PasteOptions(rawValue: 1 << 0)
+
+    /// Save the device pasteboard before pasting and write it back afterwards, unless a paste prompt is
+    /// still waiting for Allow. Reads the screen for the prompt even without ``allowingPrompt``.
+    public static let restoringPasteboard = PasteOptions(rawValue: 1 << 1)
 }
 
 /// What happened around a paste.
 public struct PasteOutcome: Hashable, Sendable {
-    /// The system asked whether the app may paste. Only looked for with ``PasteOptions/allowingPrompt``;
-    /// `false` otherwise.
+    /// The system asked whether the app may paste. Only looked for with ``PasteOptions/allowingPrompt`` or
+    /// ``PasteOptions/restoringPasteboard``; `false` otherwise.
     public var promptAppeared: Bool
     /// The prompt appeared and the session tapped Allow.
     public var promptAllowed: Bool
+    /// The device pasteboard holds what it held before the paste again. Only with
+    /// ``PasteOptions/restoringPasteboard``, and not while the prompt waits for Allow.
+    public var pasteboardRestored: Bool
 
-    package init(promptAppeared: Bool = false, promptAllowed: Bool = false) {
+    package init(promptAppeared: Bool = false, promptAllowed: Bool = false, pasteboardRestored: Bool = false) {
         self.promptAppeared = promptAppeared
         self.promptAllowed = promptAllowed
+        self.pasteboardRestored = pasteboardRestored
     }
 }

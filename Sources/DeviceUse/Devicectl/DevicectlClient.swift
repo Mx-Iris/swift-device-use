@@ -3,7 +3,7 @@ import os.log
 import FoundationToolbox
 
 /// Runs `devicectl` for everything that has a public, versioned interface: finding devices, reading the
-/// screen size, taking screenshots, reading and setting the orientation, writing the pasteboard, and
+/// screen size, taking screenshots, reading and setting the orientation, writing, saving and restoring the pasteboard, and
 /// installing, launching, ending and removing apps, and opening URLs. Only remote HID input goes through the private CoreDevice API.
 @Loggable(subsystem: loggingSubsystem)
 package struct DevicectlClient: Sendable {
@@ -75,6 +75,24 @@ package struct DevicectlClient: Sendable {
     /// Replaces the device's general pasteboard with `text`, written as UTF-8 plain text.
     package func copyToPasteboard(_ text: String, ofDevice coreDeviceIdentifier: String) async throws {
         try await runCheckingOutcome(["device", "pasteboard", "copy", "--device", coreDeviceIdentifier], standardInput: Data(text.utf8))
+    }
+
+    /// Writes the device's general pasteboard, every item with every type and all of their data, to the Mac
+    /// pasteboard `hostPasteboardName`.
+    package func transferPasteboardToHost(named hostPasteboardName: String, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome([
+            "device", "pasteboard", "transfer", "from", "--device", coreDeviceIdentifier,
+            "--data-policy", "all-resolved", "--host-pasteboard", hostPasteboardName,
+        ])
+    }
+
+    /// Replaces the device's general pasteboard with every item and type of the Mac pasteboard
+    /// `hostPasteboardName`.
+    package func transferPasteboardFromHost(named hostPasteboardName: String, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome([
+            "device", "pasteboard", "transfer", "to", "--device", coreDeviceIdentifier,
+            "--data-policy", "all-resolved", "--host-pasteboard", hostPasteboardName,
+        ])
     }
 
     /// Installs the app bundle at `applicationURL`, replacing an installed copy of the same app.

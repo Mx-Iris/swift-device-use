@@ -59,6 +59,12 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
             screen with Vision and, when the prompt is there, taps Allow, saying whether it did. When the \
             prompt is there but its Allow button cannot be read, it fails with textNotFound: the text was \
             sent, and Allow is left to tap.
+
+            With --restore-pasteboard, device-use first saves the device's pasteboard, every item and type, \
+            to a Mac pasteboard of its own (the Mac's own pasteboard is not touched), reads the screen for the \
+            prompt after Command-V, and writes the saved pasteboard back once the paste has gone through: when \
+            there was no prompt, or once --allow-prompt tapped Allow. While the prompt still waits for Allow, \
+            the pasteboard is not restored and keeps the pasted text, and the output says so.
             """)
 
     @Argument(help: "The text to paste. Omit it with --stdin.")
@@ -69,6 +75,9 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
 
     @Flag(help: "After pasting, tap Allow on the system's paste prompt if it appears.")
     var allowPrompt = false
+
+    @Flag(help: "Save the device's pasteboard before pasting and write it back afterwards.")
+    var restorePasteboard = false
 
     @OptionGroup var options: SessionOptions
     @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
@@ -87,22 +96,41 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
         stdin
     }
 
-    /// Says what the paste did, and with --allow-prompt what became of the prompt, such as
-    /// `Pasted 2 characters and allowed the paste prompt`.
+    /// Says what the paste did, and with --allow-prompt or --restore-pasteboard what became of the prompt
+    /// and the pasteboard, such as `Pasted 2 characters, allowed the paste prompt and restored the pasteboard`.
     func perform(on session: InputSession) async throws -> String {
         try await report(on: session).detail
     }
 
     func report(on session: InputSession) async throws -> InputReport {
         let text = try text ?? readStandardInput()
-        let options: PasteOptions = allowPrompt ? .allowingPrompt : []
-        let outcome = try await session.paste(text, options: options)
-        var detail = "Pasted \(text.count) characters"
-        guard !options.isEmpty else {
-            return InputReport(detail: detail)
+        var options: PasteOptions = []
+        if allowPrompt {
+            options.insert(.allowingPrompt)
         }
-        detail += outcome.promptAllowed ? " and allowed the paste prompt" : " without a paste prompt"
-        return InputReport(detail: detail, pasteOutcome: PasteOutcomeRecord(outcome))
+        if restorePasteboard {
+            options.insert(.restoringPasteboard)
+        }
+        let outcome = try await session.paste(text, options: options)
+        let pasted = "Pasted \(text.count) characters"
+        guard !options.isEmpty else {
+            return InputReport(detail: pasted)
+        }
+        let record = PasteOutcomeRecord(outcome, restoringPasteboard: restorePasteboard)
+        if outcome.promptAppeared && !outcome.promptAllowed {
+            // Only --restore-pasteboard without --allow-prompt leaves the prompt waiting.
+            return InputReport(
+                detail: "\(pasted) and left the paste prompt waiting without restoring the pasteboard",
+                note: "The device pasteboard holds the pasted text until it is restored or replaced.",
+                pasteOutcome: record)
+        }
+        let detail = switch (outcome.promptAllowed, outcome.pasteboardRestored) {
+        case (true, true): "\(pasted), allowed the paste prompt and restored the pasteboard"
+        case (true, false): "\(pasted) and allowed the paste prompt"
+        case (false, true): "\(pasted) without a paste prompt and restored the pasteboard"
+        case (false, false): "\(pasted) without a paste prompt"
+        }
+        return InputReport(detail: detail, pasteOutcome: record)
     }
 
     func run() async throws {
@@ -110,16 +138,21 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
     }
 }
 
-/// What `paste` reports about the paste prompt in JSON, with `--allow-prompt`.
+/// What `paste` reports about the paste prompt and the pasteboard in JSON, with `--allow-prompt` or
+/// `--restore-pasteboard`.
 struct PasteOutcomeRecord: Encodable, Equatable {
     /// The system asked whether the app may paste.
     var promptAppeared: Bool
     /// The prompt appeared and device-use tapped Allow.
     var promptAllowed: Bool
+    /// The device pasteboard holds what it held before the paste again. `nil`, leaving the key out,
+    /// without `--restore-pasteboard`.
+    var pasteboardRestored: Bool?
 
-    init(_ outcome: PasteOutcome) {
+    init(_ outcome: PasteOutcome, restoringPasteboard: Bool) {
         promptAppeared = outcome.promptAppeared
         promptAllowed = outcome.promptAllowed
+        pasteboardRestored = restoringPasteboard ? outcome.pasteboardRestored : nil
     }
 }
 

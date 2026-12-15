@@ -363,7 +363,7 @@ C1. **检查点：真机上按文字点击与等待**（已完成） —— 依�
    - 验收：单元测试（识别器替身给出确认框的几行）；真机见 C2
    - 证据：`queued-build swift test` → 退出码 0：库层 12 个粘贴测试（含五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、无框不读屏）与命令层 5 个测试；写实现前缺 `paste(_:options:)` 编译失败。
 
-7. **`paste --restore-pasteboard`** —— 第 16–20 行
+7. **`paste --restore-pasteboard`**（已完成） —— 第 16–20 行
    - 依赖：步骤 6
    - 行为：
      - `pasteboardIsSavedBeforeTheTextIsWritten`
@@ -371,7 +371,7 @@ C1. **检查点：真机上按文字点击与等待**（已完成） —— 依�
      - `pasteboardIsNotRestoredWhilePromptWaits`
      - `savedMacPasteboardIsReleasedEvenWhenAStepFails`
    - 验收：单元测试（devicectl 替身记录调用顺序）；真机见 C2
-   - 证据：
+   - 证据：`queued-build swift test` → 退出码 0：`InputSessionPasteboardRestoreTests` 核对存档在任何输入之前、写回在点允许之后、框还在时不写回、四种失败下都释放 Mac 剪贴板（去掉释放的变异检查让 4 个测试失败）；命令层 5 个测试。
 
 C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖：步骤 6、7。**要往真机发输入并改动设备剪贴板，实现时先征得用户同意。**
    - 验收：先用 `devicectl device pasteboard transfer to` 从一个准备好的 Mac 剪贴板给设备放一段文字加一张图片，`devicectl device pasteboard info` 记下项目与类型；在备忘录的新备忘录里 `paste "你好" --allow-prompt --restore-pasteboard` → 截图里出现“你好”，输出说明遇到并点掉了确认框；再 `pasteboard info` → 与先前的项目与类型相同。另试一次不写 `--allow-prompt` 只写 `--restore-pasteboard`，确认框在时输出说明没有恢复。核实机密类型与“恢复后来源变成 dtpasteboardd”两条推测。
@@ -422,3 +422,5 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | 识别模型闲置一阵后会再次冷启动（约 27 秒），不只开机后第一次 | 第 5 步与 C1 都遇到；文档要提醒，`wait-for-text` 的“至少试一次”正好兜住它 |
 | 2026-12-15 | 确认框在横屏截图上、或多行都是按钮文字时报错且什么都不点；看到确认框之后的失败说明都以“The text was written to the pasteboard and Command-V was sent”开头 | 库拿不到界面方向，按竖屏换算会点错；防止调用方重复粘贴 |
 | 2026-12-15 | `--json` 只在带 `--allow-prompt` 时多一个 `pasteOutcome` | 与 `landscape`、`texts` 的写法一致 |
+| 2026-12-15 | 库直接 import AppKit 释放专用剪贴板，释放写在 `defer` 里；三种失败（存档、读屏、写回）各有说明，写明剪贴板此刻的状态 | 正常、抛错、取消都会释放；调用方知道剪贴板里是什么 |
+| 2026-12-15 | 只写 `--restore-pasteboard` 时只认确认框、不点；框还在时结果写“left the paste prompt waiting without restoring the pasteboard” | 不替调用方点允许；脚本只打印这一句，所以写进主句 |

@@ -15,8 +15,8 @@ struct ActionResult: Encodable, Equatable {
     var screenshot: ScreenshotRecord? = nil
     /// The lines of text `find-text` read off the screen. `nil` leaves the key out.
     var texts: [RecognizedTextRecord]? = nil
-    /// Whether the paste prompt appeared and was allowed; set by `paste --allow-prompt`. `nil` leaves the
-    /// key out.
+    /// Whether the paste prompt appeared and was allowed, and whether the pasteboard was restored; set by
+    /// `paste --allow-prompt` and `paste --restore-pasteboard`. `nil` leaves the key out.
     var pasteOutcome: PasteOutcomeRecord? = nil
 }
 

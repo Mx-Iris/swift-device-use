@@ -40,7 +40,8 @@ struct InputReport: Equatable {
     /// The lines of text the step read off the screen, listed before the description; only `find-text`
     /// sets it.
     var texts: [RecognizedTextRecord]? = nil
-    /// What became of the paste prompt; only `paste --allow-prompt` sets it.
+    /// What became of the paste prompt and the pasteboard; only `paste --allow-prompt` and
+    /// `paste --restore-pasteboard` set it.
     var pasteOutcome: PasteOutcomeRecord? = nil
 }
 
