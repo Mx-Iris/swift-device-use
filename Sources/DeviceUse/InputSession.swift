@@ -312,6 +312,30 @@ public actor InputSession {
         return !applicationProcesses.isEmpty
     }
 
+    /// Removes an installed app, and its data, from the device.
+    ///
+    /// - Throws: ``DeviceUseError/Code/applicationNotFound`` when no app with the bundle identifier is
+    ///   installed.
+    public func uninstallApplication(bundleIdentifier: String) async throws {
+        let coreDeviceIdentifier = device.coreDeviceIdentifier.uuidString
+        let installedApplications = try await devicectl.applications(withBundleIdentifier: bundleIdentifier, ofDevice: coreDeviceIdentifier)
+        guard !installedApplications.isEmpty else {
+            throw DeviceUseError(.applicationNotFound, "No app with bundle identifier \(bundleIdentifier) is installed on \(device.name).")
+        }
+        try await devicectl.uninstallApplication(bundleIdentifier: bundleIdentifier, ofDevice: coreDeviceIdentifier)
+        #log(.info, "Uninstalled \(bundleIdentifier, privacy: .public)")
+    }
+
+    /// Opens `url` on the device with the app registered for its scheme, bringing that app to the
+    /// foreground: a web page opens in the default browser, a custom scheme or universal link in its app.
+    ///
+    /// Sends no touches or keys. Fails with ``DeviceUseError/Code/devicectlFailed`` when no app handles the
+    /// URL or the device refuses.
+    public func open(_ url: URL) async throws {
+        try await devicectl.openURL(url, ofDevice: device.coreDeviceIdentifier.uuidString)
+        #log(.info, "Opened a URL with scheme \(url.scheme ?? "", privacy: .public)")
+    }
+
     /// A file URL string with a trailing slash and without the `/private` that iOS puts in front of `/var`,
     /// so a bundle's location is a prefix of its executable's however devicectl spells either.
     private static func comparableFileLocation(_ fileURLString: String) -> String {

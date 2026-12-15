@@ -4,7 +4,7 @@ import FoundationToolbox
 
 /// Runs `devicectl` for everything that has a public, versioned interface: finding devices, reading the
 /// screen size, taking screenshots, reading and setting the orientation, writing the pasteboard, and
-/// installing, launching and ending apps. Only remote HID input goes through the private CoreDevice API.
+/// installing, launching, ending and removing apps, and opening URLs. Only remote HID input goes through the private CoreDevice API.
 @Loggable(subsystem: loggingSubsystem)
 package struct DevicectlClient: Sendable {
     /// Runs devicectl with `arguments` (without the output options) and optional standard input, and returns
@@ -120,6 +120,16 @@ package struct DevicectlClient: Sendable {
                 "--include-all-apps", "--bundle-id", bundleIdentifier,
             ]
         ).apps
+    }
+
+    /// Removes an installed app, and its data, from the device.
+    package func uninstallApplication(bundleIdentifier: String, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome(["device", "uninstall", "app", "--device", coreDeviceIdentifier, bundleIdentifier])
+    }
+
+    /// Opens `url` with the app the device has registered for its scheme, bringing that app to the foreground.
+    package func openURL(_ url: URL, ofDevice coreDeviceIdentifier: String) async throws {
+        try await runCheckingOutcome(["device", "process", "openURL", "--device", coreDeviceIdentifier, url.absoluteString])
     }
 
     /// Every process running on the device.

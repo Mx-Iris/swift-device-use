@@ -145,6 +145,20 @@ struct InputScriptParsingTests {
         #expect(syntaxError("install /no-such-folder-for-device-use/MyApp.app")?.lineNumber == 1)
     }
 
+    @Test("open-url and uninstall run as script steps, and a URL without a scheme is a syntax error on its line")
+    func openURLAndUninstallAreScriptSteps() throws {
+        let script = try InputScript(parsing: """
+            uninstall com.example.MyApp
+            open-url "myapp://orders/42?highlight=true"
+            """)
+        let uninstall = try #require(inputStep(script.steps[0]) as? UninstallCommand)
+        #expect(uninstall.bundleIdentifier == "com.example.MyApp")
+        let openURL = try #require(inputStep(script.steps[1]) as? OpenURLCommand)
+        #expect(openURL.url == "myapp://orders/42?highlight=true")
+
+        #expect(syntaxError("tap 1 2\nopen-url apple.com")?.lineNumber == 2)
+    }
+
     @Test("orientation runs as a script step")
     func orientationRunsAsAScriptStep() throws {
         let script = try InputScript(parsing: "orientation landscape-right\norientation")
@@ -177,7 +191,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, install, launch, terminate, orientation, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, install, launch, terminate, uninstall, open-url, orientation, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

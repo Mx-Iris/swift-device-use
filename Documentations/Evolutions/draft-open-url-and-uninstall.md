@@ -1,6 +1,6 @@
 # Draft - 打开 URL 与卸载 App：`open-url`、`uninstall`
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
@@ -145,7 +145,7 @@ struct UninstallCommand: AsyncParsableCommand, InputStep {
 
 ## 落地步骤
 
-1. **库：`open(_:)` 与 `uninstallApplication(bundleIdentifier:)`** —— 改动地图第 1–4 行
+1. **库：`open(_:)` 与 `uninstallApplication(bundleIdentifier:)`**（已完成） —— 改动地图第 1–4 行
    - 依赖：无
    - 行为：
      - `openPassesTheURLToDevicectl`
@@ -153,16 +153,16 @@ struct UninstallCommand: AsyncParsableCommand, InputStep {
      - `uninstallRemovesAnInstalledApp`
      - `uninstallOfAMissingAppThrowsApplicationNotFound`
    - 验收：`queued-build swift test --filter InputSessionApplicationTests` → 退出码 0（只有单元测试）
-   - 证据：
+   - 证据：`queued-build swift test --filter InputSessionApplicationTests` → 退出码 0（14 个测试，含新增的打开、卸载、未安装、devicectl 失败）。
 
-2. **命令行与脚本步骤** —— 第 5–8 行
+2. **命令行与脚本步骤**（已完成） —— 第 5–8 行
    - 依赖：步骤 1
    - 行为：
      - `openURLWithoutSchemeIsAUsageError`
      - `openURLAndUninstallAreScriptSteps`
      - `uninstallPrintsTheBundleIdentifier`
    - 验收：`device-use open-url apple.com` → 退出码 64；真机、不改设备状态：`device-use uninstall com.example.not-installed --device <udid>` → 退出码 1，`applicationNotFound`
-   - 证据：
+   - 证据：`device-use open-url apple.com` → 退出码 64，`"apple.com" has no scheme; write the full URL, such as https://apple.com.`；`device-use uninstall com.example.not-installed --device <udid> --json` → 退出码 1，`applicationNotFound`；全部测试退出码 0。
 
 C1. **检查点：真机上打开与卸载** —— 依赖：步骤 1、2。**会改变设备状态，实现时先征得用户同意；卸载哪个 App 由用户指定。**
    - 验收：`device-use open-url https://www.apple.com/cn/ --device <udid>` 后截图，Safari 在前台显示该页；`open-url maps://` 打开地图；`open-url nosuchscheme://x` → 退出码 1，记下 devicectl 的原文；`uninstall <用户指定的 App>` 后 `launch` 同一 bundle ID → `applicationNotFound`。记下 `openURL` 的 JSON `result` 结构。
@@ -194,3 +194,5 @@ C1. **检查点：真机上打开与卸载** —— 依赖：步骤 1、2。**�
 | 2026-12-15 | 粘贴后恢复剪贴板移到截图找字提案 | 恢复必须先确认没有弹出“允许粘贴”确认框，否则 App 会粘进旧内容；这要靠截图找字检测 |
 | 2026-12-15 | 库方法命名为 `open(_:)` | 照 `NSWorkspace.open(_:)`、`UIApplication.open(_:)` 的先例 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
+| 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都很小，一次读代码就能做完，省一个 subagent |
+| 2026-12-15 | `uninstall` 校验 bundle ID 非空；两个命令都带 `--screenshot`；库的日志只记 URL 的 scheme | 空 ID 在连接前就报用法错误；与其他步骤命令一致；URL 里可能带 token |

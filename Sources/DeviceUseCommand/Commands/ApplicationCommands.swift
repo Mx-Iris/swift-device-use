@@ -121,3 +121,79 @@ struct TerminateCommand: AsyncParsableCommand, InputStep {
         try await performInput(self)
     }
 }
+
+struct UninstallCommand: AsyncParsableCommand, InputStep {
+    static let configuration = CommandConfiguration(
+        commandName: "uninstall",
+        abstract: "Remove an installed app and its data from the device.",
+        discussion: "The app's data goes with it, and nothing asks for confirmation. An app that is not installed is an error (applicationNotFound).")
+
+    @Argument(help: "The app's bundle identifier.")
+    var bundleIdentifier: String
+
+    @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
+
+    func validate() throws {
+        guard !bundleIdentifier.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw ValidationError("The bundle identifier is empty; give the app's, such as com.example.MyApp.")
+        }
+    }
+
+    func perform(on session: InputSession) async throws -> String {
+        try await session.uninstallApplication(bundleIdentifier: bundleIdentifier)
+        return "Uninstalled \(bundleIdentifier)"
+    }
+
+    func run() async throws {
+        try await performInput(self)
+    }
+}
+
+struct OpenURLCommand: AsyncParsableCommand, InputStep {
+    static let configuration = CommandConfiguration(
+        commandName: "open-url",
+        abstract: "Open a URL on the device with the app that handles it.",
+        discussion: """
+            A web page opens in the default browser; a custom scheme or a universal link opens in the app \
+            registered for it, which comes to the foreground. Sends no touches or keys.
+
+            device-use open-url myapp://orders/42
+            """)
+
+    @Argument(help: "The URL, with its scheme: https://…, maps://…, myapp://…")
+    var url: String
+
+    @OptionGroup var options: SessionOptions
+    @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
+
+    var screenshotAfterInput: ScreenshotAfterInputOptions? {
+        screenshotOptions
+    }
+
+    func validate() throws {
+        _ = try parsedURL()
+    }
+
+    /// The URL argument parsed; a usage error when it has no scheme.
+    func parsedURL() throws -> URL {
+        guard let parsedURL = URL(string: url), let scheme = parsedURL.scheme, !scheme.isEmpty else {
+            throw ValidationError("\"\(url)\" has no scheme; write the full URL, such as https://apple.com.")
+        }
+        return parsedURL
+    }
+
+    func perform(on session: InputSession) async throws -> String {
+        let parsedURL = try parsedURL()
+        try await session.open(parsedURL)
+        return "Opened \(parsedURL.absoluteString)"
+    }
+
+    func run() async throws {
+        try await performInput(self)
+    }
+}

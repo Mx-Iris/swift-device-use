@@ -37,6 +37,8 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             InstallCommand.self,
             LaunchCommand.self,
             TerminateCommand.self,
+            UninstallCommand.self,
+            OpenURLCommand.self,
             OrientationCommand.self,
             RunCommand.self,
         ]

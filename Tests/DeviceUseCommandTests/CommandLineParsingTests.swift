@@ -240,6 +240,40 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(["install", "/tmp"]) == .validationFailure)
     }
 
+    /// The message a usage error prints for `arguments`, or `nil` when they parse.
+    private func usageMessage(parsing arguments: [String]) -> String? {
+        do {
+            _ = try DeviceUseCommandLine.parseAsRoot(arguments)
+            return nil
+        } catch {
+            return DeviceUseCommandLine.message(for: error)
+        }
+    }
+
+    @Test("open-url takes a URL with any scheme")
+    func openURLAcceptsAnyScheme() throws {
+        for url in ["https://www.apple.com/cn/", "maps://", "myapp://orders/42?highlight=true", "mailto:someone@example.com"] {
+            #expect(try parse(["open-url", url], as: OpenURLCommand.self).url == url)
+        }
+    }
+
+    @Test("a URL without a scheme is a usage error with exit status 64, reported before anything connects", arguments: [
+        "apple.com", "www.apple.com/cn/", "/orders/42", "",
+    ])
+    func openURLWithoutSchemeIsAUsageError(url: String) throws {
+        #expect(exitCodeOfParsing(["open-url", url, "--device", "Lab iPhone"]) == .validationFailure)
+        let message = try #require(usageMessage(parsing: ["open-url", url]))
+        #expect(message.contains("\"\(url)\" has no scheme; write the full URL, such as https://apple.com."))
+    }
+
+    @Test("uninstall takes a bundle identifier and refuses an empty one before connecting")
+    func uninstallRequiresABundleIdentifier() throws {
+        #expect(try parse(["uninstall", "com.example.MyApp"], as: UninstallCommand.self).bundleIdentifier == "com.example.MyApp")
+        #expect(exitCodeOfParsing(["uninstall"]) == .validationFailure)
+        #expect(exitCodeOfParsing(["uninstall", ""]) == .validationFailure)
+        #expect(exitCodeOfParsing(["uninstall", "  "]) == .validationFailure)
+    }
+
     @Test("orientation takes an optional hyphenated name")
     func orientationCommandAcceptsHyphenatedNames() throws {
         #expect(try parse(["orientation"], as: OrientationCommand.self).orientationName == nil)
@@ -299,6 +333,8 @@ struct CommandLineParsingTests {
             ["install", applicationPath],
             ["launch", "com.example.MyApp"],
             ["terminate", "com.example.MyApp"],
+            ["uninstall", "com.example.MyApp"],
+            ["open-url", "https://www.apple.com"],
             ["orientation"],
         ]
     }

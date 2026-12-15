@@ -3,7 +3,7 @@ import Testing
 import DeviceUse
 import TestingSupport
 
-@Suite("Installing, launching and ending apps")
+@Suite("Installing, launching, ending and removing apps, and opening URLs")
 struct InputSessionApplicationTests {
     private let deviceIdentifier = DeviceDescription.fixture().coreDeviceIdentifier.uuidString
     private let bundleURL = "file:///private/var/containers/Bundle/Application/52E17A7A-B12D-4F40-84E5-047C723ADFD0/My%20App.app/"
@@ -162,5 +162,81 @@ struct InputSessionApplicationTests {
             try await session(with: devicectl).terminateApplication(bundleIdentifier: "com.example.Missing")
         } throws: { DeviceUseError.Code.applicationNotFound ~= $0 }
         #expect(devicectl.commands.count == 1)
+    }
+
+    // MARK: - Opening URLs
+
+    @Test("opening a URL passes it to devicectl's openURL as written")
+    func openPassesTheURLToDevicectl() async throws {
+        let devicectl = RecordingDevicectl { _ in DevicectlFixtures.successDocument }
+
+        try await session(with: devicectl).open(try #require(URL(string: "myapp://orders/42?highlight=true")))
+
+        #expect(devicectl.commands == [
+            ["device", "process", "openURL", "--device", deviceIdentifier, "myapp://orders/42?highlight=true"],
+        ])
+    }
+
+    @Test("opening a URL that devicectl refuses reports devicectlFailed with devicectl's own words")
+    func openReportsDevicectlFailure() async throws {
+        let refusing = RecordingDevicectl { _ in
+            throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1: No application is registered to handle nosuchscheme.")
+        }
+        let failedOutcome = RecordingDevicectl { _ in Data(#"{"info": {"outcome": "failed"}}"#.utf8) }
+        let url = try #require(URL(string: "nosuchscheme://x"))
+
+        await #expect {
+            try await session(with: refusing).open(url)
+        } throws: { error in
+            DeviceUseError.Code.devicectlFailed ~= error && String(describing: error).contains("No application is registered")
+        }
+        await #expect {
+            try await session(with: failedOutcome).open(url)
+        } throws: { DeviceUseError.Code.devicectlFailed ~= $0 }
+    }
+
+    // MARK: - Removing apps
+
+    @Test("removing an installed app checks that it is installed, then uninstalls it by bundle identifier")
+    func uninstallRemovesAnInstalledApp() async throws {
+        let devicectl = RecordingDevicectl { [bundleURL] arguments in
+            arguments.starts(with: ["device", "info", "apps"])
+                ? DevicectlFixtures.applicationListDocument([("com.example.MyApp", bundleURL)])
+                : DevicectlFixtures.successDocument
+        }
+
+        try await session(with: devicectl).uninstallApplication(bundleIdentifier: "com.example.MyApp")
+
+        #expect(devicectl.commands == [
+            ["device", "info", "apps", "--device", deviceIdentifier, "--include-all-apps", "--bundle-id", "com.example.MyApp"],
+            ["device", "uninstall", "app", "--device", deviceIdentifier, "com.example.MyApp"],
+        ])
+    }
+
+    @Test("removing an app that is not installed reports applicationNotFound and removes nothing")
+    func uninstallOfAMissingAppThrowsApplicationNotFound() async throws {
+        let devicectl = RecordingDevicectl { _ in DevicectlFixtures.applicationListDocument([]) }
+
+        await #expect {
+            try await session(with: devicectl).uninstallApplication(bundleIdentifier: "com.example.Missing")
+        } throws: { DeviceUseError.Code.applicationNotFound ~= $0 }
+        #expect(devicectl.commands.count == 1)
+        #expect(!devicectl.commands.contains { $0.starts(with: ["device", "uninstall"]) })
+    }
+
+    @Test("removing an installed app that devicectl refuses to remove reports devicectlFailed")
+    func uninstallReportsDevicectlFailure() async throws {
+        let devicectl = RecordingDevicectl { [bundleURL] arguments in
+            if arguments.starts(with: ["device", "uninstall"]) {
+                throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1: The app cannot be removed.")
+            }
+            return DevicectlFixtures.applicationListDocument([("com.apple.Preferences", bundleURL)])
+        }
+
+        await #expect {
+            try await session(with: devicectl).uninstallApplication(bundleIdentifier: "com.apple.Preferences")
+        } throws: { error in
+            DeviceUseError.Code.devicectlFailed ~= error && String(describing: error).contains("cannot be removed")
+        }
     }
 }

@@ -137,6 +137,43 @@ struct InputStepTests {
         #expect(transport.takeEvents().isEmpty)
     }
 
+    @Test("uninstall removes the app and prints its bundle identifier, on its own and as a step")
+    func uninstallPrintsTheBundleIdentifier() async throws {
+        let bundleURL = "file:///private/var/containers/Bundle/Application/52E17A7A-B12D-4F40-84E5-047C723ADFD0/MyApp.app/"
+        let devicectl = RecordingDevicectl { arguments in
+            arguments.starts(with: ["device", "info", "apps"])
+                ? DevicectlFixtures.applicationListDocument([("com.example.MyApp", bundleURL)])
+                : DevicectlFixtures.successDocument
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+        let recorded = RecordedStreams()
+
+        #expect(try await step(["uninstall", "com.example.MyApp"]).perform(on: session) == "Uninstalled com.example.MyApp")
+        try await runOnItsOwn(
+            ["uninstall", "com.example.MyApp"], clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+
+        #expect(recorded.standardOutput == ["Uninstalled com.example.MyApp on Test iPhone."])
+        #expect(devicectl.commands.filter { $0.starts(with: ["device", "uninstall", "app"]) }.count == 2)
+        #expect(transport.takeEvents().isEmpty)
+    }
+
+    @Test("open-url opens the URL and prints it, sending no touches or keys")
+    func openURLPrintsTheURL() async throws {
+        let devicectl = RecordingDevicectl { _ in DevicectlFixtures.successDocument }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        try await runOnItsOwn(
+            ["open-url", "https://www.apple.com/cn/"], clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+
+        #expect(recorded.standardOutput == ["Opened https://www.apple.com/cn/ on Test iPhone."])
+        #expect(devicectl.commands.contains { $0.starts(with: ["device", "process", "openURL"]) && $0.last == "https://www.apple.com/cn/" })
+        #expect(transport.takeEvents().isEmpty)
+    }
+
     @Test("orientation prints the current orientation or sets a new one")
     func orientationStepReadsOrSets() async throws {
         let devicectl = RecordingDevicectl { arguments in
@@ -428,9 +465,11 @@ struct InputStepTests {
             TapCommand.actionName, DoubleTapCommand.actionName, LongPressCommand.actionName, SwipeCommand.actionName,
             DragCommand.actionName, PinchCommand.actionName, RotateCommand.actionName, TouchCommand.actionName,
             ButtonCommand.actionName, TypeCommand.actionName, KeyCommand.actionName, PasteCommand.actionName,
+            OpenURLCommand.actionName, UninstallCommand.actionName,
         ]
         #expect(actionNames == [
             "tap", "double-tap", "long-press", "swipe", "drag", "pinch", "rotate", "touch", "button", "type", "key", "paste",
+            "open-url", "uninstall",
         ])
     }
 }
