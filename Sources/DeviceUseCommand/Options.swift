@@ -16,8 +16,8 @@ struct SessionOptions: ParsableArguments {
     var settleDuration: Double?
 
     func validate() throws {
-        if let settleDuration, !(settleDuration >= 0 && settleDuration.isFinite) {
-            throw ValidationError("--settle-duration must be zero or a positive number of seconds.")
+        if let settleDuration {
+            _ = try secondsDuration(settleDuration, optionName: "--settle-duration", allowingZero: true)
         }
     }
 
@@ -53,8 +53,8 @@ struct ScreenshotAfterInputOptions: ParsableArguments {
             }
             return
         }
-        if let screenshotDelay, !(screenshotDelay >= 0 && screenshotDelay.isFinite) {
-            throw ValidationError("--screenshot-delay must be zero or a positive number of seconds.")
+        if let screenshotDelay {
+            _ = try secondsDuration(screenshotDelay, optionName: "--screenshot-delay", allowingZero: true)
         }
         _ = try ScreenshotDestination(validating: screenshot)
     }
@@ -152,10 +152,18 @@ struct LocationArguments: ParsableArguments {
     }
 }
 
-/// Reads a duration given in seconds on the command line.
-func secondsDuration(_ seconds: Double, optionName: String) throws -> Duration {
-    guard seconds > 0, seconds.isFinite else {
-        throw ValidationError("\(optionName) must be a positive number of seconds.")
+/// The longest duration the command line accepts, in seconds: a day. `Duration.seconds(_:)` traps on values
+/// far beyond it, so a mistyped `1e21` must be refused while parsing, before anything is sent.
+let longestAcceptedSeconds: Double = 86_400
+
+/// Reads a duration given in seconds on the command line: positive (or zero when `allowingZero`) and at
+/// most ``longestAcceptedSeconds``.
+func secondsDuration(_ seconds: Double, optionName: String, allowingZero: Bool = false) throws -> Duration {
+    // NaN fails every comparison, and infinity fails the upper bound.
+    let isAboveLowerBound = allowingZero ? seconds >= 0 : seconds > 0
+    guard isAboveLowerBound, seconds <= longestAcceptedSeconds else {
+        let lowerBound = allowingZero ? "zero or a positive" : "a positive"
+        throw ValidationError("\(optionName) must be \(lowerBound) number of seconds, at most \(Int(longestAcceptedSeconds)) (a day).")
     }
     return .seconds(seconds)
 }
@@ -189,7 +197,11 @@ enum TouchKeyframeArgument {
                 throw ValidationError(
                     "argument \(pairStart + 2): expected the seconds until the next keyframe, such as 0.5 or 0, not \"\(durationArgument)\".")
             }
-            keyframes.append(TouchKeyframe(locations: locations, duration: .seconds(seconds)))
+            guard let duration = try? secondsDuration(seconds, optionName: "", allowingZero: true) else {
+                throw ValidationError(
+                    "argument \(pairStart + 2): the seconds until the next keyframe can be at most \(Int(longestAcceptedSeconds)) (a day), not \"\(durationArgument)\".")
+            }
+            keyframes.append(TouchKeyframe(locations: locations, duration: duration))
         }
         return keyframes
     }

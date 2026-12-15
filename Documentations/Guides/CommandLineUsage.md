@@ -254,7 +254,7 @@ Ran 5 steps on Lab iPhone.
 ## 深入
 
 - `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
-- 时长：点击按住 80 ms，双击每次按住 50 ms；长按、滑动、拖动、关键帧、按键、双指手势的时长都可传；时长为零或负数是编程错误（`precondition`）。命令行里非正的 `--duration`、`--scale` 是用法错误，退出码 64。
+- 时长：点击按住 80 ms，双击每次按住 50 ms；长按、滑动、拖动、关键帧、按键、双指手势的时长都可传；时长为零或负数是编程错误（`precondition`）。命令行里非正的 `--duration`、`--scale` 是用法错误，退出码 64；各处秒数（`--duration`、`--hold`、`--screenshot-delay`、`wait`、关键帧时长）超过 86400（一天）也是用法错误，在连接设备之前报出。
 - 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。

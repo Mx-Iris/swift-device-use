@@ -167,6 +167,12 @@ struct InputScriptParsingTests {
         #expect(syntaxError("wait soon")?.lineNumber == 1)
     }
 
+    @Test("a wait longer than a day is a syntax error, not a crash")
+    func waitLongerThanADayIsASyntaxError() {
+        #expect(syntaxError("wait 1e21")?.lineNumber == 1)
+        #expect(syntaxError("wait 86400.5")?.lineNumber == 1)
+    }
+
     @Test("a line that starts with anything but a step names the available steps", arguments: ["devices", "run", "help", "--help", "Tap"])
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))

@@ -58,8 +58,9 @@
 | `Sources/DeviceUseCommand/CommandOutput.swift` · `ActionResult`、`CommandEnvelope.Failure`、`CommandOutput` | 修改 | `ActionResult.screenshot`、`Failure.inputDelivered`（`nil` 不输出）；渲染“动作成功、截图失败” | 输出契约 | 1、2 |
 | `Sources/DeviceUseCommand/Commands/*.swift`（除 `ScreenshotCommand`、`DevicesCommand`、`RunCommand`） | 修改 | 十六个命令各加 `@OptionGroup var screenshotAfterInput` | 选项出现在每个命令的 `--help` 里 | 1 |
 | `Sources/DeviceUseCommand/Script/ScriptRunner.swift` · `ScriptRunner`、`StepResult` | 修改 | 步骤后按需截图；`StepResult.screenshot` | 脚本里同样可用 | 2 |
-| `Tests/TestingSupport/Fakes/RecordingDevicectl.swift` | 修改 | 截图替身可返回指定尺寸、可注入失败 | 测试“截图失败”分支 | 1 |
-| `Tests/DeviceUseCommandTests/InputStepTests.swift`、`ScriptRunnerTests.swift`、`CommandLineParsingTests.swift` | 修改 | 输出、失败、脚本、解析用例 | 回归保护 | 1、2 |
+| `Tests/DeviceUseCommandTests/InputStepTests.swift` · `TimedScreenshotDevicectl`；`Tests/DeviceUseCommandTests/TemporaryFolder.swift` | 新增 | 记录截图时刻、可注入失败的替身；测试共用的临时文件夹 | 测试等待与“截图失败”分支；现有 `RecordingDevicectl` 已能返回指定尺寸，没有改 | 1 |
+| `Tests/DeviceUseCommandTests/InputStepTests.swift`、`RunCommandTests.swift`、`CommandLineParsingTests.swift`、`InputScriptParsingTests.swift` | 修改 | 输出、失败、脚本、解析用例；超过一天的秒数与文件夹路径的用法错误 | 回归保护 | 1、2 |
+| `Sources/DeviceUseCommand/Options.swift` · `secondsDuration(_:optionName:allowingZero:)`、`SessionOptions`、`TouchKeyframeArgument`；`ScreenshotDestination.swift` · `init(validating:)` | 修改 | 秒数上限一天；截图路径本身是文件夹时报用法错误 | 自审发现：极大的秒数会让 `Duration.seconds(_:)` 崩溃，`--screenshot` 时要到输入送达之后才崩；文件夹路径要到写文件时才失败 | 自审 |
 | `Documentations/Guides/CommandLineUsage.md` | 修改 | 新增“发完输入顺手截图”一节；`run` 一节注明脚本行可用 | 文档与代码同批 | 3 |
 | `README.md` | 修改 | 命令概览加两个选项 | 同上 | 3 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md` | 修改 | 第 2 节的循环改为“操作带 `--screenshot`”，去掉 `sleep 1`；preflight 最低版本 | agent 用法改变 | 3 |
@@ -247,3 +248,4 @@ C1. **检查点：真机上带输入的一次完整循环**（已完成） —�
 | 2026-12-15 | 实测：带默认 0.5 秒等待的合并命令只比分开跑两条快 0.1–0.2 秒 | 收益主要在少一轮工具调用、省掉 agent 自己的 `sleep 1`；不等待时快约 0.7 秒 |
 | 2026-12-15 | 脚本里截图失败的那一步不计入 `completedSteps`，但 JSON 带 `inputDelivered: true` | 与“遇到第一个失败的步骤就停”一致；调用方据 `inputDelivered` 知道这一步的输入已送达、不要重做 |
 | 2026-12-15 | 脚本步骤的截图不带横屏提示与 `landscape` | 与脚本里的 `screenshot` 步骤一致；脚本不读输出做判断 |
+| 2026-12-15 | 自审第 1 轮：所有命令行秒数上限一天（86400），截图路径是已有文件夹时报用法错误；修正 `InputStep` 文档链接与改动地图 | `--screenshot-delay 1e21` 会在输入送达后让进程崩溃；横向排查发现 `--duration`、`--hold`、`wait`、关键帧时长、`--settle-duration` 同类（崩在发输入之前，基线已有），一并修；回归测试 `screenshotDelayLongerThanADayIsAUsageError`、`durationsLongerThanADayAreUsageErrors`、`waitLongerThanADayIsASyntaxError`、`screenshotPathThatIsAFolderIsAUsageError` |

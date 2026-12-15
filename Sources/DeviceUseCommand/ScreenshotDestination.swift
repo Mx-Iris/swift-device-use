@@ -27,14 +27,20 @@ struct ScreenshotDestination: Equatable {
 }
 
 extension ScreenshotDestination {
-    /// A destination at `path`; a usage error when its folder does not exist.
+    /// A destination at `path`; a usage error when its folder does not exist or the path is itself a folder,
+    /// so neither turns up only after a step's input was sent.
     init(validating path: String) throws {
+        let fileManager = FileManager.default
         let folder = URL(filePath: path).deletingLastPathComponent()
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),
+        guard fileManager.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),
               isFolder.boolValue
         else {
             throw ValidationError("The folder for \(path) does not exist.")
+        }
+        var pathIsFolder: ObjCBool = false
+        if fileManager.fileExists(atPath: path, isDirectory: &pathIsFolder), pathIsFolder.boolValue {
+            throw ValidationError("\(path) is a folder; give the path of the PNG file to write, such as \(URL(filePath: path).appending(path: "screen.png").path(percentEncoded: false)).")
         }
         self.init(path: path)
     }

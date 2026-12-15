@@ -5,7 +5,7 @@ import Foundation
 /// One input action of the command line: a subcommand on its own, or one line of a `run` script.
 ///
 /// A conforming command keeps its action in ``perform(on:)`` and its `run()` is a single call to
-/// ``performInput(_:to:startSession:)``, so a single command and a script line send exactly the same input.
+/// ``performInput(_:to:clock:startSession:)``, so a single command and a script line send exactly the same input.
 protocol InputStep: ParsableCommand {
     /// The session options given with the step. Inside a script they stay at their defaults.
     var options: SessionOptions { get }

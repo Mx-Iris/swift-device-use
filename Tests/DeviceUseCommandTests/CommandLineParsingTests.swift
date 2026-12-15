@@ -365,6 +365,41 @@ struct CommandLineParsingTests {
         }
     }
 
+    @Test("a --screenshot-delay longer than a day is a usage error, not a crash after the input")
+    func screenshotDelayLongerThanADayIsAUsageError() throws {
+        let folder = try TemporaryFolder()
+        for longDelay in ["86400.5", "1e21"] {
+            #expect(
+                exitCodeOfParsing(["tap", "1", "2", "--screenshot", folder.pngPath, "--screenshot-delay", longDelay]) == .validationFailure,
+                "--screenshot-delay \(longDelay) is a usage error")
+        }
+        let longest = try #require(
+            try DeviceUseCommandLine.parseAsRoot(["tap", "1", "2", "--screenshot", folder.pngPath, "--screenshot-delay", "86400"])
+                as? any InputStep)
+        #expect(longest.screenshotAfterInput?.request?.delay == .seconds(86400))
+    }
+
+    @Test("a screenshot path that is an existing folder is a usage error before anything connects")
+    func screenshotPathThatIsAFolderIsAUsageError() throws {
+        let folder = try TemporaryFolder()
+        let folderPath = folder.url.path(percentEncoded: false)
+        #expect(exitCodeOfParsing(["screenshot", folderPath]) == .validationFailure)
+        #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot", folderPath]) == .validationFailure)
+    }
+
+    @Test("durations longer than a day are usage errors, not crashes", arguments: [
+        ["long-press", "1", "2", "--duration", "1e21"],
+        ["swipe", "1", "2", "3", "4", "--duration", "1e21"],
+        ["drag", "1", "2", "3", "4", "--hold", "1e21"],
+        ["pinch", "100", "100", "--scale", "2", "--duration", "1e21"],
+        ["button", "home", "--duration", "1e21"],
+        ["touch", "1,2", "1e21"],
+        ["tap", "1", "2", "--settle-duration", "1e21"],
+    ])
+    func durationsLongerThanADayAreUsageErrors(arguments: [String]) {
+        #expect(exitCodeOfParsing(arguments) == .validationFailure)
+    }
+
     @Test("--screenshot-delay without --screenshot is a usage error")
     func screenshotDelayWithoutScreenshotIsAUsageError() {
         #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot-delay", "1"]) == .validationFailure)
