@@ -40,6 +40,8 @@ struct InputReport: Equatable {
     /// The lines of text the step read off the screen, listed before the description; only `find-text`
     /// sets it.
     var texts: [RecognizedTextRecord]? = nil
+    /// What became of the paste prompt; only `paste --allow-prompt` sets it.
+    var pasteOutcome: PasteOutcomeRecord? = nil
 }
 
 extension InputStep {
@@ -96,7 +98,8 @@ func performInput(
             detail: report.detail,
             landscape: screenshotAfterInputRecord?.landscape ?? report.landscape,
             screenshot: screenshotRecord,
-            texts: report.texts)
+            texts: report.texts,
+            pasteOutcome: report.pasteOutcome)
         var sentences = ["\(report.detail) on \(session.device.name)."]
         if let note = report.note {
             sentences.append(note)

@@ -113,7 +113,7 @@ device-use touch <keyframe> <seconds> [<keyframe> <seconds> ...]     one or two 
 device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <s>]
 device-use type <text> | --stdin
 device-use key <key> [--modifiers command,shift,option,control]
-device-use paste <text> | --stdin
+device-use paste <text> | --stdin [--allow-prompt]                   --allow-prompt: taps Allow on the paste prompt
 device-use screenshot <path>                                         PNG; the folder must exist
 device-use orientation [portrait|landscape-left|landscape-right|portrait-upside-down|face-up|face-down]
 device-use install <path/to/MyApp.app>                               a built .app; does not build

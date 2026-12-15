@@ -353,7 +353,7 @@ C1. **检查点：真机上按文字点击与等待**（已完成） —— 依�
    - 验收：`device-use run --device <udid>` 跑 `launch com.apple.Preferences --terminate-existing` / `wait-for-text 通用 --timeout 5` / `tap --text 通用` / `wait-for-text 关于本机 --timeout 5` / `button home` 五行 → 退出码 0，第四步给出“关于本机”的位置
    - 证据：上面的五行脚本 → 退出码 0，`Tapped "通用" at pixel (190.0, 1297.0)`、`Found "关于本机" … after 1.85 seconds`，共 6.9 秒。原定的 `tap --text 设置`（主屏幕图标下的名字）点了没反应、设置没打开，见决策日志；另发现识别模型闲置后会再次冷启动（一次 `wait-for-text` 用了 27.6 秒）。
 
-6. **`paste --allow-prompt`** —— 第 16、19、20 行
+6. **`paste --allow-prompt`**（已完成） —— 第 16、19、20 行
    - 依赖：步骤 2
    - 行为：
      - `promptIsRecognizedByDtpasteboardd`
@@ -361,7 +361,7 @@ C1. **检查点：真机上按文字点击与等待**（已完成） —— 依�
      - `promptWithoutKnownLabelThrowsAfterPasting`
      - `noPromptMeansNothingIsTapped`
    - 验收：单元测试（识别器替身给出确认框的几行）；真机见 C2
-   - 证据：
+   - 证据：`queued-build swift test` → 退出码 0：库层 12 个粘贴测试（含五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、无框不读屏）与命令层 5 个测试；写实现前缺 `paste(_:options:)` 编译失败。
 
 7. **`paste --restore-pasteboard`** —— 第 16–20 行
    - 依赖：步骤 6
@@ -420,3 +420,5 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | C1 改为在设置 App 里点“通用” | 真机上点主屏幕图标下的名字“设置”没有打开 App（点图标本身可以，见“动作后顺手截图”提案的 C1），这些名字不是可点的控件；不为此扩大范围，文档写明主屏幕上用 `launch` 或点图标，偏移点击列入后续项 |
 | 2026-12-15 | `RecognizedText.description` 也用取整后的位置 | `wait-for-text` 与多处命中的报错经它输出，真机上仍打出长小数；回归断言加在 `locationIsRoundedToWholePixels` |
 | 2026-12-15 | 识别模型闲置一阵后会再次冷启动（约 27 秒），不只开机后第一次 | 第 5 步与 C1 都遇到；文档要提醒，`wait-for-text` 的“至少试一次”正好兜住它 |
+| 2026-12-15 | 确认框在横屏截图上、或多行都是按钮文字时报错且什么都不点；看到确认框之后的失败说明都以“The text was written to the pasteboard and Command-V was sent”开头 | 库拿不到界面方向，按竖屏换算会点错；防止调用方重复粘贴 |
+| 2026-12-15 | `--json` 只在带 `--allow-prompt` 时多一个 `pasteOutcome` | 与 `landscape`、`texts` 的写法一致 |

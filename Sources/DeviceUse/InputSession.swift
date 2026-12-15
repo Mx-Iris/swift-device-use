@@ -522,7 +522,7 @@ public actor InputSession {
     ///
     /// The device feeds the keys to its active input method, so the text appears as typed only while a
     /// US English keyboard is active. Characters a US keyboard cannot type throw
-    /// ``DeviceUseError/Code/unsupportedCharacter`` before any key is sent; use ``paste(_:)`` for them.
+    /// ``DeviceUseError/Code/unsupportedCharacter`` before any key is sent; use ``paste(_:options:)`` for them.
     public func typeText(_ text: String) async throws {
         let keystrokes = try TextKeystrokes.keystrokes(for: text)
         try await perform(KeystrokePlanner.text(keystrokes))
@@ -534,14 +534,75 @@ public actor InputSession {
     ///
     /// This replaces the contents of the device's general pasteboard. A text field must have the keyboard
     /// focus for the paste to land.
-    public func paste(_ text: String) async throws {
+    ///
+    /// The first time an app pastes what device-use wrote, iOS may ask whether to allow it, and the text
+    /// appears only once someone taps Allow. With ``PasteOptions/allowingPrompt``, the session reads the
+    /// screen half a second after Command-V and taps Allow when the prompt is there.
+    ///
+    /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
+    ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
+    ///   Allow label, ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when the screenshot is landscape, so where Allow is
+    ///   cannot be told. Nothing is tapped then; each message says the text was sent.
+    @discardableResult
+    public func paste(_ text: String, options: PasteOptions = []) async throws -> PasteOutcome {
         try await devicectl.copyToPasteboard(text, ofDevice: device.coreDeviceIdentifier.uuidString)
         try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
-        #log(.info, "Pasted \(text.count) characters")
+        var outcome = PasteOutcome()
+        if options.contains(.allowingPrompt) {
+            do {
+                outcome = try await allowPastePrompt()
+            } catch let error as DeviceUseError {
+                throw DeviceUseError(error.code, "The text was written to the pasteboard and Command-V was sent, but \(error.description)")
+            }
+        }
+        #log(.info, "Pasted \(text.count) characters; prompt appeared: \(outcome.promptAppeared), allowed: \(outcome.promptAllowed)")
+        return outcome
     }
 
     /// The V key, for Command-V.
     private static let pasteKeyUsage: UInt16 = 0x19
+
+    /// How long after Command-V the screen is read for the paste prompt.
+    private static let pastePromptDelay: Duration = .milliseconds(500)
+
+    /// What appears in the paste prompt's title in every language: the service devicectl writes the
+    /// pasteboard through, as in “Notes” would like to paste from “dtpasteboardd”.
+    private static let pastePromptMarker = "dtpasteboardd"
+
+    /// The paste prompt's Allow button in English, Chinese (Simplified and Traditional), Japanese and
+    /// Korean. Matched as whole lines only: each Don't Allow label contains its Allow label.
+    private static let pastePromptAllowLabels = ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可", "붙여넣기 허용"]
+
+    /// Waits ``pastePromptDelay``, reads the screen and, when the paste prompt is on it, taps Allow.
+    private func allowPastePrompt() async throws -> PasteOutcome {
+        try await clock.sleep(for: Self.pastePromptDelay)
+        let textOnScreen = try await readTextOnScreen()
+        guard !textOnScreen.lines.matching(Self.pastePromptMarker).isEmpty else {
+            return PasteOutcome()
+        }
+        let allowLines = textOnScreen.lines.matchingExactly(anyOf: Self.pastePromptAllowLabels)
+        let labelList = Self.pastePromptAllowLabels.joined(separator: ", ")
+        guard let allowLine = allowLines.first else {
+            throw DeviceUseError(
+                .textNotFound,
+                "the paste prompt on the screen of \(device.name) has no line that reads an Allow label (\(labelList)). Tap Allow yourself.")
+        }
+        guard allowLines.count == 1 else {
+            let lineList = allowLines.map(\.description).joined(separator: ", ")
+            throw DeviceUseError(
+                .multipleTextsMatched,
+                "\(allowLines.count) lines on the screen of \(device.name) read an Allow label of the paste prompt: \(lineList). Tap Allow yourself.")
+        }
+        let screenshot = textOnScreen.screenshot
+        guard (screenshot.pixelWidth > screenshot.pixelHeight) == (screen.pixelWidth > screen.pixelHeight) else {
+            throw DeviceUseError(
+                .locationOutOfBounds,
+                "the paste prompt is on a landscape screenshot (\(screenshot.pixelWidth) × \(screenshot.pixelHeight)), so where its Allow button is cannot be told without the orientation. Tap Allow yourself; on the screenshot it is \(allowLine.description).")
+        }
+        try await tap(at: allowLine.location())
+        return PasteOutcome(promptAppeared: true, promptAllowed: true)
+    }
 
     /// Presses one key while holding the modifiers, as for a keyboard shortcut.
     public func typeKey(_ key: KeyboardKey, modifierFlags: KeyModifierFlags = []) async throws {
@@ -605,5 +666,31 @@ public actor InputSession {
     private func settle() async {
         await transport.sendBarrier()
         try? await clock.sleep(for: configuration.settleDuration)
+    }
+}
+
+/// What ``InputSession/paste(_:options:)`` does besides pasting.
+public struct PasteOptions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    /// After pasting, recognize the system's “Allow Paste” prompt on the screen and tap Allow.
+    public static let allowingPrompt = PasteOptions(rawValue: 1 << 0)
+}
+
+/// What happened around a paste.
+public struct PasteOutcome: Hashable, Sendable {
+    /// The system asked whether the app may paste. Only looked for with ``PasteOptions/allowingPrompt``;
+    /// `false` otherwise.
+    public var promptAppeared: Bool
+    /// The prompt appeared and the session tapped Allow.
+    public var promptAllowed: Bool
+
+    package init(promptAppeared: Bool = false, promptAllowed: Bool = false) {
+        self.promptAppeared = promptAppeared
+        self.promptAllowed = promptAllowed
     }
 }

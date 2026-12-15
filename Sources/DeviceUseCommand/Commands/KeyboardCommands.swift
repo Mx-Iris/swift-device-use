@@ -53,6 +53,12 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
         discussion: """
             Writes the text to the device's pasteboard, replacing what is there, then presses Command-V. A text \
             field must have the keyboard focus.
+
+            The first time an app pastes, iOS may ask whether to allow it (“Allow Paste”), and the text \
+            appears only after Allow. With --allow-prompt, half a second after Command-V device-use reads the \
+            screen with Vision and, when the prompt is there, taps Allow, saying whether it did. When the \
+            prompt is there but its Allow button cannot be read, it fails with textNotFound: the text was \
+            sent, and Allow is left to tap.
             """)
 
     @Argument(help: "The text to paste. Omit it with --stdin.")
@@ -60,6 +66,9 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
 
     @Flag(help: "Read the text from standard input instead.")
     var stdin = false
+
+    @Flag(help: "After pasting, tap Allow on the system's paste prompt if it appears.")
+    var allowPrompt = false
 
     @OptionGroup var options: SessionOptions
     @OptionGroup var screenshotOptions: ScreenshotAfterInputOptions
@@ -78,14 +87,39 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
         stdin
     }
 
+    /// Says what the paste did, and with --allow-prompt what became of the prompt, such as
+    /// `Pasted 2 characters and allowed the paste prompt`.
     func perform(on session: InputSession) async throws -> String {
+        try await report(on: session).detail
+    }
+
+    func report(on session: InputSession) async throws -> InputReport {
         let text = try text ?? readStandardInput()
-        try await session.paste(text)
-        return "Pasted \(text.count) characters"
+        let options: PasteOptions = allowPrompt ? .allowingPrompt : []
+        let outcome = try await session.paste(text, options: options)
+        var detail = "Pasted \(text.count) characters"
+        guard !options.isEmpty else {
+            return InputReport(detail: detail)
+        }
+        detail += outcome.promptAllowed ? " and allowed the paste prompt" : " without a paste prompt"
+        return InputReport(detail: detail, pasteOutcome: PasteOutcomeRecord(outcome))
     }
 
     func run() async throws {
         try await performInput(self)
+    }
+}
+
+/// What `paste` reports about the paste prompt in JSON, with `--allow-prompt`.
+struct PasteOutcomeRecord: Encodable, Equatable {
+    /// The system asked whether the app may paste.
+    var promptAppeared: Bool
+    /// The prompt appeared and device-use tapped Allow.
+    var promptAllowed: Bool
+
+    init(_ outcome: PasteOutcome) {
+        promptAppeared = outcome.promptAppeared
+        promptAllowed = outcome.promptAllowed
     }
 }
 

@@ -49,7 +49,7 @@ device-use touch <keyframe> <seconds> [<keyframe> <seconds> ...]
 device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <seconds>]
 device-use type <text> | --stdin
 device-use key <key> [--modifiers command,shift,option,control]
-device-use paste <text> | --stdin
+device-use paste (<text> | --stdin) [--allow-prompt]
 device-use screenshot <path>
 device-use orientation [portrait|portrait-upside-down|landscape-left|landscape-right|face-up|face-down]
 device-use install <app-bundle>

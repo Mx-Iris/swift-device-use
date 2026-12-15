@@ -17,6 +17,15 @@ extension Collection<RecognizedText> {
         return lines.filter { $0.comparable.contains(wanted) }.map(\.line)
     }
 
+    /// The lines that read exactly one of `texts`, never lines that only contain one.
+    ///
+    /// Whitespace, letter case and character width are ignored as in ``matching(_:)``. For labels that
+    /// another label contains, such as “Allow Paste” inside “Don't Allow Paste”.
+    package func matchingExactly(anyOf texts: [String]) -> [RecognizedText] {
+        let wantedTexts = Set(texts.map(Self.comparableForm(of:)).filter { !$0.isEmpty })
+        return filter { wantedTexts.contains(Self.comparableForm(of: $0.string)) }
+    }
+
     /// `string` without whitespace, folded to one letter case and character width.
     private static func comparableForm(of string: String) -> String {
         string

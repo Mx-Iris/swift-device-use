@@ -838,3 +838,150 @@ private extension Array {
         count == 1 ? first : nil
     }
 }
+
+@Suite("paste --allow-prompt")
+struct PasteAllowPromptCommandTests {
+    private static let promptTitle = RecognizedText(
+        string: "“备忘录”想从“dtpasteboardd”粘贴", confidence: 1, frame: CGRect(x: 180, y: 780, width: 470, height: 36))
+    private static let allowButton = RecognizedText(
+        string: "允许粘贴", confidence: 1, frame: CGRect(x: 350, y: 900, width: 128, height: 36))
+    private static let doNotAllowButton = RecognizedText(
+        string: "不允许粘贴", confidence: 1, frame: CGRect(x: 340, y: 1000, width: 148, height: 36))
+
+    /// A devicectl that accepts every pasteboard write and captures iPhone 11 screenshots.
+    private static let pastingAndCapturing: DevicectlClient = {
+        let screenshots = DevicectlClient.capturingScreenshots()
+        return DevicectlClient { arguments, standardInput in
+            if arguments.starts(with: ["device", "pasteboard", "copy"]) {
+                return Data(#"{"info": {"outcome": "success"}, "result": {}}"#.utf8)
+            }
+            return try await screenshots.runJSONCommand(arguments, standardInput)
+        }
+    }()
+
+    /// Runs `paste` with `arguments` as a command on its own on a session whose screen shows what
+    /// `recognizer` reads. Returns the error it threw, if any, and the input sent.
+    @discardableResult
+    private func runPaste(
+        _ arguments: [String],
+        recognizer: RecordingTextRecognizer,
+        recorded: RecordedStreams
+    ) async throws -> (error: (any Error)?, events: [RecordingInputTransport.Event]) {
+        let command = try #require(try DeviceUseCommandLine.parseAsRoot(["paste"] + arguments) as? PasteCommand)
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        do {
+            try await performInput(command, to: recorded.streams, clock: clock) {
+                InputSession.recording(
+                    transport: transport, clock: clock, devicectl: Self.pastingAndCapturing, textRecognizer: recognizer)
+            }
+            return (nil, transport.takeEvents())
+        } catch {
+            return (error, transport.takeEvents())
+        }
+    }
+
+    private func touchCount(_ events: [RecordingInputTransport.Event]) -> Int {
+        events.count { event in
+            if case .touch(_, .start, _) = event { true } else { false }
+        }
+    }
+
+    /// The `data` (`key` "data") or `error` (`key` "error") object of a JSON result.
+    private func decodedObject(_ key: String, in line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope[key] as? [String: Any])
+    }
+
+    @Test("with the prompt on the screen, paste --allow-prompt taps Allow and says so")
+    func allowPromptSaysItAllowedThePrompt() async throws {
+        let recorded = RecordedStreams()
+
+        let run = try await runPaste(
+            ["你好", "--allow-prompt"],
+            recognizer: RecordingTextRecognizer(lines: [Self.promptTitle, Self.doNotAllowButton, Self.allowButton]),
+            recorded: recorded)
+
+        #expect(run.error == nil)
+        #expect(touchCount(run.events) == 1)
+        #expect(recorded.standardOutput == ["Pasted 2 characters and allowed the paste prompt on Test iPhone."])
+    }
+
+    @Test("without the prompt on the screen, paste --allow-prompt says none appeared")
+    func allowPromptSaysWhenNoPromptAppeared() async throws {
+        let recorded = RecordedStreams()
+
+        let run = try await runPaste(
+            ["你好", "--allow-prompt"], recognizer: RecordingTextRecognizer(lines: []), recorded: recorded)
+
+        #expect(run.error == nil)
+        #expect(touchCount(run.events) == 0)
+        #expect(recorded.standardOutput == ["Pasted 2 characters without a paste prompt on Test iPhone."])
+    }
+
+    @Test("with --json, paste --allow-prompt reports whether the prompt appeared and was allowed")
+    func allowPromptJSONReportsThePasteOutcome() async throws {
+        let allowedRecorded = RecordedStreams()
+        let noPromptRecorded = RecordedStreams()
+        let plainRecorded = RecordedStreams()
+
+        try await runPaste(
+            ["你好", "--allow-prompt", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.promptTitle, Self.allowButton]),
+            recorded: allowedRecorded)
+        try await runPaste(
+            ["你好", "--allow-prompt", "--json"], recognizer: RecordingTextRecognizer(lines: []), recorded: noPromptRecorded)
+        try await runPaste(["你好", "--json"], recognizer: RecordingTextRecognizer(lines: []), recorded: plainRecorded)
+
+        let allowedData = try decodedObject("data", in: try #require(allowedRecorded.standardOutput.first))
+        #expect(allowedData["detail"] as? String == "Pasted 2 characters and allowed the paste prompt")
+        let allowedOutcome = try #require(allowedData["pasteOutcome"] as? [String: Bool])
+        #expect(allowedOutcome == ["promptAppeared": true, "promptAllowed": true])
+        let noPromptData = try decodedObject("data", in: try #require(noPromptRecorded.standardOutput.first))
+        let noPromptOutcome = try #require(noPromptData["pasteOutcome"] as? [String: Bool])
+        #expect(noPromptOutcome == ["promptAppeared": false, "promptAllowed": false])
+        let plainData = try decodedObject("data", in: try #require(plainRecorded.standardOutput.first))
+        #expect(plainData["pasteOutcome"] == nil)
+        #expect(plainData["detail"] as? String == "Pasted 2 characters")
+    }
+
+    @Test("a prompt without a known Allow line fails with textNotFound, saying the text was sent")
+    func allowPromptWithoutAllowLineFails() async throws {
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let lines = [Self.promptTitle, Self.doNotAllowButton]
+
+        let run = try await runPaste(["你好", "--allow-prompt"], recognizer: RecordingTextRecognizer(lines: lines), recorded: recorded)
+        try await runPaste(["你好", "--allow-prompt", "--json"], recognizer: RecordingTextRecognizer(lines: lines), recorded: jsonRecorded)
+
+        #expect((run.error as? ExitCode) == .failure)
+        #expect(touchCount(run.events) == 0)
+        #expect(recorded.standardOutput.isEmpty)
+        let message = try #require(recorded.standardError.first)
+        #expect(message.hasPrefix("Error: "))
+        #expect(message.contains("Command-V was sent"))
+        let failure = try decodedObject("error", in: try #require(jsonRecorded.standardOutput.first))
+        #expect(failure["code"] as? String == "textNotFound")
+    }
+
+    @Test("a script line can paste with --allow-prompt")
+    func scriptLineCanAllowThePrompt() async throws {
+        let script = try InputScript(parsing: #"paste "你好" --allow-prompt"#)
+        guard case .input(let pasteStep) = try #require(script.steps.first).action else {
+            Issue.record("paste --allow-prompt did not parse as an input step")
+            return
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: Self.pastingAndCapturing,
+            textRecognizer: RecordingTextRecognizer(lines: [Self.promptTitle, Self.allowButton]))
+
+        let detail = try await pasteStep.perform(on: session)
+
+        #expect(detail == "Pasted 2 characters and allowed the paste prompt")
+        #expect(touchCount(transport.takeEvents()) == 1)
+    }
+}
