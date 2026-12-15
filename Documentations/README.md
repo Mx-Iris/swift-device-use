@@ -18,3 +18,4 @@
 | [Evolutions/draft-screenshot-after-input.md](Evolutions/draft-screenshot-after-input.md) | 草案：发输入的命令加 `--screenshot`，动作后在同一连接里截图 |
 | [Evolutions/draft-open-url-and-uninstall.md](Evolutions/draft-open-url-and-uninstall.md) | 草案：新增 `open-url` 与 `uninstall` |
 | [Evolutions/draft-screen-text-recognition.md](Evolutions/draft-screen-text-recognition.md) | 草案：用 Vision 识别截图文字，`find-text`、`tap --text`、`wait-for-text`，`paste` 自动允许确认框与恢复剪贴板 |
+| [Evolutions/draft-automatic-orientation.md](Evolutions/draft-automatic-orientation.md) | 草案：`--orientation` 默认 `auto`，按显示器报告的界面方向自动换算横屏坐标 |
