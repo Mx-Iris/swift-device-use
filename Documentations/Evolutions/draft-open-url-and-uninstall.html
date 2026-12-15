@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 打开 URL 与卸载 App：open-url、uninstall</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 打开 URL 与卸载 App：<code>open-url</code>、<code>uninstall</code></h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
+    <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
+    <div><dt>作者</dt><dd>JH</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>所属愿景</dt><dd>无</dd></div>
+    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
+    <div><dt>原文</dt><dd><code>draft-open-url-and-uninstall.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>新增两个命令与脚本步骤：<code>open-url &lt;url&gt;</code> 在设备上用默认的 App 打开一个 URL（网页、App 的自定义 scheme、universal link），<code>uninstall &lt;bundle-id&gt;</code> 从设备上删掉一个 App。库的 <code>InputSession</code> 加对应的 <code>open(_:)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>。两者都经 <code>devicectl</code>，不发触摸或按键。</p>
+  <ul>
+    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（<code>install</code>、<code>launch</code>、<code>terminate</code>）；同批起草的 <a href="draft-landscape-coordinates.md">横屏坐标换算</a>、<a href="draft-screenshot-after-input.md">动作后顺手截图</a>、<a href="draft-screen-text-recognition.md">截图找字</a>（粘贴后恢复剪贴板放在那里）</li>
+    <li><strong>配套文档</strong>：待定 —— 落地时登记实现说明 / 使用指南的链接</li>
+    <li><strong>网页版</strong>：同目录同名的 <code>.html</code></li>
+  </ul>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout callout-warning">
+    <p class="callout-title">检查点 C1 会改变设备状态</p>
+    <ol>
+      <li>真机上打开与卸载，实现时先征得用户同意。</li>
+      <li>卸载哪个 App 由用户指定。</li>
+    </ol>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <ul>
+    <li><strong><code>open-url &lt;url&gt;</code></strong>：URL 必须带 scheme（<code>https:</code>、<code>maps:</code>、<code>myapp:</code>），否则是用法错误（退出码 64），在连接设备之前报出。经 <code>devicectl device process openURL</code> 打开并把处理它的 App 带到前台，输出 <code>Opened &lt;url&gt;</code>。失败（没有 App 处理这个 scheme、设备锁屏）原样报 <code>devicectlFailed</code>，说明里带上 devicectl 的原文。</li>
+    <li><strong><code>uninstall &lt;bundle-id&gt;</code></strong>：先用与 <code>terminate</code> 相同的查询确认装了这个 App，没装报 <code>applicationNotFound</code>；装了就经 <code>devicectl device uninstall app</code> 删除，输出 <code>Uninstalled &lt;bundle-id&gt;</code>。App 的数据随之删除，命令没有确认步骤——skill 里写明只在用户要求时用。</li>
+    <li><strong>脚本</strong>：两者都是 <code>InputStep</code>，<code>run</code> 里可以直接写；带<a href="draft-screenshot-after-input.md">动作后顺手截图</a>的 <code>--screenshot</code>（该提案先落地时）。</li>
+    <li><strong>库</strong>：<code>open(_ url: URL)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code>。前者照 <code>NSWorkspace.open(_:)</code>、<code>UIApplication.open(_:)</code> 命名；后者与已有的 <code>installApplication(at:)</code>、<code>terminateApplication(bundleIdentifier:)</code> 成组。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong><code>openURL</code> 的 <code>--no-activate</code>、<code>--terminate-existing</code>、<code>--display</code></strong>：agent 打开 URL 就是要看到它；需要时再加。</li>
+    <li><strong>粘贴后恢复剪贴板</strong>：最初列在这份提案里；调研发现恢复要先确认没有弹出“允许粘贴”确认框，依赖截图找字，所以放进<a href="draft-screen-text-recognition.md">截图找字</a>。</li>
+    <li><strong>外观、定位、状态栏等 <code>devicectl</code> 的其他能力</strong>（<code>settings appearance</code>、<code>simulate location</code>、<code>simulate statusBar</code>）：这次没有需求，另行评估。</li>
+    <li><strong>卸载前的确认提示</strong>：命令行工具由调用方负责；skill 约束 agent 只在用户要求时卸载。</li>
+  </ul>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 400" role="img" aria-label="Architecture: new open-url and uninstall commands, InputSession methods and DevicectlClient wrappers">
+    <rect class="group" x="10" y="10" width="440" height="290" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceUseCommand</text>
+    <rect class="box-changed" x="25" y="44" width="410" height="184" rx="6"/><text x="35" y="64">ApplicationCommands.swift</text>
+    <rect class="box-kept" x="35" y="76" width="392" height="34" rx="6"/><text x="45" y="98">InstallCommand / LaunchCommand / TerminateCommand</text>
+    <rect class="box-added" x="35" y="118" width="392" height="44" rx="6"/><text x="45" y="136">OpenURLCommand</text><text class="caption" x="45" y="153">open-url &lt;url&gt;</text>
+    <rect class="box-added" x="35" y="170" width="392" height="44" rx="6"/><text x="45" y="188">UninstallCommand</text><text class="caption" x="45" y="205">uninstall &lt;bundle-id&gt;</text>
+    <rect class="box-changed" x="25" y="240" width="410" height="44" rx="6"/><text x="35" y="258">ScriptStepParser.subcommands</text><text class="caption" x="35" y="275">+ OpenURLCommand, UninstallCommand</text>
+
+    <rect class="group" x="465" y="10" width="525" height="380" rx="10"/>
+    <text class="group-label" x="477" y="30">DeviceUse</text>
+    <rect class="box-changed" x="480" y="44" width="495" height="126" rx="6"/><text x="490" y="64">InputSession</text>
+    <rect class="box-added" x="495" y="76" width="450" height="34" rx="6"/><text x="505" y="98">open(_ url: URL)</text>
+    <rect class="box-added" x="495" y="120" width="450" height="34" rx="6"/><text x="505" y="142">uninstallApplication(bundleIdentifier:)</text>
+    <rect class="box-changed" x="480" y="186" width="495" height="192" rx="6"/><text x="490" y="206">DevicectlClient</text>
+    <rect class="box-kept" x="495" y="218" width="450" height="44" rx="6"/><text x="505" y="236">applications(withBundleIdentifier:ofDevice:)</text><text class="caption" x="505" y="253">existing</text>
+    <rect class="box-added" x="495" y="270" width="450" height="44" rx="6"/><text x="505" y="288">openURL(_:ofDevice:)</text><text class="caption" x="505" y="305">devicectl device process openURL</text>
+    <rect class="box-added" x="495" y="322" width="450" height="44" rx="6"/><text x="505" y="340">uninstallApplication(bundleIdentifier:ofDevice:)</text><text class="caption" x="505" y="357">devicectl device uninstall app</text>
+    <path class="arrow" d="M 945 137 L 962 137 L 962 240 L 947 240"/>
+  </svg>
+  </div>
+  <p class="figure-caption">命令行新增两个子命令并注册为脚本步骤；<code>InputSession</code> 的 <code>uninstallApplication(bundleIdentifier:)</code> 先经已有的 <code>applications(withBundleIdentifier:ofDevice:)</code> 查询是否已装；<code>DevicectlClient</code> 新增的两个方法分别包装对应的 <code>devicectl</code> 命令。</p>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+  <p>无：命令行工具，没有界面布局。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>DevicectlClient</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>openURL(_:ofDevice:)</code>、<code>uninstallApplication(bundleIdentifier:ofDevice:)</code>，都走 <code>runCheckingOutcome</code></td><td>包装 devicectl 命令</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>InputSession</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>open(_:)</code>、<code>uninstallApplication(bundleIdentifier:)</code>（先查是否已装）</td><td>库的公开 API</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fakes/RecordingDevicectl.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>记录两条新命令的参数</td><td>测试替身</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/InputSessionApplicationTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>参数、未安装、失败透传</td><td>回归保护</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/ApplicationCommands.swift</code> · <code>OpenURLCommand</code>、<code>UninstallCommand</code></td><td><span class="tag tag-added">新增</span></td><td>两个子命令，<code>validate()</code> 检查 URL 的 scheme 与非空 bundle ID</td><td>命令行入口</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>注册两个子命令；<code>version</code> 升一个次版本（落地时以 <code>main</code> 上的版本为准）</td><td>命令行入口；skill 要用新命令</td><td class="numeric">2、3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Script/InputScript.swift</code> · <code>ScriptStepParser</code></td><td><span class="tag tag-changed">修改</span></td><td>注册两个步骤</td><td>脚本里可用</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>解析、URL 校验、脚本步骤</td><td>回归保护</td><td class="numeric">2</td></tr>
+      <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>“安装、启动、结束 App”一节加卸载；新增“打开 URL”</td><td>文档与代码同批</td><td class="numeric">3</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令概览加两行</td><td>同上</td><td class="numeric">3</td></tr>
+      <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令表加两行；<code>uninstall</code> 只在用户要求时用；导航优先用深链；preflight 最低版本；description 提到打开 URL 与卸载</td><td>agent 用法改变</td><td class="numeric">3</td></tr>
+      <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>两份 <code>version</code> 同时升</td><td>skill 改了</td><td class="numeric">3</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary>库：<code>InputSession</code> 与 <code>DevicectlClient</code></summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-comment">/// Opens `url` on the device with the app registered for its scheme, bringing that app to the
+    /// foreground: a web page opens in the default browser, a custom scheme or universal link in its app.
+    ///
+    /// Sends no touches or keys. Fails with ``DeviceUseError/Code/devicectlFailed`` when no app handles the
+    /// URL or the device refuses.</span>
+    <span class="token-keyword">public func</span> open(<span class="token-keyword">_</span> url: <span class="token-type">URL</span>) <span class="token-keyword">async throws</span>
+
+    <span class="token-comment">/// Removes an installed app, and its data, from the device.
+    ///
+    /// - Throws: ``DeviceUseError/Code/applicationNotFound`` when no app with the bundle identifier is
+    ///   installed.</span>
+    <span class="token-keyword">public func</span> uninstallApplication(bundleIdentifier: <span class="token-type">String</span>) <span class="token-keyword">async throws</span>
+}
+
+<span class="token-keyword">extension</span> <span class="token-type">DevicectlClient</span> {
+    <span class="token-keyword">package func</span> openURL(<span class="token-keyword">_</span> url: <span class="token-type">URL</span>, ofDevice coreDeviceIdentifier: <span class="token-type">String</span>) <span class="token-keyword">async throws</span>
+    <span class="token-comment">// ["device", "process", "openURL", "--device", id, url.absoluteString]</span>
+    <span class="token-keyword">package func</span> uninstallApplication(bundleIdentifier: <span class="token-type">String</span>, ofDevice coreDeviceIdentifier: <span class="token-type">String</span>) <span class="token-keyword">async throws</span>
+    <span class="token-comment">// ["device", "uninstall", "app", "--device", id, bundleIdentifier]</span>
+}</code></pre>
+    </div>
+  </details>
+  <details>
+    <summary>命令行：<code>OpenURLCommand</code> 与 <code>UninstallCommand</code></summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">struct</span> <span class="token-type">OpenURLCommand</span>: <span class="token-type">AsyncParsableCommand</span>, <span class="token-type">InputStep</span> {
+    <span class="token-comment">// commandName "open-url", abstract "Open a URL on the device with the app that handles it."</span>
+    <span class="token-macro">@Argument</span>(help: <span class="token-string">"The URL, with its scheme: https://…, maps://…, myapp://…"</span>) <span class="token-keyword">var</span> url: <span class="token-type">String</span>
+    <span class="token-macro">@OptionGroup</span> <span class="token-keyword">var</span> options: <span class="token-type">SessionOptions</span>
+    <span class="token-keyword">func</span> validate() <span class="token-keyword">throws</span>   <span class="token-comment">// URL(string:) with a non-empty scheme, else ValidationError</span>
+    <span class="token-keyword">func</span> perform(on session: <span class="token-type">InputSession</span>) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">String</span>   <span class="token-comment">// "Opened &lt;url&gt;"</span>
+}
+
+<span class="token-keyword">struct</span> <span class="token-type">UninstallCommand</span>: <span class="token-type">AsyncParsableCommand</span>, <span class="token-type">InputStep</span> {
+    <span class="token-comment">// commandName "uninstall", abstract "Remove an installed app and its data from the device."</span>
+    <span class="token-macro">@Argument</span>(help: <span class="token-string">"The app's bundle identifier."</span>) <span class="token-keyword">var</span> bundleIdentifier: <span class="token-type">String</span>
+    <span class="token-macro">@OptionGroup</span> <span class="token-keyword">var</span> options: <span class="token-type">SessionOptions</span>
+    <span class="token-keyword">func</span> perform(on session: <span class="token-type">InputSession</span>) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">String</span>   <span class="token-comment">// "Uninstalled &lt;bundle-id&gt;"</span>
+}</code></pre>
+      <p>用法错误举例：<code>device-use open-url apple.com</code> → <code>Error: "apple.com" has no scheme; write the full URL, such as https://apple.com.</code>（退出码 64）。</p>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <details>
+    <summary>到深层页面只能逐级点击，测首次安装只能手动删 App</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>到某个页面只能一路点过去。</strong> agent 要验证 App 里某个深层页面时，现在只能从首页逐级点击，每一级都要“截图 → 算坐标 → 点 → 截图”。App 支持深链（deep link，用 URL 直接打开 App 内某个页面）时，一条命令就能到；网页同理，不必先点开 Safari 再输入地址。</li>
+        <li><strong>测首次安装只能手动删 App。</strong> 验证首次启动流程（引导页、权限弹窗）要先删掉 App。现在得长按图标、点菜单、确认，三四轮截图，还可能点错成别的 App；<code>install</code> 已经有了，缺的是反方向。</li>
+        <li><strong><code>devicectl</code> 都有现成命令</strong>（见前期调研），按项目的分工（私有 API 只用于发输入，其余走 <code>devicectl</code> 的 JSON 接口，实现说明“背景与目标”）直接包装即可。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="research">
+  <h2>前期调研</h2>
+  <details>
+    <summary>现状代码</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code>：<code>installApplication</code>、<code>launchApplication</code>、<code>applications(withBundleIdentifier:)</code>、<code>terminateProcess</code> 等都经 <code>runJSONCommand</code>；只看成败的命令用 <code>runCheckingOutcome</code>。</li>
+        <li><code>Sources/DeviceUse/InputSession.swift</code>：<code>terminateApplication(bundleIdentifier:)</code> 先用 <code>applications(withBundleIdentifier:)</code> 判断有没有装，没装抛 <code>applicationNotFound</code>；<code>launchApplication</code> 失败时也用它把“没装”区分出来。</li>
+        <li><code>Sources/DeviceUseCommand/Commands/ApplicationCommands.swift</code>：<code>InstallCommand</code>、<code>LaunchCommand</code>、<code>TerminateCommand</code> 都是 <code>InputStep</code>，所以自动可作脚本步骤（<code>ScriptStepParser</code> 里列着）。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary><code>devicectl</code> 的命令（CoreDevice 689.2，<code>--help</code> 原文）</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>devicectl device process openURL --device &lt;id&gt; &lt;url&gt; [--activate] [--no-activate] [--terminate-existing] [--display &lt;display&gt;]</code>：“opens a URL on the device using the default application registered to handle that URL type”，例子有 <code>https://apple.com</code> 与 <code>myapp://action</code>；<code>--activate</code> 是默认值。</li>
+        <li><code>devicectl device uninstall app --device &lt;id&gt; &lt;bundle-identifier&gt;</code>：“removes an app from the device”。</li>
+      </ul>
+    </div>
+  </details>
+  <div class="callout callout-note">
+    <p class="callout-title">还没验证的</p>
+    <p><code>openURL</code> 的 JSON <code>result</code> 长什么样、没有 App 处理某个 scheme 时报什么；<code>uninstall app</code> 对未安装的 bundle ID、对可删除的系统 App（地图、天气等）的表现。都会改变设备状态，调研时没有在真机上跑，放进验收。</p>
+  </div>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性（source compatibility）</h3>
+  <p>纯新增：<code>InputSession</code> 加两个方法，命令行加两个子命令，已有命令不变。</p>
+  <h3>下游影响</h3>
+  <ul>
+    <li>本仓库：<code>DeviceUse</code>、<code>DeviceUseCommand</code> 及其测试；<code>TestingSupport</code> 的 <code>RecordingDevicectl</code>。</li>
+    <li>agent 插件：skill 的命令表与用法建议改变，要更新插件。</li>
+    <li>已知下游仓库：无。</li>
+  </ul>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <details>
+    <summary>1. 库：<code>open(_:)</code> 与 <code>uninstallApplication(bundleIdentifier:)</code> —— 改动地图第 1–4 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：无</li>
+        <li>行为：
+          <ul>
+            <li><code>openPassesTheURLToDevicectl</code></li>
+            <li><code>openReportsDevicectlFailure</code></li>
+            <li><code>uninstallRemovesAnInstalledApp</code></li>
+            <li><code>uninstallOfAMissingAppThrowsApplicationNotFound</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>queued-build swift test --filter InputSessionApplicationTests</code> → 退出码 0（只有单元测试）</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>2. 命令行与脚本步骤 —— 第 5–8 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 1</li>
+        <li>行为：
+          <ul>
+            <li><code>openURLWithoutSchemeIsAUsageError</code></li>
+            <li><code>openURLAndUninstallAreScriptSteps</code></li>
+            <li><code>uninstallPrintsTheBundleIdentifier</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>device-use open-url apple.com</code> → 退出码 64；真机、不改设备状态：<code>device-use uninstall com.example.not-installed --device &lt;udid&gt;</code> → 退出码 1，<code>applicationNotFound</code></li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>C1. 检查点：真机上打开与卸载 —— 依赖：步骤 1、2</summary>
+    <div class="details-body">
+      <div class="callout callout-warning">
+        <p><strong>会改变设备状态，实现时先征得用户同意；卸载哪个 App 由用户指定。</strong></p>
+      </div>
+      <ul>
+        <li>验收：<code>device-use open-url https://www.apple.com/cn/ --device &lt;udid&gt;</code> 后截图，Safari 在前台显示该页；<code>open-url maps://</code> 打开地图；<code>open-url nosuchscheme://x</code> → 退出码 1，记下 devicectl 的原文；<code>uninstall &lt;用户指定的 App&gt;</code> 后 <code>launch</code> 同一 bundle ID → <code>applicationNotFound</code>。记下 <code>openURL</code> 的 JSON <code>result</code> 结构。</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>3. 文档、skill 与版本 —— 第 6、9–12 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：C1（文档写真机上看到的报错）</li>
+        <li>行为：
+          <ul>
+            <li>使用指南、README、skill 写明两个命令与 <code>uninstall</code> 的使用约束</li>
+            <li>两份 <code>plugin.json</code> 的 <code>version</code> 相同且都升了</li>
+            <li>skill 的 preflight 版本等于 <code>device-use --version</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 的 description 仍少于 1024 个字符、不含尖括号</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+  <p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+  <ul>
+    <li><strong><code>devicectl</code> 的其他设备控制</strong>（外观、模拟定位、状态栏、VoiceOver）：有具体需求时再评估。</li>
+  </ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>4 条，最近一条：库方法命名为 <code>open(_:)</code></summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-15</td><td>Created as Draft</td><td>易用性评估时列出的改进之一：到深层页面只能逐级点击，测首次安装只能手动删 App，而 devicectl 已有对应命令</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>可选工序：用了带验收、做小实验，没用独立方案对比</td><td>小实验只针对截图找字提案；本提案没有需要实验的技术未知</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>粘贴后恢复剪贴板移到截图找字提案</td><td>恢复必须先确认没有弹出“允许粘贴”确认框，否则 App 会粘进旧内容；这要靠截图找字检测</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>库方法命名为 <code>open(_:)</code></td><td>照 <code>NSWorkspace.open(_:)</code>、<code>UIApplication.open(_:)</code> 的先例</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

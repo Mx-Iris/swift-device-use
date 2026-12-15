@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-15</dd></div>
+    <div><dt>创建日期</dt><dd>2026-12-15</dd></div>
+    <div><dt>作者</dt><dd>JH</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>所属愿景</dt><dd>无</dd></div>
+    <div><dt>实现分支 / PR</dt><dd>待定</dd></div>
+    <div><dt>原文</dt><dd><code>draft-screen-text-recognition.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>device-use 用 macOS 的 Vision 框架识别截图上的文字：<code>find-text</code> 列出屏幕上的文字和位置，<code>tap</code>、<code>double-tap</code>、<code>long-press</code> 可以写 <code>--text "设置"</code> 直接点文字，<code>wait-for-text</code> 等某段文字出现或消失（脚本里同样可用）。<code>paste</code> 加两个可选项：<code>--allow-prompt</code> 认出“允许粘贴”确认框并点掉，<code>--restore-pasteboard</code> 粘贴前存下设备剪贴板、粘贴后原样写回。库加上对应的识别与等待 API。</p>
+  <ul>
+    <li><strong>关联提案</strong>：<a href="0004-self-contained-device-control.md">0004 device-input 补齐截图、转方向、更多手势与 App 控制</a>（读界面走不通的探针结论）；依赖同批起草的 <a href="draft-landscape-coordinates.md">横屏坐标换算</a>（<code>ScreenOrientation</code>）；另见 <a href="draft-screenshot-after-input.md">动作后顺手截图</a>、<a href="draft-open-url-and-uninstall.md">打开 URL 与卸载 App</a></li>
+    <li><strong>配套文档</strong>：待定 —— 落地时登记实现说明 / 使用指南的链接</li>
+    <li><strong>网页版</strong>：同目录同名的 <code>.html</code></li>
+  </ul>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout callout-warning">
+    <p class="callout-title">两个检查点要往真机发输入，实现时先征得用户同意</p>
+    <ol>
+      <li>C1：真机上按文字点击与等待。</li>
+      <li>C2：真机上的粘贴确认框与剪贴板恢复——还会改动设备剪贴板。</li>
+    </ol>
+  </div>
+  <div class="callout callout-note">
+    <p class="callout-title">标为【推测】、留到 C2 核实的几条</p>
+    <ul>
+      <li>繁中、日、韩的“允许”按钮文字为“允許貼上”“ペーストを許可”“붙여넣기 허용”，没有在真机上看到过。</li>
+      <li>标为机密的内容（如密码管理器复制的密码）可能不被传输。</li>
+      <li>恢复后的内容来源变成 <code>dtpasteboardd</code>，设备主人之后在别的 App 里粘贴可能也会看到确认框。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <h3>识别</h3>
+  <ul>
+    <li>截一张全分辨率截图，用 Vision 按行识别，<code>recognitionLevel</code> 用 <code>.accurate</code>。默认语言顺序 <code>zh-Hans, zh-Hant, ja-JP, ko-KR, en-US</code>；命令行可用 <code>--language</code>（可重复）换掉整个列表，库里是参数。</li>
+    <li>截图短边小于 1000 像素时（iPhone 11 这类 @2x 机型），先放大 2 倍再识别，坐标再换回原图像素。这是按实验定的经验值，@3x 机型上的效果在验收时看。</li>
+    <li>每行结果有文字、置信度和在截图上的像素矩形，按从上到下、从左到右排序。</li>
+  </ul>
+  <h3>匹配</h3>
+  <ul>
+    <li>比较前两边都去掉空白、不分大小写与全半角。</li>
+    <li>整行等于要找的文字的行优先；一行都没有时，取包含它的行。“照片”会命中整行“照片”，而不会同时命中“处理完成后，照片将”。</li>
+    <li>命中零行报 <code>textNotFound</code>；要点击或等待时命中多行报 <code>multipleTextsMatched</code>，说明里逐个列出文字与坐标，调用方改用坐标或更长的文字。</li>
+  </ul>
+  <h3>命令行</h3>
+  <ul>
+    <li><strong><code>find-text [&lt;text&gt;]</code></strong>：不写文字时列出屏幕上的所有行，写了就只列命中的行（命中零行退出码 1、<code>textNotFound</code>）。每行一条：文字、截图上的像素中心、尺寸、置信度。可带 <code>--screenshot &lt;path&gt;</code> 同时保存所读的那张图，带 <code>--orientation</code> 时输出里同时给出换算后的竖屏坐标。</li>
+    <li><strong><code>tap --text &lt;text&gt;</code>、<code>double-tap --text</code>、<code>long-press --text</code></strong>：截图、识别、唯一命中后在那一行的中心操作；<code>&lt;x&gt; &lt;y&gt;</code> 与 <code>--text</code> 二选一，都写或都不写是用法错误。截图是横屏而没写 <code>--orientation</code> 时报 <code>locationOutOfBounds</code>、什么都不点，说明里提示补上（换算规则见横屏提案）。</li>
+    <li><strong><code>wait-for-text &lt;text&gt; [--timeout &lt;seconds&gt;] [--gone]</code></strong>：反复“截图 → 识别”，直到文字出现（或加 <code>--gone</code> 时消失），默认最多 10 秒；超时报 <code>textNotFound</code>（<code>--gone</code> 时说明文字仍在）。至少完整地试一次，所以第一次识别的冷启动不会让它立刻超时。成功时输出用了多久，出现时还给出位置。</li>
+    <li><strong>脚本</strong>：以上都是 <code>InputStep</code>，<code>run</code> 里可以写 <code>wait-for-text "搜索结果" --timeout 5</code>、<code>tap --text "允许"</code>，脚本因此能等界面而不是猜时间。</li>
+    <li><strong><code>paste --allow-prompt</code></strong>：Command-V 后等 0.5 秒截图识别；有一行含 <code>dtpasteboardd</code> 就认为确认框在，按已知的按钮文字（整行匹配，所以不会点到“不允许粘贴”）点允许；框在却找不到按钮时报 <code>textNotFound</code>，说明里写明文字已经发出、请自己点。输出里说明有没有遇到并点掉确认框。</li>
+    <li><strong><code>paste --restore-pasteboard</code></strong>：写入之前用 <code>transfer from --data-policy all-resolved</code> 把设备剪贴板存到 Mac 上一个专用名字的剪贴板；粘贴后照 <code>--allow-prompt</code> 的办法检查确认框——没有框，或框已被点掉，就等 0.3 秒后 <code>transfer to</code> 写回，再释放那个 Mac 剪贴板；框还在（没写 <code>--allow-prompt</code>）就不恢复，输出说明剪贴板里留着粘贴的文字。两个选项可以同时用。</li>
+  </ul>
+  <h3>库</h3>
+  <ul>
+    <li><code>Screenshot.recognizedText(languages:)</code> 识别一张截图；<code>RecognizedText</code> 给出文字、置信度、像素矩形，以及按截图方向换算后的点击位置。</li>
+    <li><code>Collection&lt;RecognizedText&gt;.matching(_:)</code> 实现上面的匹配规则。</li>
+    <li><code>InputSession.locateText(_:languages:)</code> 截图并找出唯一命中；<code>InputSession.waitForText(_:timeout:languages:)</code> 与 <code>waitForTextToDisappear(_:timeout:languages:)</code> 等待。</li>
+    <li><code>InputSession.paste(_:options:)</code>，<code>PasteOptions</code> 含 <code>.allowingPrompt</code>、<code>.restoringPasteboard</code>，返回 <code>PasteOutcome</code>；原来的 <code>paste(_:)</code> 调用不变。</li>
+    <li>新错误码 <code>textNotFound</code>、<code>multipleTextsMatched</code>、<code>textRecognitionFailed</code>。</li>
+    <li>识别器在会话里可注入，测试不依赖 Vision 的输出。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong>读界面层级与无障碍信息</strong>：0004 已证实走不通，这里只认截图上的字。</li>
+    <li><strong>按图标、颜色找东西</strong>：没有文字的按钮仍要看图估坐标。</li>
+    <li><strong>识别结果缓存与常驻进程</strong>：每条命令重新截图识别；常驻进程另写提案。</li>
+    <li><strong>按序号挑选多处命中（<code>--index</code>）</strong>：多处命中时改用坐标或更长的文字更明确；需要时再加。</li>
+    <li><strong>自动处理别的系统弹窗</strong>（定位权限、通知权限）：只处理 device-use 自己的粘贴引起的那一个。</li>
+  </ul>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <h3>结构</h3>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变（内含新增成员）</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 890" role="img" aria-label="Structure of the text recognition and paste changes">
+    <rect class="group" x="10" y="10" width="980" height="662" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceUse</text>
+
+    <rect class="group" x="30" y="40" width="540" height="240" rx="8"/>
+    <text class="group-label" x="44" y="58">TextRecognition/</text>
+    <rect class="box-added" x="44" y="68" width="512" height="44" rx="6"/>
+    <text x="54" y="86">RecognizedText</text>
+    <text class="caption" x="54" y="103">string, confidence, frame (screenshot pixels), location(orientation:)</text>
+    <rect class="box-added" x="44" y="120" width="512" height="58" rx="6"/>
+    <text x="54" y="138">TextRecognizing (package)</text>
+    <text class="caption" x="54" y="154">recognizeText(in: Screenshot, languages:)</text>
+    <text class="caption" x="54" y="169">async throws -&gt; [RecognizedText]</text>
+    <rect class="box-added" x="44" y="186" width="512" height="44" rx="6"/>
+    <text x="54" y="204">VisionTextRecognizer</text>
+    <text class="caption" x="54" y="221">RecognizeTextRequest, .accurate, upscale x2 when short side &lt; 1000 px</text>
+    <rect class="box-added" x="44" y="238" width="512" height="30" rx="6"/>
+    <text x="54" y="257">Collection&lt;RecognizedText&gt;.matching(_:)</text>
+
+    <rect class="box-kept" x="596" y="68" width="380" height="70" rx="6"/>
+    <text x="606" y="88">Screenshot</text>
+    <rect class="box-added" x="610" y="98" width="352" height="30" rx="6"/>
+    <text x="620" y="117">recognizedText(languages:)</text>
+    <path class="arrow" d="M 610 113 L 583 113 L 583 208 L 556 208"/>
+
+    <rect class="box-changed" x="30" y="296" width="540" height="332" rx="6"/>
+    <text x="40" y="316">InputSession</text>
+    <rect class="box-added" x="44" y="326" width="512" height="40" rx="6"/>
+    <text x="54" y="342">textRecognizer: any TextRecognizing</text>
+    <text class="caption" x="54" y="358">injected; Vision by default</text>
+    <rect class="box-added" x="44" y="372" width="512" height="40" rx="6"/>
+    <text x="54" y="388">locateText(_:languages:)</text>
+    <text class="caption" x="54" y="404">screenshot() -&gt; recognize -&gt; matching -&gt; exactly one</text>
+    <rect class="box-added" x="44" y="418" width="512" height="40" rx="6"/>
+    <text x="54" y="434">waitForText / waitForTextToDisappear</text>
+    <text class="caption" x="54" y="450">loop until found / gone or timeout</text>
+    <rect class="box-changed" x="44" y="464" width="512" height="154" rx="6"/>
+    <text x="54" y="482">paste(_:options:) -&gt; PasteOutcome</text>
+    <rect class="box-added" x="58" y="490" width="492" height="36" rx="5"/>
+    <text class="caption" x="64" y="504">.restoringPasteboard: DevicectlClient.transferPasteboardToHost(named:)</text>
+    <text class="caption" x="64" y="519">before copy</text>
+    <rect class="box-added" x="58" y="532" width="492" height="36" rx="5"/>
+    <text class="caption" x="64" y="546">.allowingPrompt / .restoringPasteboard:</text>
+    <text class="caption" x="64" y="561">screenshot -&gt; recognize -&gt; tap Allow</text>
+    <rect class="box-added" x="58" y="574" width="492" height="36" rx="5"/>
+    <text class="caption" x="64" y="588">.restoringPasteboard: DevicectlClient.transferPasteboardFromHost(named:)</text>
+    <text class="caption" x="64" y="603">-&gt; SavedPasteboard.release()</text>
+    <path class="arrow arrow-weak" d="M 44 346 L 20 346 L 20 149 L 44 149"/>
+
+    <rect class="box-kept" x="596" y="470" width="380" height="126" rx="6"/>
+    <text x="606" y="490">DevicectlClient</text>
+    <rect class="box-added" x="610" y="500" width="352" height="40" rx="6"/>
+    <text x="620" y="516">transferPasteboardToHost(named:ofDevice:)</text>
+    <text class="caption" x="620" y="532">devicectl device pasteboard transfer from</text>
+    <rect class="box-added" x="610" y="546" width="352" height="40" rx="6"/>
+    <text x="620" y="562">transferPasteboardFromHost(named:ofDevice:)</text>
+    <text class="caption" x="620" y="578">devicectl device pasteboard transfer to</text>
+    <rect class="box-added" x="596" y="612" width="380" height="40" rx="6"/>
+    <text x="606" y="630">SavedPasteboard</text>
+    <text class="caption" x="606" y="645">release()</text>
+    <path class="arrow" d="M 550 506 L 610 520"/>
+    <path class="arrow" d="M 550 584 L 610 566"/>
+    <path class="arrow" d="M 550 602 L 596 632"/>
+
+    <rect class="group" x="10" y="690" width="980" height="190" rx="10"/>
+    <text class="group-label" x="22" y="710">DeviceUseCommand</text>
+    <rect class="box-added" x="24" y="722" width="470" height="44" rx="6"/>
+    <text x="34" y="740">FindTextCommand</text>
+    <text class="caption" x="34" y="757">find-text [&lt;text&gt;]</text>
+    <rect class="box-added" x="506" y="722" width="470" height="44" rx="6"/>
+    <text x="516" y="740">WaitForTextCommand</text>
+    <text class="caption" x="516" y="757">wait-for-text &lt;text&gt; [--timeout] [--gone]</text>
+    <rect class="box-changed" x="24" y="774" width="470" height="44" rx="6"/>
+    <text x="34" y="792">Tap / DoubleTap / LongPress</text>
+    <text class="caption" x="34" y="809">TargetArguments: &lt;x&gt; &lt;y&gt; | --text &lt;text&gt;</text>
+    <rect class="box-changed" x="506" y="774" width="470" height="44" rx="6"/>
+    <text x="516" y="792">PasteCommand</text>
+    <text class="caption" x="516" y="809">--allow-prompt, --restore-pasteboard</text>
+    <rect class="box-kept" x="24" y="826" width="470" height="42" rx="6"/>
+    <text x="34" y="851">ScriptStepParser</text>
+    <rect class="box-added" x="200" y="834" width="282" height="26" rx="5"/>
+    <text x="210" y="851">find-text, wait-for-text</text>
+  </svg>
+  </div>
+  <p class="figure-caption">实线箭头是调用；虚线箭头是注入的依赖（<code>InputSession</code> 持有一个 <code>TextRecognizing</code>，默认是 Vision 实现）。不变的类型里画出的是这次新增的成员。</p>
+
+  <h3>带两个选项的粘贴流程</h3>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>两个选项新增的步骤</li>
+    <li><i class="swatch swatch-kept"></i>原有的粘贴步骤</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 600" role="img" aria-label="Paste flow with --allow-prompt and --restore-pasteboard">
+    <rect class="group" x="10" y="10" width="980" height="580" rx="10"/>
+    <text class="group-label" x="22" y="32">device-use paste "你好" --allow-prompt --restore-pasteboard</text>
+
+    <rect class="box-added" x="200" y="50" width="560" height="44" rx="6"/>
+    <text x="212" y="68">transfer from --host-pasteboard &lt;saved name&gt; --data-policy all-resolved</text>
+    <text class="caption" x="212" y="85">save the device pasteboard</text>
+    <path class="arrow" d="M 480 94 L 480 112"/>
+    <rect class="box-kept" x="200" y="114" width="560" height="30" rx="6"/>
+    <text x="212" y="134">devicectl pasteboard copy "你好"</text>
+    <path class="arrow" d="M 480 144 L 480 162"/>
+    <rect class="box-kept" x="200" y="164" width="560" height="30" rx="6"/>
+    <text x="212" y="184">Command-V (remote HID) + barrier</text>
+    <path class="arrow" d="M 480 194 L 480 212"/>
+    <rect class="box-added" x="200" y="214" width="560" height="30" rx="6"/>
+    <text x="212" y="234">sleep 0.5 -&gt; screenshot -&gt; recognize</text>
+    <path class="arrow" d="M 480 244 L 480 262"/>
+
+    <polygon class="box-added" points="480,264 680,300 480,336 280,300"/>
+    <text x="480" y="304" text-anchor="middle">a line contains "dtpasteboardd"?</text>
+    <path class="arrow" d="M 280 300 L 242 300"/>
+    <text class="caption" x="248" y="292">no</text>
+    <rect class="box-added" x="40" y="285" width="200" height="30" rx="6"/>
+    <text x="52" y="305">(nothing to allow)</text>
+    <path class="arrow" d="M 480 336 L 480 364"/>
+    <text class="caption" x="488" y="356">yes</text>
+    <rect class="box-added" x="250" y="366" width="460" height="30" rx="6"/>
+    <text x="262" y="386">tap the line equal to a known Allow label -&gt; sleep 0.3</text>
+    <path class="arrow" d="M 480 396 L 480 412"/>
+    <path class="arrow" d="M 140 315 L 140 450 L 278 450"/>
+
+    <polygon class="box-added" points="480,414 680,450 480,486 280,450"/>
+    <text x="480" y="454" text-anchor="middle">prompt gone or allowed?</text>
+    <path class="arrow" d="M 680 450 L 698 450"/>
+    <text class="caption" x="682" y="442">no</text>
+    <rect class="box-added" x="700" y="428" width="282" height="44" rx="6"/>
+    <text x="712" y="446">keep the pasted text;</text>
+    <text x="712" y="463">report pasteboardRestored = false</text>
+    <path class="arrow" d="M 480 486 L 480 514"/>
+    <text class="caption" x="488" y="506">yes</text>
+    <rect class="box-added" x="200" y="516" width="560" height="44" rx="6"/>
+    <text x="212" y="534">transfer to --host-pasteboard &lt;saved name&gt; --data-policy all-resolved</text>
+    <text x="212" y="551">release the Mac pasteboard</text>
+  </svg>
+  </div>
+  <p class="figure-caption">只写 <code>--allow-prompt</code> 时没有保存与写回两步；只写 <code>--restore-pasteboard</code> 时同样检查确认框，但不点“允许”，框还在就不恢复。</p>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+  <p>无：命令行工具，没有界面布局。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Sources/DeviceUse/TextRecognition/RecognizedText.swift</code> · <code>RecognizedText</code></td><td><span class="tag tag-added">新增</span></td><td>文字、置信度、像素矩形、<code>location(orientation:)</code></td><td>识别结果</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/TextRecognition/TextRecognizer.swift</code> · <code>TextRecognizing</code>、<code>VisionTextRecognizer</code></td><td><span class="tag tag-added">新增</span></td><td>包内协议与 Vision 实现：语言、<code>.accurate</code>、短边小于 1000 像素放大 2 倍、坐标换回原图、排序</td><td>识别的唯一实现；测试可替换</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/TextRecognition/TextMatching.swift</code> · <code>Collection.matching(_:)</code></td><td><span class="tag tag-added">新增</span></td><td>去空白、不分大小写与全半角；整行优先，再包含</td><td>匹配规则</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/Screenshot.swift</code> · <code>Screenshot</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>recognizedText(languages:)</code></td><td>库的入口</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/DeviceUseError.swift</code> · <code>DeviceUseError.Code</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>textNotFound</code>、<code>multipleTextsMatched</code>、<code>textRecognitionFailed</code></td><td>新的失败种类</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/TextRecognitionTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>用 CoreText 现画的中英文图片验证识别与坐标；匹配规则</td><td>回归保护（不提交真机截图）</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>InputSession</code></td><td><span class="tag tag-changed">修改</span></td><td>注入识别器；<code>locateText</code>、<code>waitForText</code>、<code>waitForTextToDisappear</code></td><td>会话级找字与等待</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fakes/RecordingTextRecognizer.swift</code></td><td><span class="tag tag-added">新增</span></td><td>按调用次序返回预设的识别结果</td><td>测试替身</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fixtures/InputSessionFixtures.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>InputSession.recording(...)</code> 可传识别器替身</td><td>同上</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/InputSessionTextTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>唯一命中、未找到、多处命中、等待出现与消失、超时</td><td>回归保护</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/TextCommands.swift</code> · <code>FindTextCommand</code>、<code>WaitForTextCommand</code></td><td><span class="tag tag-added">新增</span></td><td>两个子命令</td><td>命令行入口</td><td class="numeric">3、5</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Options.swift</code> · <code>TextRecognitionOptions</code>、<code>TargetArguments</code></td><td><span class="tag tag-added">新增</span></td><td><code>--language</code>；<code>&lt;x&gt; &lt;y&gt;</code> 与 <code>--text</code> 二选一</td><td>三个点击命令共用</td><td class="numeric">3、4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/TouchCommands.swift</code> · <code>TapCommand</code>、<code>DoubleTapCommand</code>、<code>LongPressCommand</code></td><td><span class="tag tag-changed">修改</span></td><td>改用 <code>TargetArguments</code></td><td>支持 <code>--text</code></td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code>、<code>Script/InputScript.swift</code> · <code>ScriptStepParser</code></td><td><span class="tag tag-changed">修改</span></td><td>注册 <code>find-text</code>、<code>wait-for-text</code></td><td>命令行与脚本可用</td><td class="numeric">3、5</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/TextCommandTests.swift</code>、<code>CommandLineParsingTests.swift</code>、<code>InputScriptParsingTests.swift</code></td><td><span class="tag tag-added">新增</span> <span class="tag tag-changed">修改</span></td><td>输出、二选一校验、横屏未写方向、脚本步骤</td><td>回归保护</td><td class="numeric">3–5</td></tr>
+      <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>PasteOptions</code>、<code>PasteOutcome</code>、<code>paste(_:options:)</code></td><td><span class="tag tag-added">新增</span> <span class="tag tag-changed">修改</span></td><td>确认框检测与点击；保存与恢复剪贴板</td><td>粘贴的两个可选项</td><td class="numeric">6、7</td></tr>
+      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>DevicectlClient</code></td><td><span class="tag tag-changed">修改</span></td><td>新增 <code>transferPasteboardToHost(named:ofDevice:)</code>、<code>transferPasteboardFromHost(named:ofDevice:)</code></td><td>包装 <code>pasteboard transfer</code></td><td class="numeric">7</td></tr>
+      <tr><td><code>Sources/DeviceUse/Pasteboard/SavedPasteboard.swift</code> · <code>SavedPasteboard</code></td><td><span class="tag tag-added">新增</span></td><td>专用 Mac 剪贴板的名字与释放（<code>NSPasteboard.releaseGlobally()</code>）</td><td>不碰 Mac 自己的剪贴板、用完即删</td><td class="numeric">7</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/KeyboardCommands.swift</code> · <code>PasteCommand</code></td><td><span class="tag tag-changed">修改</span></td><td><code>--allow-prompt</code>、<code>--restore-pasteboard</code> 与输出</td><td>命令行入口</td><td class="numeric">6、7</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/InputSessionPasteTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>有框点允许、框在却找不到按钮、恢复的先后顺序、框在时不恢复</td><td>回归保护</td><td class="numeric">6、7</td></tr>
+      <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“截图找字”一节；“粘贴可能先弹出系统的粘贴确认框”改写；<code>run</code> 一节举 <code>wait-for-text</code> 的例子</td><td>文档与代码同批</td><td class="numeric">8</td></tr>
+      <tr><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>记 Vision 的取舍（语言顺序、放大、冷启动）与剪贴板走 <code>transfer</code> 而非私有接口</td><td>维护者要知道为什么</td><td class="numeric">8</td></tr>
+      <tr><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新增“截图找字（text recognition）”条目</td><td>新术语</td><td class="numeric">8</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>命令概览与示例</td><td>同上</td><td class="numeric">8</td></tr>
+      <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>有文字的目标优先 <code>tap --text</code>；脚本用 <code>wait-for-text</code>；粘贴建议带两个选项；新错误码与冷启动</td><td>agent 用法改变</td><td class="numeric">8</td></tr>
+      <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>两份 <code>version</code> 同时升</td><td>skill 改了</td><td class="numeric">8</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>version</code> 升一个次版本（落地时以 <code>main</code> 上的版本为准）</td><td>skill 要用新命令</td><td class="numeric">8</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary>公开 API：识别结果、匹配、会话里的找字与等待、粘贴选项、错误码</summary>
+    <div class="details-body">
+<pre><code>/// One line of text recognized on a screenshot.
+public struct RecognizedText: Hashable, Sendable {
+    /// The text as recognized.
+    public var string: String
+    /// How sure the recognizer is, from 0 to 1.
+    public var confidence: Double
+    /// Where the line is on the screenshot, in its pixels, from the top-left corner.
+    public var frame: CGRect
+
+    /// The middle of the line as an input location, for a screenshot taken in `orientation`.
+    public func location(orientation: ScreenOrientation = .portrait) -&gt; ScreenLocation
+}
+
+extension Collection&lt;RecognizedText&gt; {
+    /// The lines that read `text`: those equal to it if there are any, otherwise those containing it.
+    /// Whitespace is ignored, and so are letter case and character width.
+    public func matching(_ text: String) -&gt; [RecognizedText]
+}
+
+/// The languages text recognition tries, in order. Chinese comes first: with English first, Vision
+/// misses Chinese lines; with Chinese first it still reads Latin text.
+public enum TextRecognitionLanguages {
+    public static let standard: [Locale.Language]   // zh-Hans, zh-Hant, ja-JP, ko-KR, en-US
+}
+
+extension Screenshot {
+    /// Recognizes the lines of text on the screenshot, top to bottom and left to right.
+    public func recognizedText(languages: [Locale.Language] = TextRecognitionLanguages.standard) async throws -&gt; [RecognizedText]
+}
+
+package protocol TextRecognizing: Sendable {
+    func recognizeText(in screenshot: Screenshot, languages: [Locale.Language]) async throws -&gt; [RecognizedText]
+}
+
+extension InputSession {
+    /// Takes a screenshot and returns the one line that reads `text`.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it,
+    ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do.
+    public func locateText(_ text: String, languages: [Locale.Language] = TextRecognitionLanguages.standard) async throws -&gt; RecognizedText
+
+    /// Takes screenshots until one line reads `text`, at least once and until `timeout` has passed.
+    public func waitForText(_ text: String, timeout: Duration = .seconds(10), languages: [Locale.Language] = TextRecognitionLanguages.standard) async throws -&gt; RecognizedText
+
+    /// Takes screenshots until no line reads `text`, at least once and until `timeout` has passed.
+    public func waitForTextToDisappear(_ text: String, timeout: Duration = .seconds(10), languages: [Locale.Language] = TextRecognitionLanguages.standard) async throws
+}
+
+/// What `paste(_:options:)` does besides pasting.
+public struct PasteOptions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int)
+    /// After pasting, recognize the system's “Allow Paste” prompt and tap Allow.
+    public static let allowingPrompt: PasteOptions
+    /// Save the device pasteboard before pasting and write it back afterwards, unless a paste prompt is
+    /// still waiting.
+    public static let restoringPasteboard: PasteOptions
+}
+
+/// What happened around a paste.
+public struct PasteOutcome: Hashable, Sendable {
+    /// The system asked whether the app may paste.
+    public var promptAppeared: Bool
+    /// The prompt appeared and device-use tapped Allow.
+    public var promptAllowed: Bool
+    /// The pasteboard holds what it held before the paste again.
+    public var pasteboardRestored: Bool
+}
+
+extension InputSession {
+    @discardableResult
+    public func paste(_ text: String, options: PasteOptions = []) async throws -&gt; PasteOutcome
+}
+
+extension DeviceUseError.Code {
+    /// No recognized text on the screen reads the requested text, or it did not appear (or go away) in time.
+    public static let textNotFound: Code
+    /// Several lines on the screen read the requested text.
+    public static let multipleTextsMatched: Code
+    /// Vision could not recognize text on the screenshot.
+    public static let textRecognitionFailed: Code
+}</code></pre>
+    </div>
+  </details>
+  <details>
+    <summary>横屏检查、确认框的认法、专用 Mac 剪贴板</summary>
+    <div class="details-body">
+      <p><code>locateText</code> 在库里不检查横屏，方向由调用方在 <code>location(orientation:)</code> 时给出。命令行要先截图才知道是不是横屏，此时已经连上设备、不能再报用法错误（退出码 64），所以截图宽大于高而 <code>--orientation</code> 是 <code>portrait</code> 时报 <code>locationOutOfBounds</code>（退出码 1），说明写 <code>The screenshot is landscape (1792 × 828); pass --orientation landscape-left or landscape-right.</code>，什么都不点。</p>
+      <p>已知的“允许”按钮文字（整行匹配）：<code>Allow Paste</code>、<code>允许粘贴</code>，以及【推测】<code>允許貼上</code>、<code>ペーストを許可</code>、<code>붙여넣기 허용</code>。认出确认框的依据是任一行含 <code>dtpasteboardd</code>。</p>
+      <p>专用 Mac 剪贴板的名字：<code>com.mxiris.device-use.saved-pasteboard.&lt;UUID&gt;</code>，恢复后或任何一步失败时都 <code>releaseGlobally()</code>。</p>
+    </div>
+  </details>
+  <details>
+    <summary>命令行输出举例</summary>
+    <div class="details-body">
+<pre><code>$ device-use find-text --device &lt;udid&gt;
+"罗湖区"        pixel (154, 191)    121 × 33   confidence 0.30
+"设置"          pixel (126, 1117)    52 × 28   confidence 1.00
+…
+Found 31 lines of text on JH's Test iPhone.
+
+$ device-use tap --text 设置 --device &lt;udid&gt;
+Tapped "设置" at pixel (126.0, 1117.0) on JH's Test iPhone.
+
+$ device-use paste "你好" --allow-prompt --restore-pasteboard --device &lt;udid&gt;
+Pasted 2 characters, allowed the paste prompt and restored the pasteboard on JH's Test iPhone.</code></pre>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <details>
+    <summary>点哪里只能看图估，脚本不能等界面，粘贴有两处手工活</summary>
+    <div class="details-body">
+      <ul>
+        <li><strong>点哪里只能看图估。</strong> device-use 读不了界面层级（0004 的探针证实 Xcode 读界面的通道不对第三方进程开放），agent 只能从截图估坐标。skill 记着一次在缩小图上估坐标、把对话框按钮点偏了约 100 像素的事故；新机型截图更大（iPhone 16 Pro 1206 × 2622），模型看到的往往是缩小后的图，估出的坐标按比例偏。</li>
+        <li><strong>脚本不能等界面。</strong> <code>run</code> 只能用固定的 <code>wait</code> 猜加载要多久（0003 的非目标：脚本不读屏幕），猜短了后面全错，猜长了白等；skill 因此让 agent 在不确定处把脚本拆开、中间截图。</li>
+        <li><strong>粘贴有两处手工活。</strong> 每次 <code>paste</code> 后都要截图看有没有“允许粘贴”确认框、有就自己算坐标点掉（<code>SKILL.md</code> 第 4 节）；粘贴还会覆盖设备主人的剪贴板，skill 只能叮嘱“不必要别粘贴”。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="research">
+  <h2>前期调研</h2>
+  <details>
+    <summary>现状代码</summary>
+    <div class="details-body">
+      <ul>
+        <li><code>Sources/DeviceUse/InputSession.swift</code>：<code>screenshot()</code> 经 devicectl 截全分辨率 PNG；<code>paste(_:)</code> 先 <code>devicectl.copyToPasteboard</code> 再发 Command-V。</li>
+        <li><code>Sources/DeviceUseCommand/Options.swift</code>：<code>LocationArguments</code> 的 <code>x</code>、<code>y</code> 是必填位置参数，<code>tap</code>、<code>double-tap</code>、<code>long-press</code>、<code>pinch</code>、<code>rotate</code> 共用。</li>
+        <li><code>Sources/DeviceUse/DeviceUseError.swift</code>：错误码是 struct 加静态成员，注明会新增、不要穷举。</li>
+        <li><code>Package.swift</code>：<code>platforms: [.macOS(.v15)]</code>，Vision 的 Swift API <code>RecognizeTextRequest</code> 自 macOS 15 可用。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>Vision 文字识别</summary>
+    <div class="details-body">
+      <p><code>RecognizeTextRequest</code>（Swift 原生接口），<code>recognitionLevel</code> 有 <code>.accurate</code> 与 <code>.fast</code>，<code>recognitionLanguages</code> 是有序的 <code>[Locale.Language]</code>，结果是带 <code>boundingBox</code>（归一化、原点在左下）与 <code>topCandidates(_:)</code> 的 <code>RecognizedTextObservation</code>；<code>boundingBox.toImageCoordinates(_:origin:)</code> 换成像素。</p>
+    </div>
+  </details>
+  <details>
+    <summary>小实验：Vision 能不能认准 iOS 界面上的中英文，要多久</summary>
+    <div class="details-body">
+      <p>做法：经用户同意在 iPhone 11（iOS 27.2.1，828 × 1792）上截一张主屏幕（不发输入），用最小的 Swift 程序按不同设置识别。结论：</p>
+      <ul>
+        <li>只设英文（默认）时中文全部认不出，31 处文字只得到 13 处、大多是乱码；</li>
+        <li>语言顺序要中文在前：<code>zh-Hans, zh-Hant, ja-JP, ko-KR, en-US</code> 认出 31 处，App 名称全对，“FaceTime通话”“App Store”这类中英混排也对；<code>en-US, zh-Hans</code> 反而只有 13 处；<code>automaticallyDetectsLanguage</code> 认出 31 处，但把“FaceTime通话”认成“FaceTime i E”；</li>
+        <li><code>.fast</code> 只认出 2 处，不可用；</li>
+        <li>原图上“播客”被认成“描各”（置信度 0.3）；放大 2 倍后认对、“设置”的置信度从 0.5 升到 1.0，但多出“1124”“00”等几处杂字；</li>
+        <li>中心点坐标与图上文字的位置一致（“设置”(126, 1117)、“App Store”(509, 1115)）；</li>
+        <li>耗时：每次 0.31–0.52 秒；<strong>进程第一次识别用了 59 秒</strong>（之后新起的进程都不到 0.6 秒），推测是系统第一次加载识别模型。</li>
+        <li>证据：<code>./ocr screen-1.png accurate zh-Hans,zh-Hant,ja-JP,ko-KR,en-US</code> → <code>31 observations in 0.416786875 seconds</code>；第一次 <code>./ocr screen-1.png accurate</code> → <code>14 observations in 59.27773920799999 seconds</code>。实验在 <code>/tmp/spikes/vision-ocr/</code>，与项目代码无关，没有开分支。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>“允许粘贴”确认框</summary>
+    <div class="details-body">
+      <p>标题是““&lt;App&gt;”想从“dtpasteboardd”粘贴”，按钮“允许粘贴”与“不允许粘贴”（使用指南“粘贴可能先弹出系统的粘贴确认框”；英文界面是 “Allow Paste” / “Don't Allow Paste”，见 skill 第 4 节）。<code>dtpasteboardd</code> 是 devicectl 写剪贴板经过的服务名，不随语言变化，可以用来认出这个框。繁中、日、韩的按钮文字【推测】为“允許貼上”“ペーストを許可”“붙여넣기 허용”，没有在真机上看到过。</p>
+    </div>
+  </details>
+  <details>
+    <summary>剪贴板的保存与恢复</summary>
+    <div class="details-body">
+      <ul>
+        <li>私有接口（用户要求先查）：CoreDevice 689.2 的 <code>PasteboardProtocol</code> 有 <code>snapshot(ofPasteboardNamed:dataPolicy:)</code> 与 <code>write(_:toPasteboardNamed:)</code>；快照类型 <code>CoreDeviceUtilities.PasteboardSnapshot</code> 含全部 <code>items</code>，每项有按顺序的 <code>types</code> 与每种类型的数据，另有 <code>changeCount</code> 等元数据（<code>/Volumes/RE/CoreDevice/689.2/CoreDeviceUtilities/SwiftInterfaces/CoreDeviceUtilities.swiftinterface</code> 第 13903–14090 行）。它的修饰名模块是 <code>CoreDeviceUtilities</code>（<code>nm</code> 见 <code>_$s19CoreDeviceUtilities18PasteboardSnapshotVN</code>），与现有桩里声明在 <code>CoreDevice</code> 下的 HID 类型不同，直接调用要再加一个桩模块。</li>
+        <li><strong><code>devicectl</code> 已经公开了同一能力</strong>：<code>devicectl device pasteboard transfer from</code> 把设备剪贴板的全部项目与类型写到 Mac 上的一个剪贴板，<code>transfer to</code> 反向写回；两者都有 <code>--host-pasteboard &lt;name&gt;</code>（默认 <code>general</code>）与 <code>--data-policy all-resolved</code>（立即取全部数据），帮助原文 “All items and their associated types are transferred”。写到一个专用名字的 Mac 剪贴板，就不碰 Mac 自己的剪贴板。所以不需要私有接口。</li>
+        <li><code>devicectl device pasteboard paste</code> 一次只能读一种类型的一项，<code>copy</code> 的多个 <code>--file</code> 只能共用一个 <code>--type</code>，用它们恢复会丢掉图片与多项内容——这是最初判断“恢复不全”的原因。</li>
+        <li>没有办法知道 App 什么时候读了剪贴板：<code>changeCount</code> 只在写入时变，读不会变。弹出确认框时 App 要等用户点“允许”才读，此时先恢复会让 App 粘进旧内容。</li>
+        <li>【推测】CoreDevice 有 <code>restrictedTransmissionTypes</code>、<code>confidentialTransmissionTypes</code> 与默认值 <code>pasteboardSyncConfidentialItems</code>，标为机密的内容（如密码管理器复制的密码）可能不被传输；恢复后的内容来源变成 <code>dtpasteboardd</code>，设备主人之后在别的 App 里粘贴可能也会看到确认框。都在 C2 核实。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性（source compatibility）</h3>
+  <p>纯新增：<code>paste(_:)</code> 变成带默认参数的 <code>paste(_:options:)</code> 并返回 <code>@discardableResult</code> 的结果，原调用照常编译；<code>Code</code> 新增静态成员，文档早已说明不要穷举。命令行的 <code>tap</code>、<code>double-tap</code>、<code>long-press</code> 照旧接受 <code>&lt;x&gt; &lt;y&gt;</code>。</p>
+  <h3>下游影响</h3>
+  <ul>
+    <li>本仓库：<code>DeviceUse</code> 新增 Vision 与 AppKit（<code>NSPasteboard</code>）依赖，<code>DeviceUseCommand</code> 及其测试；<code>TestingSupport</code> 新增识别器替身。</li>
+    <li>agent 插件：skill 的循环、脚本与粘贴建议都改变，要更新插件。</li>
+    <li>已知下游仓库：无。</li>
+  </ul>
+  <h3>文档与示例（条件项）</h3>
+  <p>release note 写一句：第一次文字识别可能要约一分钟（系统加载识别模型），之后每次约半秒。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <details>
+    <summary>1. 识别与匹配 —— 改动地图第 1–6 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：无</li>
+        <li>行为：
+          <ul>
+            <li><code>recognizesChineseAndEnglishOnARenderedImage</code></li>
+            <li><code>frameIsInScreenshotPixelsFromTheTopLeft</code></li>
+            <li><code>smallScreenshotsAreUpscaledAndFramesMappedBack</code></li>
+            <li><code>linesAreSortedTopToBottomLeftToRight</code></li>
+            <li><code>exactLineBeatsContainingLine</code></li>
+            <li><code>matchingIgnoresWhitespaceCaseAndWidth</code></li>
+            <li><code>locationAppliesTheScreenshotOrientation</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>queued-build swift test --filter TextRecognitionTests</code> → 退出码 0；再用实验截图 <code>/tmp/spikes/vision-ocr/screen-1.png</code> 跑一次库函数（临时测试代码，不提交），App 名称全部认出</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>2. 会话里的找字与等待 —— 第 7–10 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 1</li>
+        <li>行为：
+          <ul>
+            <li><code>locateTextReturnsTheOnlyMatch</code></li>
+            <li><code>locateTextThrowsTextNotFound</code></li>
+            <li><code>locateTextThrowsMultipleTextsMatchedListingEachLine</code></li>
+            <li><code>waitForTextRetriesUntilItAppears</code></li>
+            <li><code>waitForTextTriesAtLeastOnceEvenWithZeroTimeout</code></li>
+            <li><code>waitForTextToDisappearReturnsOnceGone</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>queued-build swift test --filter InputSessionTextTests</code> → 退出码 0（只有单元测试）</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>3. <code>find-text</code> —— 第 11、12、14、15 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 2</li>
+        <li>行为：
+          <ul>
+            <li><code>findTextListsEveryLine</code></li>
+            <li><code>findTextWithTextListsOnlyMatches</code></li>
+            <li><code>findTextWithoutMatchExitsWithTextNotFound</code></li>
+            <li><code>findTextSavesTheScreenshotItRead</code></li>
+            <li><code>languageOptionReplacesTheList</code></li>
+          </ul>
+        </li>
+        <li>验收：真机、不发输入：<code>device-use find-text --device &lt;udid&gt;</code> → 退出码 0，主屏幕的 App 名称都在列表里；<code>device-use find-text 设置 --device &lt;udid&gt; --json</code> → 一条结果，中心在设置图标下方的文字上</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>4. <code>tap</code>、<code>double-tap</code>、<code>long-press</code> 的 <code>--text</code> —— 第 12、13、15 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 3</li>
+        <li>行为：
+          <ul>
+            <li><code>textAndCoordinatesTogetherIsAUsageError</code></li>
+            <li><code>neitherTextNorCoordinatesIsAUsageError</code></li>
+            <li><code>tapTextTouchesTheMiddleOfTheLine</code></li>
+            <li><code>landscapeScreenshotWithoutOrientationIsRejected</code></li>
+            <li><code>scriptLineCanTapText</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>device-use tap 1 2 --text x</code> → 退出码 64；单元测试覆盖点击位置（真机见 C1）</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>5. <code>wait-for-text</code> —— 第 11、14、15 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 2</li>
+        <li>行为：
+          <ul>
+            <li><code>waitForTextReportsHowLongItTook</code></li>
+            <li><code>waitForTextTimesOutWithTextNotFound</code></li>
+            <li><code>goneWaitsForTheTextToDisappear</code></li>
+            <li><code>waitForTextIsAScriptStep</code></li>
+          </ul>
+        </li>
+        <li>验收：真机、不发输入（主屏幕）：<code>device-use wait-for-text 设置 --timeout 5 --device &lt;udid&gt;</code> → 退出码 0；<code>device-use wait-for-text 不存在的文字 --timeout 3 --device &lt;udid&gt;</code> → 退出码 1、<code>textNotFound</code>，耗时不少于 3 秒</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>C1. 检查点：真机上按文字点击与等待</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 3–5。<strong>要往真机发输入，实现时先征得用户同意。</strong></li>
+        <li>验收：<code>device-use run --device &lt;udid&gt;</code> 跑 <code>button home</code> / <code>tap --text 设置</code> / <code>wait-for-text 通用 --timeout 5</code> / <code>button home</code> 四行 → 退出码 0，第三步给出“通用”的位置</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>6. <code>paste --allow-prompt</code> —— 第 16、19、20 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 2</li>
+        <li>行为：
+          <ul>
+            <li><code>promptIsRecognizedByDtpasteboardd</code></li>
+            <li><code>allowTapsTheExactAllowLabelNotDontAllow</code></li>
+            <li><code>promptWithoutKnownLabelThrowsAfterPasting</code></li>
+            <li><code>noPromptMeansNothingIsTapped</code></li>
+          </ul>
+        </li>
+        <li>验收：单元测试（识别器替身给出确认框的几行）；真机见 C2</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>7. <code>paste --restore-pasteboard</code> —— 第 16–20 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 6</li>
+        <li>行为：
+          <ul>
+            <li><code>pasteboardIsSavedBeforeTheTextIsWritten</code></li>
+            <li><code>pasteboardIsRestoredAfterAnAllowedPrompt</code></li>
+            <li><code>pasteboardIsNotRestoredWhilePromptWaits</code></li>
+            <li><code>savedMacPasteboardIsReleasedEvenWhenAStepFails</code></li>
+          </ul>
+        </li>
+        <li>验收：单元测试（devicectl 替身记录调用顺序）；真机见 C2</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>C2. 检查点：真机上的粘贴确认框与剪贴板恢复</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：步骤 6、7。<strong>要往真机发输入并改动设备剪贴板，实现时先征得用户同意。</strong></li>
+        <li>验收：先用 <code>devicectl device pasteboard transfer to</code> 从一个准备好的 Mac 剪贴板给设备放一段文字加一张图片，<code>devicectl device pasteboard info</code> 记下项目与类型；在备忘录的新备忘录里 <code>paste "你好" --allow-prompt --restore-pasteboard</code> → 截图里出现“你好”，输出说明遇到并点掉了确认框；再 <code>pasteboard info</code> → 与先前的项目与类型相同。另试一次不写 <code>--allow-prompt</code> 只写 <code>--restore-pasteboard</code>，确认框在时输出说明没有恢复。核实机密类型与“恢复后来源变成 dtpasteboardd”两条推测。</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>8. 文档、skill 与版本 —— 第 21–27 行</summary>
+    <div class="details-body">
+      <ul>
+        <li>依赖：C1、C2</li>
+        <li>行为：
+          <ul>
+            <li>使用指南、实现说明、术语表、README、skill 与 troubleshooting 覆盖新命令、新选项、新错误码与冷启动</li>
+            <li>两份 <code>plugin.json</code> 的 <code>version</code> 相同且都升了</li>
+            <li>skill 的 preflight 版本等于 <code>device-use --version</code></li>
+          </ul>
+        </li>
+        <li>验收：<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 都通过；skill 的 description 少于 1024 个字符、不含尖括号；skill 里的命令对照 <code>--help</code> 核对过</li>
+        <li>证据：</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+  <p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+  <ul>
+    <li><strong>按序号挑选多处命中</strong>（<code>--index</code>）与<strong>按图标找</strong>：见非目标，有需求再加。</li>
+    <li><strong>@3x 机型上是否也需要放大</strong>：本次只在 @2x 的 iPhone 11 上做了实验；手边的 @3x 设备连上后再测，必要时调整阈值。</li>
+  </ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>7 条，最近一条：多处命中时报错，不按序号挑</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-15</td><td>Created as Draft</td><td>易用性评估时列出的改进之一：读不了界面层级，点哪里只能看图估，脚本也不能等界面</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>可选工序：用了带验收、做小实验，没用独立方案对比</td><td>小实验回答 Vision 认 iOS 界面文字准不准、要多久</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>默认语言中文在前，<code>.accurate</code>，短边小于 1000 像素放大 2 倍</td><td>小实验：英文在前认不出中文，自动检测会认错中英混排，<code>.fast</code> 几乎认不出；放大修正了“播客”</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td><code>paste</code> 自动点“允许粘贴”做成可选项 <code>--allow-prompt</code>（用户决定）</td><td>默认行为不变；需要时省掉 agent 一轮截图和算坐标</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>恢复剪贴板走 <code>devicectl pasteboard transfer</code>，不加私有接口</td><td>用户要求先看私有接口能否解决；私有的 <code>PasteboardSnapshot</code> 能做完整快照，但 <code>devicectl</code> 的 <code>transfer</code> 已经公开同一能力，写到专用名字的 Mac 剪贴板即可，不必再加一个桩模块</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>恢复剪贴板从“打开 URL 与卸载 App”提案移到这里</td><td>确认框还在时恢复会让 App 粘进旧内容，必须先靠找字确认没有框</td></tr>
+          <tr><td class="numeric">2026-12-15</td><td>多处命中时报错，不按序号挑</td><td>让调用方用坐标或更长的文字明确指定，避免点到错的那一处</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

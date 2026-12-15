@@ -13,3 +13,7 @@
 | [Evolutions/0003-run-script.md](Evolutions/0003-run-script.md) | 提案：`device-use run` 从脚本读多步输入，一次连接按序执行 |
 | [Evolutions/0004-self-contained-device-control.md](Evolutions/0004-self-contained-device-control.md) | 提案：截图、转方向、装与启动 App 都由 device-use 自己完成，补上双击、拖动与关键帧触摸；读界面经探针证实走不通，移进后续工作 |
 | [Evolutions/0005-rename-to-device-use.md](Evolutions/0005-rename-to-device-use.md) | 提案：项目、库、命令行、插件与 skill 从 device-input 改名为 device-use |
+| [Evolutions/draft-landscape-coordinates.md](Evolutions/draft-landscape-coordinates.md) | 草案：坐标命令加 `--orientation`，横屏截图上读的坐标由 device-use 换算成竖屏 |
+| [Evolutions/draft-screenshot-after-input.md](Evolutions/draft-screenshot-after-input.md) | 草案：发输入的命令加 `--screenshot`，动作后在同一连接里截图 |
+| [Evolutions/draft-open-url-and-uninstall.md](Evolutions/draft-open-url-and-uninstall.md) | 草案：新增 `open-url` 与 `uninstall` |
+| [Evolutions/draft-screen-text-recognition.md](Evolutions/draft-screen-text-recognition.md) | 草案：用 Vision 识别截图文字，`find-text`、`tap --text`、`wait-for-text`，`paste` 自动允许确认框与恢复剪贴板 |
