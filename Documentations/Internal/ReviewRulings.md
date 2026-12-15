@@ -10,3 +10,5 @@
 | 2026-12-15 | 提案网页版的状态与进度落后于 `.md` | `Documentations/Evolutions/draft-*.html` | 不修（按流程） | 提案流程规定状态变化与补证据不重新生成，正式收尾取号时按最终提案统一重新生成 |
 | 2026-12-15 | iPad 倒置（`portrait-upside-down`）而 App 跟着转时，`paste --allow-prompt` 按竖屏换算点“允许”会点到转了半圈的位置 | `Sources/DeviceUse/InputSession.swift` · `checkPastePrompt` | 不修（推测） | 库拿不到界面方向，截图在倒置时看起来仍是竖的；手边没有 iPad 验证；与横屏同理，以后有自动判断方向时一并解决 |
 | 2026-12-15 | 设备剪贴板为空时 `pasteboard transfer from/to` 可能失败，让 `--restore-pasteboard` 报错 | `Sources/DeviceUse/InputSession.swift` · `paste(_:options:)` | 疑似误报 | 2026-12-15 在 iPhone 11 上把空的 Mac 剪贴板写过去后设备仍有一项内容，构造不出空剪贴板；存、取都以退出码 0 结束 |
+| 2026-12-15 | Command-V 的 V 按下已送达、之后的事件发送失败时，粘贴可能已经发生，带恢复时却按“Nothing was pasted”写回 | `Sources/DeviceUse/InputSession.swift` · `paste(_:options:)` | 不修（推测） | 要求传输层送达一个事件后紧接着让下一个失败，没见过；区分它要按事件记录送达进度，代价与收益不相称 |
+| 2026-12-15 | `paste --restore-pasteboard` 被 Ctrl-C 杀掉时，专用 Mac 剪贴板不释放 | `Sources/DeviceUse/InputSession.swift` · `defer` | 不修，文档写明 | 进程被信号杀掉时 `defer` 不执行；那个剪贴板到注销时由系统清掉；实现说明已改掉“取消也会释放”的说法 |

@@ -597,7 +597,7 @@ public actor InputSession {
         if options.contains(.allowingPrompt) || savedPasteboard != nil {
             do {
                 outcome = try await checkPastePrompt(
-                    tappingAllow: options.contains(.allowingPrompt), readingTwice: savedPasteboard != nil)
+                    pasting: text, tappingAllow: options.contains(.allowingPrompt), readingTwice: savedPasteboard != nil)
             } catch let error as DeviceUseError {
                 let restoreNote = savedPasteboard == nil ? "" : " The device pasteboard was not restored and holds the pasted text."
                 throw DeviceUseError(
@@ -672,14 +672,14 @@ public actor InputSession {
     /// With `readingTwice`, a first reading without the prompt is followed by a second one
     /// ``pastePromptSecondReadingDelay`` later, and the prompt is taken to be absent only when neither
     /// shows it.
-    private func checkPastePrompt(tappingAllow: Bool, readingTwice: Bool) async throws -> PasteOutcome {
+    private func checkPastePrompt(pasting text: String, tappingAllow: Bool, readingTwice: Bool) async throws -> PasteOutcome {
         try await clock.sleep(for: Self.pastePromptDelay)
         var textOnScreen = try await readTextOnScreen()
-        if readingTwice, !Self.showsPastePrompt(textOnScreen) {
+        if readingTwice, !Self.showsPastePrompt(textOnScreen, pasting: text) {
             try await clock.sleep(for: Self.pastePromptSecondReadingDelay)
             textOnScreen = try await readTextOnScreen()
         }
-        guard Self.showsPastePrompt(textOnScreen) else {
+        guard Self.showsPastePrompt(textOnScreen, pasting: text) else {
             return PasteOutcome()
         }
         guard tappingAllow else {
@@ -708,9 +708,16 @@ public actor InputSession {
         return PasteOutcome(promptAppeared: true, promptAllowed: true)
     }
 
-    /// Whether a line of `textOnScreen` names the service of the paste prompt's title.
-    private static func showsPastePrompt(_ textOnScreen: TextOnScreen) -> Bool {
-        !textOnScreen.lines.matching(pastePromptMarker).isEmpty
+    /// Whether a line of `textOnScreen` names the service of the paste prompt's title. When the pasted
+    /// `text` names it too, it may be that text on the screen, so only an Allow button proves the prompt.
+    private static func showsPastePrompt(_ textOnScreen: TextOnScreen, pasting text: String) -> Bool {
+        guard !textOnScreen.lines.matching(pastePromptMarker).isEmpty else {
+            return false
+        }
+        guard text.range(of: pastePromptMarker, options: [.caseInsensitive, .widthInsensitive]) != nil else {
+            return true
+        }
+        return !textOnScreen.lines.matchingExactly(anyOf: pastePromptAllowLabels).isEmpty
     }
 
     /// Presses one key while holding the modifiers, as for a keyboard shortcut.

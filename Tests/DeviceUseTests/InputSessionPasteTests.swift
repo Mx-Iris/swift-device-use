@@ -239,6 +239,24 @@ struct InputSessionPastePromptTests {
         #expect(transport.takeEvents() == Self.commandVEvents)
     }
 
+    @Test("pasted text that names dtpasteboardd is not taken for the prompt when no Allow button shows")
+    func pastedTextNamingTheServiceIsNotThePrompt() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let pastedLine = RecognizedText(
+            string: "devicectl writes through dtpasteboardd", confidence: 1, frame: CGRect(x: 60, y: 300, width: 600, height: 36))
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: Self.pastingAndCapturing(),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.noteTitle, pastedLine]))
+
+        let outcome = try await session.paste("devicectl writes through dtpasteboardd", options: .allowingPrompt)
+
+        #expect(!outcome.promptAppeared)
+        #expect(transport.takeEvents() == Self.commandVEvents)
+    }
+
     @Test("a prompt on a landscape screenshot fails with locationOutOfBounds saying the text was sent, and nothing is tapped")
     func promptOnALandscapeScreenshotIsNotTapped() async throws {
         let clock = ImmediateClock()

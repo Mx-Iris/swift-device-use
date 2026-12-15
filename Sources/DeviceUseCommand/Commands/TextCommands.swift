@@ -204,7 +204,7 @@ struct RecognizedTextRecord: Encodable, Equatable {
     var width: Double
     var height: Double
     /// The middle of the line in the pixels of the native portrait screen, converted with `--orientation`;
-    /// `nil` (leaving the keys out) when the screenshot is portrait.
+    /// `nil` (leaving the keys out) when `--orientation` is `portrait`, the default.
     var portraitCenterX: Double?
     var portraitCenterY: Double?
 
