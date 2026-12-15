@@ -224,9 +224,9 @@ struct ScreenOrientationOption: ParsableArguments {
    - 验收：单元测试（识别器与 devicectl 替身给出横屏截图与角度）
    - 证据：`TextCommandTests`、`InputSessionPasteTests`、`ScreenshotCommandTests` 覆盖横屏下 `tap --text`、`find-text` 自动换算、横竖不一致等 1 秒重试一次再报错、横屏确认框读方向后被点掉、新横屏提示与 JSON 的 `orientation`；全部测试退出码 0。
 
-C1. **检查点：真机上不写方向也点得准** —— 依赖：步骤 2–4。**要往真机发输入，实现时先征得用户同意。**
+C1. **检查点：真机上不写方向也点得准**（已完成） —— 依赖：步骤 2–4。**要往真机发输入，实现时先征得用户同意。**
    - 验收：Safari 在 `landscape-left`：`screenshot` 后不带 `--orientation` 点地址栏 → 进入编辑；`landscape-right` 同样；一份脚本里 `orientation landscape-left` / `tap <横屏坐标>` / `orientation portrait` / `tap <竖屏坐标>` 都点中；`tap --text` 在横屏下不带方向点中；最后 `orientation portrait`、`button home`。
-   - 证据：
+   - 证据：iPhone 11、Safari：`landscape-left` 下不写方向 `tap 896 68` → `Tapped pixel (896.0, 68.0) in landscape-left`，地址栏进入编辑；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中（三张截图都出现完整网址），共 19.7 秒；最后竖屏、回主屏幕。退出地址栏编辑要结束 Safari，Esc 不起作用。
 
 5. **文档、skill 与版本** —— 第 14–19 行
    - 依赖：C1
