@@ -51,8 +51,6 @@
 |---|---|---|---|---|
 | `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `DevicectlClient` | 修改 | 新增 `openURL(_:ofDevice:)`、`uninstallApplication(bundleIdentifier:ofDevice:)`，都走 `runCheckingOutcome` | 包装 devicectl 命令 | 1 |
 | `Sources/DeviceUse/InputSession.swift` · `InputSession` | 修改 | 新增 `open(_:)`、`uninstallApplication(bundleIdentifier:)`（先查是否已装） | 库的公开 API | 1 |
-| `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `publicCommandName(of:)`、`runInstalledDevicectl` 的调试日志 | 修改 | 调试日志只公开命令名（如 `device process openURL`），其余参数标为私有 | 自审发现：完整 URL（可能带 token）与 `launch` 的环境变量会以明文进系统日志 | 自审 |
-| `Tests/DeviceUseTests/DevicectlClientTests.swift` | 修改 | `logsOnlyTheCommandNamePublicly` | 日志脱敏的回归保护 | 自审 |
 | `Tests/DeviceUseTests/InputSessionApplicationTests.swift` | 修改 | 参数、未安装、失败透传 | 回归保护 | 1 |
 | `Sources/DeviceUseCommand/Commands/ApplicationCommands.swift` · `OpenURLCommand`、`UninstallCommand` | 新增 | 两个子命令，`validate()` 检查 URL 的 scheme 与非空 bundle ID | 命令行入口 | 2 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | 注册两个子命令；`version` 升一个次版本（落地时以 `main` 上的版本为准） | 命令行入口；skill 要用新命令 | 2、3 |
@@ -63,6 +61,8 @@
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md` | 修改 | 命令表加两行；`uninstall` 只在用户要求时用；导航优先用深链；preflight 最低版本；description 提到打开 URL 与卸载 | agent 用法改变 | 3 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | 两份 `version` 同时升 | skill 改了 | 3 |
 | `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | skill 与 README 列出每个子命令与脚本步骤；description 少于 1024 个字符、不含尖括号；skill 不含预执行块 | description 已贴近上限，防止以后加命令时漏改或超长 | 3 |
+| `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `publicCommandName(of:)`、`runInstalledDevicectl` 的调试日志 | 修改 | 调试日志只公开命令名（如 `device process openURL`），其余参数标为私有 | 自审发现：完整 URL（可能带 token）与 `launch` 的环境变量会以明文进系统日志 | 自审 |
+| `Tests/DeviceUseTests/DevicectlClientTests.swift` | 修改 | `logsOnlyTheCommandNamePublicly` | 日志脱敏的回归保护 | 自审 |
 
 ## 架构图
 
@@ -147,7 +147,7 @@ struct UninstallCommand: AsyncParsableCommand, InputStep {
 
 ## 落地步骤
 
-1. **库：`open(_:)` 与 `uninstallApplication(bundleIdentifier:)`**（已完成） —— 改动地图第 1–4 行
+1. **库：`open(_:)` 与 `uninstallApplication(bundleIdentifier:)`**（已完成） —— 改动地图第 1–3 行
    - 依赖：无
    - 行为：
      - `openPassesTheURLToDevicectl`
@@ -157,7 +157,7 @@ struct UninstallCommand: AsyncParsableCommand, InputStep {
    - 验收：`queued-build swift test --filter InputSessionApplicationTests` → 退出码 0（只有单元测试）
    - 证据：`queued-build swift test --filter InputSessionApplicationTests` → 退出码 0（14 个测试，含新增的打开、卸载、未安装、devicectl 失败）。
 
-2. **命令行与脚本步骤**（已完成） —— 第 5–8 行
+2. **命令行与脚本步骤**（已完成） —— 第 4–7 行
    - 依赖：步骤 1
    - 行为：
      - `openURLWithoutSchemeIsAUsageError`
@@ -170,7 +170,7 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
    - 验收：`device-use open-url https://www.apple.com/cn/ --device <udid>` 后截图，Safari 在前台显示该页；`open-url maps://` 打开地图；`open-url nosuchscheme://x` → 退出码 1，记下 devicectl 的原文；`uninstall <用户指定的 App>` 后 `launch` 同一 bundle ID → `applicationNotFound`。记下 `openURL` 的 JSON `result` 结构。
    - 证据：iPhone 11：`open-url https://www.apple.com/cn/ --screenshot … --screenshot-delay 2` → 截图里 Safari 打开 apple.com.cn；`open-url maps://` → 地图在前台（“搜索地点或地址”）；`open-url nosuchscheme://x` → 退出码 1，`devicectlFailed`，devicectl 原文 `Unable to determine the default application for the specified URL. (… CoreDeviceError error 10007)`。`openURL` 的 JSON：`info.outcome` 为 `success`，`result` 有 `deviceIdentifier`、`process`（`processIdentifier`、`executable`、`auditToken`）与 `url`。卸载还没在真机上做，等用户指定要删的 App。
 
-3. **文档、skill 与版本**（已完成） —— 第 6、9–12 行
+3. **文档、skill 与版本**（已完成） —— 第 5、8–12 行
    - 依赖：C1（文档写真机上看到的报错）
    - 行为：
      - 使用指南、README、skill 写明两个命令与 `uninstall` 的使用约束
@@ -202,3 +202,4 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 | 2026-12-15 | `uninstall` 校验 bundle ID 非空；两个命令都带 `--screenshot`；库的日志只记 URL 的 scheme | 空 ID 在连接前就报用法错误；与其他步骤命令一致；URL 里可能带 token |
 | 2026-12-15 | skill 的 description 删去“the channel Xcode's Device Hub uses”，腾出位置写打开 URL 与卸载 | description 已到 1002 个字符，上限 1024；触发词都保留 |
 | 2026-12-15 | 自审第 1 轮：devicectl 的调试日志只公开命令名；改动地图去掉没改的 `RecordingDevicectl`（它本来就记录全部参数） | 完整 URL 与 `launch` 的环境变量原本以 `privacy: .public` 写进系统日志；回归测试 `logsOnlyTheCommandNamePublicly`；`host:port` 被当成 scheme、网页版过时两条记为不修 |
+| 2026-12-15 | 自审第 2 轮：改动地图里自审补的两行移到表尾，落地步骤的行号按新顺序改正 | 插行后步骤引用的行号错位 |
