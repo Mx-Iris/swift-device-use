@@ -62,6 +62,16 @@ struct DevicectlClientTests {
         ])
     }
 
+    @Test("the public part of devicectl's debug log is the command name, never a URL, path or environment")
+    func logsOnlyTheCommandNamePublicly() {
+        #expect(DevicectlClient.publicCommandName(of: ["device", "process", "openURL", "--device", "638B", "myapp://login?token=SECRET"])
+            == "device process openURL")
+        #expect(DevicectlClient.publicCommandName(of: [
+            "device", "process", "launch", "--device", "638B", "--environment-variables", #"{"API_TOKEN":"SECRET"}"#, "com.example.MyApp",
+        ]) == "device process launch")
+        #expect(DevicectlClient.publicCommandName(of: ["list", "devices"]) == "list devices")
+    }
+
     @Test("the orientation is read from and set through devicectl device orientation")
     func readsAndSetsTheOrientation() async throws {
         let devicectl = RecordingDevicectl { arguments in

@@ -51,7 +51,8 @@
 |---|---|---|---|---|
 | `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `DevicectlClient` | 修改 | 新增 `openURL(_:ofDevice:)`、`uninstallApplication(bundleIdentifier:ofDevice:)`，都走 `runCheckingOutcome` | 包装 devicectl 命令 | 1 |
 | `Sources/DeviceUse/InputSession.swift` · `InputSession` | 修改 | 新增 `open(_:)`、`uninstallApplication(bundleIdentifier:)`（先查是否已装） | 库的公开 API | 1 |
-| `Tests/TestingSupport/Fakes/RecordingDevicectl.swift` | 修改 | 记录两条新命令的参数 | 测试替身 | 1 |
+| `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `publicCommandName(of:)`、`runInstalledDevicectl` 的调试日志 | 修改 | 调试日志只公开命令名（如 `device process openURL`），其余参数标为私有 | 自审发现：完整 URL（可能带 token）与 `launch` 的环境变量会以明文进系统日志 | 自审 |
+| `Tests/DeviceUseTests/DevicectlClientTests.swift` | 修改 | `logsOnlyTheCommandNamePublicly` | 日志脱敏的回归保护 | 自审 |
 | `Tests/DeviceUseTests/InputSessionApplicationTests.swift` | 修改 | 参数、未安装、失败透传 | 回归保护 | 1 |
 | `Sources/DeviceUseCommand/Commands/ApplicationCommands.swift` · `OpenURLCommand`、`UninstallCommand` | 新增 | 两个子命令，`validate()` 检查 URL 的 scheme 与非空 bundle ID | 命令行入口 | 2 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | 注册两个子命令；`version` 升一个次版本（落地时以 `main` 上的版本为准） | 命令行入口；skill 要用新命令 | 2、3 |
@@ -200,3 +201,4 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 | 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都很小，一次读代码就能做完，省一个 subagent |
 | 2026-12-15 | `uninstall` 校验 bundle ID 非空；两个命令都带 `--screenshot`；库的日志只记 URL 的 scheme | 空 ID 在连接前就报用法错误；与其他步骤命令一致；URL 里可能带 token |
 | 2026-12-15 | skill 的 description 删去“the channel Xcode's Device Hub uses”，腾出位置写打开 URL 与卸载 | description 已到 1002 个字符，上限 1024；触发词都保留 |
+| 2026-12-15 | 自审第 1 轮：devicectl 的调试日志只公开命令名；改动地图去掉没改的 `RecordingDevicectl`（它本来就记录全部参数） | 完整 URL 与 `launch` 的环境变量原本以 `privacy: .public` 写进系统日志；回归测试 `logsOnlyTheCommandNamePublicly`；`host:port` 被当成 scheme、网页版过时两条记为不修 |

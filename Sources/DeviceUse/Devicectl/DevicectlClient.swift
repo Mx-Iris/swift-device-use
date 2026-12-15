@@ -191,6 +191,12 @@ package struct DevicectlClient: Sendable {
         return argumentsWithOutput
     }
 
+    /// The words of a devicectl command before its first option, such as "device process openURL": what the
+    /// debug log may show in the clear. URLs, paths, bundle identifiers and environments come after options.
+    package static func publicCommandName(of arguments: [String]) -> String {
+        arguments.prefix { argument in !argument.hasPrefix("-") }.joined(separator: " ")
+    }
+
     private static func runInstalledDevicectl(arguments: [String], standardInput: Data?) async throws -> Data {
         let fileManager = FileManager.default
         guard fileManager.isExecutableFile(atPath: installedExecutableURL.path(percentEncoded: false)) else {
@@ -235,7 +241,8 @@ package struct DevicectlClient: Sendable {
             }
         }
         let elapsed = ContinuousClock.now - startTime
-        #log(.debug, "devicectl \(arguments.joined(separator: " "), privacy: .public) exited \(terminationStatus) after \(elapsed.description, privacy: .public)")
+        // Only the command name is public: the rest can hold a URL with a token, an app's environment or a path.
+        #log(.debug, "devicectl \(publicCommandName(of: arguments), privacy: .public) \(arguments.joined(separator: " "), privacy: .private) exited \(terminationStatus) after \(elapsed.description, privacy: .public)")
 
         guard terminationStatus == 0 else {
             let errorText = (try? String(contentsOf: errorURL, encoding: .utf8))?
