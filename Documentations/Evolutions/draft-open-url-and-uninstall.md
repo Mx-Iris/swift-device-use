@@ -55,7 +55,7 @@
 | `Sources/DeviceUseCommand/Commands/ApplicationCommands.swift` · `OpenURLCommand`、`UninstallCommand` | 新增 | 两个子命令，`validate()` 检查 URL 的 scheme 与非空 bundle ID | 命令行入口 | 2 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | 注册两个子命令；`version` 升一个次版本（落地时以 `main` 上的版本为准） | 命令行入口；skill 要用新命令 | 2、3 |
 | `Sources/DeviceUseCommand/Script/InputScript.swift` · `ScriptStepParser` | 修改 | 注册两个步骤 | 脚本里可用 | 2 |
-| `Tests/DeviceUseCommandTests/CommandLineParsingTests.swift`、`InputScriptParsingTests.swift` | 修改 | 解析、URL 校验、脚本步骤 | 回归保护 | 2 |
+| `Tests/DeviceUseCommandTests/CommandLineParsingTests.swift`、`InputScriptParsingTests.swift`、`InputStepTests.swift`、`RunCommandTests.swift` | 修改 | 解析、URL 校验、脚本步骤 | 回归保护 | 2 |
 | `Documentations/Guides/CommandLineUsage.md` | 修改 | “安装、启动、结束 App”一节加卸载；新增“打开 URL” | 文档与代码同批 | 3 |
 | `README.md` | 修改 | 命令概览加两行 | 同上 | 3 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md` | 修改 | 命令表加两行；`uninstall` 只在用户要求时用；导航优先用深链；preflight 最低版本；description 提到打开 URL 与卸载 | agent 用法改变 | 3 |
@@ -203,3 +203,5 @@ C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户
 | 2026-12-15 | skill 的 description 删去“the channel Xcode's Device Hub uses”，腾出位置写打开 URL 与卸载 | description 已到 1002 个字符，上限 1024；触发词都保留 |
 | 2026-12-15 | 自审第 1 轮：devicectl 的调试日志只公开命令名；改动地图去掉没改的 `RecordingDevicectl`（它本来就记录全部参数） | 完整 URL 与 `launch` 的环境变量原本以 `privacy: .public` 写进系统日志；回归测试 `logsOnlyTheCommandNamePublicly`；`host:port` 被当成 scheme、网页版过时两条记为不修 |
 | 2026-12-15 | 自审第 2 轮：改动地图里自审补的两行移到表尾，落地步骤的行号按新顺序改正 | 插行后步骤引用的行号错位 |
+| 2026-12-15 | 自审三轮，第 3 轮 clean；之后在改动地图第 7 行补上漏列的 `InputStepTests`、`RunCommandTests` | 第 1 轮修了日志脱敏，`host:port` 与网页版两条记为不修；第 2、3 轮只有提案文字的建议；最后这处只改文档，没有复审 |
+| 2026-12-15 | 实现完成，待用户看过后收尾；真机卸载待用户指定 App | 文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改 |
