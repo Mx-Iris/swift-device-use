@@ -181,7 +181,7 @@ Ran 5 steps on Lab iPhone.
 脚本从文件读（`device-use run steps.txt`），不给路径或写 `-` 时从标准输入读。
 
 **每行的写法与同名子命令完全相同，只是不写 `device-use`。**
-可用的步骤是 `tap`、`long-press`、`swipe`、`pinch`、`rotate`、`button`、`type`、`key`、`paste`，参数、选项与默认值都与子命令一致；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
+除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`orientation`，参数、选项与默认值都与子命令一致；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
 
 **拆词照 shell，但不做任何展开。**
 空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-use type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。

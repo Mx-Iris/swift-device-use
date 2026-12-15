@@ -19,6 +19,14 @@ struct RunCommandTests {
         }
     }
 
+    @Test("the help names every step a script accepts")
+    func helpNamesEveryStep() {
+        let helpWords = Set(RunCommand.configuration.discussion.split { separator in " ,`:\n".contains(separator) })
+        for stepName in InputScript.stepNames {
+            #expect(helpWords.contains(Substring(stepName)), "run --help does not mention \(stepName)")
+        }
+    }
+
     private func runCommand(_ arguments: [String] = []) throws -> RunCommand {
         try #require(try DeviceUseCommandLine.parseAsRoot(["run"] + arguments) as? RunCommand)
     }

@@ -8,7 +8,8 @@ struct RunCommand: AsyncParsableCommand {
         abstract: "Run a script of input steps over one connection.",
         discussion: """
             Each line is one step, written like a device-use subcommand without the "device-use" prefix: \
-            tap, long-press, swipe, pinch, rotate, button, type, key, paste, plus `wait <seconds>` to pause. \
+            \(InputScript.stepNames.filter { stepName in stepName != WaitStep.configuration.commandName }.joined(separator: ", ")), \
+            plus `wait <seconds>` to pause. \
             Words split like a shell without expansions: quote text with spaces, and `#` starts a comment. \
             The whole script is checked before anything is sent, and the run stops at the first step that \
             fails. --device and --json apply to the whole script; steps cannot take them or --stdin.
