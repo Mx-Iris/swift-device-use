@@ -54,11 +54,15 @@ extension DevicectlClient {
 
 extension InputSession {
     /// A session on a fake device whose input is recorded instead of sent, timed by an immediate clock.
+    ///
+    /// - Parameter textRecognizer: What the session reads text on screenshots with. Defaults to a recognizer
+    ///   that finds no text.
     package static func recording(
         transport: RecordingInputTransport,
         clock: ImmediateClock,
         screen: ScreenGeometry = .iPhone11,
         devicectl: DevicectlClient = .unimplemented,
+        textRecognizer: RecordingTextRecognizer = RecordingTextRecognizer(lines: []),
         configuration: Configuration = Configuration()
     ) -> InputSession {
         InputSession(
@@ -66,6 +70,7 @@ extension InputSession {
             screen: screen,
             transport: transport,
             devicectl: devicectl,
+            textRecognizer: textRecognizer,
             configuration: configuration,
             clock: clock)
     }

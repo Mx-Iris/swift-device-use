@@ -305,7 +305,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
    - 验收：`queued-build swift test --filter TextRecognitionTests` → 退出码 0；再用实验截图 `/tmp/spikes/vision-ocr/screen-1.png` 跑一次库函数（临时测试代码，不提交），App 名称全部认出
    - 证据：`queued-build swift test --filter TextRecognitionTests` → 退出码 0（13 个测试，现画的中英文图片）；临时验收读实验截图（不提交）→ 31 行，16 个 App 名称逐字认出，“设置”(126, 1117)，0.57 秒。
 
-2. **会话里的找字与等待** —— 第 7–10 行
+2. **会话里的找字与等待**（已完成） —— 第 7–10 行
    - 依赖：步骤 1
    - 行为：
      - `locateTextReturnsTheOnlyMatch`
@@ -315,7 +315,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
      - `waitForTextTriesAtLeastOnceEvenWithZeroTimeout`
      - `waitForTextToDisappearReturnsOnceGone`
    - 验收：`queued-build swift test --filter InputSessionTextTests` → 退出码 0（只有单元测试）
-   - 证据：
+   - 证据：`queued-build swift test --filter InputSessionTextTests` → 退出码 0（13 个测试：唯一命中、未找到、多处命中逐行列出、等出现与消失、零超时也试一次、两种超时、负数超时的 exit test）；写实现前编译失败。
 
 3. **`find-text`** —— 第 11、12、14、15 行
    - 依赖：步骤 2
@@ -408,3 +408,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | 多处命中时报错，不按序号挑 | 让调用方用坐标或更长的文字明确指定，避免点到错的那一处 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
 | 2026-12-15 | 同一行的判定：两行中心的垂直距离小于较矮那行高度的一半；匹配只折叠大小写与全半角、去空白，不去变音符 | 实现第 1 步时定的细节，提案没写到 |
+| 2026-12-15 | 等待时两次读屏间隔 250 毫秒；`waitForText` 遇到多处命中立即报错，`waitForTextToDisappear` 把多处命中算作仍在；负数超时是编程错误 | 实现第 2 步时定的细节：多处命中再等也不会变成唯一；超时判定保证最后一次尝试在到点时开始 |

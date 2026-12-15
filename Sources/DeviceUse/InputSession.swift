@@ -35,6 +35,7 @@ public actor InputSession {
 
     private let transport: any InputTransport
     private let devicectl: DevicectlClient
+    private let textRecognizer: any TextRecognizing
     private let configuration: Configuration
     private let clock: any Clock<Duration>
 
@@ -58,6 +59,7 @@ public actor InputSession {
             screen: screen,
             transport: transport,
             devicectl: devicectl,
+            textRecognizer: VisionTextRecognizer(),
             configuration: configuration,
             clock: ContinuousClock())
         #log(.info, "Input session started with \(description.name, privacy: .public), screen \(screen.pixelWidth) × \(screen.pixelHeight) px")
@@ -68,6 +70,7 @@ public actor InputSession {
         screen: ScreenGeometry,
         transport: any InputTransport,
         devicectl: DevicectlClient,
+        textRecognizer: any TextRecognizing = VisionTextRecognizer(),
         configuration: Configuration = Configuration(),
         clock: any Clock<Duration>
     ) {
@@ -75,6 +78,7 @@ public actor InputSession {
         self.screen = screen
         self.transport = transport
         self.devicectl = devicectl
+        self.textRecognizer = textRecognizer
         self.configuration = configuration
         self.clock = clock
     }
@@ -233,6 +237,123 @@ public actor InputSession {
     public func setOrientation(_ orientation: DeviceOrientation) async throws {
         try await devicectl.setDeviceOrientation(orientation.rawValue, ofDevice: device.coreDeviceIdentifier.uuidString)
         #log(.info, "Set the orientation to \(orientation.rawValue, privacy: .public)")
+    }
+
+    // MARK: - Text
+
+    /// How long a wait for text pauses between one reading of the screen and the next.
+    private static let textPollingInterval: Duration = .milliseconds(250)
+
+    /// Takes a screenshot and returns the one line that reads `text`.
+    ///
+    /// Lines that equal `text` win over lines that only contain it; whitespace, letter case and character
+    /// width are ignored (see ``Swift/Collection/matching(_:)``). The line's frame is in the screenshot's
+    /// pixels: pass the orientation the screenshot was taken in to ``RecognizedText/location(orientation:)``.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it,
+    ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do.
+    public func locateText(
+        _ text: String,
+        languages: [Locale.Language] = TextRecognitionLanguages.standard
+    ) async throws -> RecognizedText {
+        let matches = try await linesOnScreen(reading: text, languages: languages)
+        guard let line = try onlyLine(of: matches, reading: text) else {
+            throw DeviceUseError(.textNotFound, "No text on the screen of \(device.name) reads \"\(text)\".")
+        }
+        #log(.info, "Located text at \(line.frame.midX), \(line.frame.midY)")
+        return line
+    }
+
+    /// Takes screenshots until one line reads `text`, at least once and until `timeout` has passed.
+    ///
+    /// The screen is always read once, however short the timeout, so a first recognition that is slow to
+    /// start does not count against it.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it in time,
+    ///   ``DeviceUseError/Code/multipleTextsMatched`` as soon as several do.
+    public func waitForText(
+        _ text: String,
+        timeout: Duration = .seconds(10),
+        languages: [Locale.Language] = TextRecognitionLanguages.standard
+    ) async throws -> RecognizedText {
+        precondition(timeout >= .zero, "A timeout cannot be negative.")
+        let foundLine = try await repeatUntilFound(timeout: timeout) {
+            try onlyLine(of: try await linesOnScreen(reading: text, languages: languages), reading: text)
+        }
+        guard let foundLine else {
+            throw DeviceUseError(.textNotFound, "\"\(text)\" did not appear on the screen of \(device.name) within \(timeout).")
+        }
+        #log(.info, "Text appeared at \(foundLine.frame.midX), \(foundLine.frame.midY)")
+        return foundLine
+    }
+
+    /// Takes screenshots until no line reads `text`, at least once and until `timeout` has passed.
+    ///
+    /// The screen is always read once, however short the timeout, so a first recognition that is slow to
+    /// start does not count against it.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textNotFound`` when a line still reads it after `timeout`.
+    public func waitForTextToDisappear(
+        _ text: String,
+        timeout: Duration = .seconds(10),
+        languages: [Locale.Language] = TextRecognitionLanguages.standard
+    ) async throws {
+        precondition(timeout >= .zero, "A timeout cannot be negative.")
+        let disappeared = try await repeatUntilFound(timeout: timeout) { () async throws -> Bool? in
+            try await linesOnScreen(reading: text, languages: languages).isEmpty ? true : nil
+        }
+        guard disappeared != nil else {
+            throw DeviceUseError(.textNotFound, "\"\(text)\" is still on the screen of \(device.name) after \(timeout).")
+        }
+        #log(.info, "Text disappeared")
+    }
+
+    /// The lines on a fresh screenshot that read `text`.
+    private func linesOnScreen(reading text: String, languages: [Locale.Language]) async throws -> [RecognizedText] {
+        let lines = try await textRecognizer.recognizeText(in: try await screenshot(), languages: languages)
+        return lines.matching(text)
+    }
+
+    /// The only line of `matches`, `nil` when there is none.
+    ///
+    /// - Throws: ``DeviceUseError/Code/multipleTextsMatched`` when there are several, listing each.
+    private func onlyLine(of matches: [RecognizedText], reading text: String) throws -> RecognizedText? {
+        guard matches.count <= 1 else {
+            let lineList = matches.map(\.description).joined(separator: ", ")
+            throw DeviceUseError(
+                .multipleTextsMatched,
+                "\(matches.count) lines on the screen of \(device.name) read \"\(text)\": \(lineList). Use a screen location or longer text.")
+        }
+        return matches.first
+    }
+
+    /// Runs `attempt` until it returns a value, at least once and until `timeout` has passed on the session's
+    /// clock, pausing ``textPollingInterval`` between attempts. Returns `nil` when time runs out.
+    ///
+    /// The last attempt starts once the timeout has passed, so the full timeout is always tried.
+    private func repeatUntilFound<Found>(
+        timeout: Duration,
+        _ attempt: () async throws -> Found?
+    ) async throws -> Found? {
+        // Passed through a local constant: the compiler does not open the existential stored property itself.
+        let sessionClock = clock
+        let elapsedTime = Self.stopwatch(startingOn: sessionClock)
+        while true {
+            if let found = try await attempt() {
+                return found
+            }
+            let elapsed = elapsedTime()
+            guard elapsed < timeout else {
+                return nil
+            }
+            try await clock.sleep(for: min(Self.textPollingInterval, timeout - elapsed))
+        }
+    }
+
+    /// A function that tells how much time has passed on `stopwatchClock` since this call.
+    private static func stopwatch<StopwatchClock: Clock<Duration>>(startingOn stopwatchClock: StopwatchClock) -> () -> Duration {
+        let start = stopwatchClock.now
+        return { start.duration(to: stopwatchClock.now) }
     }
 
     // MARK: - Apps
