@@ -163,7 +163,7 @@ extension CommandEnvelope.Failure {
 }
 ```
 
-`performInput` 的等待用 `ContinuousClock`，测试经现有的注入方式换成 `ImmediateClock`（`run` 已经这样做）。截图失败的错误包成 `ScreenshotAfterInputFailure { actionDetail, underlyingError }`，`CommandOutput` 据此渲染“动作成功、截图失败”的两种输出；错误码取底层错误的码（通常是 `devicectlFailed`）。
+`ScreenshotRequest.capture(afterInputDescribedAs:from:clock:)` 先等待再截图，单条命令与脚本共用；任何失败（包括等待被取消）都包成 `ScreenshotAfterInputFailure { actionDetail, underlyingError }`。`CommandOutput.failureFields` 一处渲染：错误码取底层错误的码（通常是 `devicectlFailed`），说明写 `<动作>, but the screenshot failed: <原因>`，`inputDelivered` 为 `true`。脚本里截图失败时这一步不计入 `completedSteps`，人读输出照旧是 `Error: line N: … (M of K steps ran.)`。时钟由调用方注入，测试用 `ImmediateClock`。
 
 ## 影响
 
@@ -192,7 +192,7 @@ extension CommandEnvelope.Failure {
    - 验收：真机、不发输入：`time device-use orientation --device <udid> --screenshot /tmp/after.png` → 退出码 0，`sips -g pixelWidth -g pixelHeight /tmp/after.png` 为 828 × 1792，总耗时小于分开执行 `device-use orientation` 与 `device-use screenshot` 两条之和
    - 证据：`device-use orientation --device <udid> --screenshot /tmp/after.png` → 退出码 0，`Saved the screenshot (828 × 1792 pixels)`，`sips` 核对 828 × 1792；合并命令 2.35–2.49 秒（默认 0.5 秒等待；`--screenshot-delay 0` 时 1.81–1.89 秒），分开跑 `orientation` 加 `screenshot` 2.5–2.6 秒；全部测试退出码 0。
 
-2. **截图失败与脚本里的截图** —— 第 5、7、9 行
+2. **截图失败与脚本里的截图**（已完成） —— 第 5、7、9 行
    - 依赖：步骤 1
    - 行为：
      - `failedScreenshotSaysTheInputWasDelivered`
@@ -201,7 +201,7 @@ extension CommandEnvelope.Failure {
      - `scriptStepSavesItsScreenshot`
      - `scriptChecksScreenshotFoldersBeforeConnecting`
    - 验收：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`line 1:` 开头，没有连接设备；真机、不发输入：`printf 'orientation --screenshot /tmp/a.png\norientation --screenshot /tmp/b.png --screenshot-delay 0\n' | device-use run --device <udid> --json` → 退出码 0，两步各带 `screenshot`
-   - 证据：
+   - 证据：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`Error: line 1: The folder for /nonexistent/a.png does not exist.`（0.04 秒，没有连接）；两行 `orientation --screenshot` 的脚本加 `--json` → 退出码 0，两步各带 828 × 1792 的 `screenshot`；全部测试退出码 0。
 
 3. **文档、skill 与版本** —— 第 10–14 行
    - 依赖：步骤 2
@@ -236,3 +236,5 @@ C1. **检查点：真机上带输入的一次完整循环** —— 依赖：步�
 | 2026-12-15 | 命令里的选项组叫 `screenshotOptions`，协议要求的 `screenshotAfterInput` 是返回它的计算属性；`performInput` 加可注入的时钟 | 协议要求可选类型且默认 `nil`，直接用非可选的 `@OptionGroup` 会被默认实现顶替、选项被悄悄忽略；覆盖测试经协议读取，漏写的命令会失败 |
 | 2026-12-15 | `--screenshot` 截到横屏图时带上横屏提示与顶层 `landscape` | 横屏坐标换算提案已先落地，与 `screenshot` 命令的输出形状一致 |
 | 2026-12-15 | 实测：带默认 0.5 秒等待的合并命令只比分开跑两条快 0.1–0.2 秒 | 收益主要在少一轮工具调用、省掉 agent 自己的 `sleep 1`；不等待时快约 0.7 秒 |
+| 2026-12-15 | 脚本里截图失败的那一步不计入 `completedSteps`，但 JSON 带 `inputDelivered: true` | 与“遇到第一个失败的步骤就停”一致；调用方据 `inputDelivered` 知道这一步的输入已送达、不要重做 |
+| 2026-12-15 | 脚本步骤的截图不带横屏提示与 `landscape` | 与脚本里的 `screenshot` 步骤一致；脚本不读输出做判断 |

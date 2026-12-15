@@ -24,6 +24,9 @@ struct CommandEnvelope<Payload: Encodable>: Encodable {
         var line: Int? = nil
         /// How many script steps finished before the failure; only `run` sets it. `nil` leaves the key out.
         var completedSteps: Int? = nil
+        /// `true` when the step's input reached the device and only the screenshot after it failed, so the
+        /// caller must not send the input again. `nil` leaves the key out.
+        var inputDelivered: Bool? = nil
     }
 
     var ok: Bool
@@ -87,8 +90,16 @@ enum CommandOutput {
         return "Error: line \(scriptFailure.lineNumber): \(failure.message) (\(completedStepCount) of \(stepCount) steps ran.)"
     }
 
+    /// The code and message of `error`. A failed screenshot after a delivered input keeps the screenshot
+    /// error's code, opens its message with what the input did and sets `inputDelivered`.
     private static func failureFields<Payload: Encodable>(for error: any Error) -> CommandEnvelope<Payload>.Failure {
-        if let inputError = error as? DeviceUseError {
+        if let screenshotFailure = error as? ScreenshotAfterInputFailure {
+            var failure: CommandEnvelope<Payload>.Failure = failureFields(for: screenshotFailure.underlyingError)
+            failure.message = "\(screenshotFailure.actionDetail), but the screenshot failed: \(failure.message)"
+            failure.inputDelivered = true
+            return failure
+        }
+        return if let inputError = error as? DeviceUseError {
             .init(code: inputError.code.description, message: inputError.description)
         } else {
             .init(code: "unexpected", message: String(describing: error))

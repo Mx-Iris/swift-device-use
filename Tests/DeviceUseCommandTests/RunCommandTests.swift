@@ -25,13 +25,14 @@ struct RunCommandTests {
         arguments: [String] = [],
         transport: RecordingInputTransport,
         clock: ImmediateClock,
+        devicectl: DevicectlClient = .unimplemented,
         recorded: RecordedStreams
     ) async throws -> (any Error)? {
         let command = try runCommand(arguments)
         do {
             try await command.execute(
                 scriptText: scriptText,
-                startSession: { InputSession.recording(transport: transport, clock: clock) },
+                startSession: { InputSession.recording(transport: transport, clock: clock, devicectl: devicectl) },
                 clock: clock,
                 streams: recorded.streams)
             return nil
@@ -196,6 +197,112 @@ struct RunCommandTests {
         #expect(recorded.standardOutput == [
             #"{"error":{"code":"deviceNotFound","message":"No physical device matches \"Lab iPhone\"."},"ok":false}"#,
         ])
+    }
+
+    // MARK: - --screenshot on script lines
+
+    @Test("a script step with --screenshot saves its screenshot after its delay and reports it in its result")
+    func scriptStepSavesItsScreenshot() async throws {
+        let folder = try TemporaryFolder()
+        let firstPath = folder.path(of: "first.png")
+        let secondPath = folder.path(of: "second.png")
+        let pngData = DevicectlClient.pngSignature + Data([1, 2, 3])
+        let script = "tap 414 896 --screenshot '\(firstPath)'\nkey return\ntap 414 896 --screenshot '\(secondPath)' --screenshot-delay 0"
+        let plainScript = "tap 414 896\nkey return\ntap 414 896"
+        let plainClock = ImmediateClock()
+        let plainTransport = RecordingInputTransport(clock: plainClock)
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let jsonClock = ImmediateClock()
+        let jsonTransport = RecordingInputTransport(clock: jsonClock)
+        let plain = RecordedStreams()
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+
+        #expect(try await execute(plainScript, transport: plainTransport, clock: plainClock, recorded: plain) == nil)
+        #expect(try await execute(
+            script, transport: transport, clock: clock, devicectl: .capturingScreenshots(pngData), recorded: humanReadable) == nil)
+        #expect(try await execute(
+            script, arguments: ["--json"], transport: jsonTransport, clock: jsonClock,
+            devicectl: .capturingScreenshots(pngData), recorded: json) == nil)
+
+        _ = plainTransport.takeEvents()
+        _ = transport.takeEvents()
+        _ = jsonTransport.takeEvents()
+        #expect(clock.elapsed == plainClock.elapsed + .milliseconds(500))
+        #expect(try Data(contentsOf: URL(filePath: firstPath)) == pngData)
+        #expect(try Data(contentsOf: URL(filePath: secondPath)) == pngData)
+        #expect(humanReadable.standardOutput == [
+            "line 1: Tapped pixel (414.0, 896.0). Saved the screenshot (828 × 1792 pixels) to \(firstPath)",
+            "line 2: Pressed key return",
+            "line 3: Tapped pixel (414.0, 896.0). Saved the screenshot (828 × 1792 pixels) to \(secondPath)",
+            "Ran 3 steps on Test iPhone.",
+        ])
+
+        let envelope = try decodedJSONObject(try #require(json.standardOutput.first))
+        let data = try #require(envelope["data"] as? [String: Any])
+        let steps = try #require(data["steps"] as? [[String: Any]])
+        #expect(steps.count == 3)
+        let firstScreenshot = try #require(steps.first?["screenshot"] as? [String: Any])
+        #expect(firstScreenshot["path"] as? String == firstPath)
+        #expect(firstScreenshot["pixelWidth"] as? Int == 828)
+        #expect(firstScreenshot["pixelHeight"] as? Int == 1792)
+        #expect(steps[1]["screenshot"] == nil)
+        #expect((steps[2]["screenshot"] as? [String: Any])?["path"] as? String == secondPath)
+    }
+
+    @Test("a script line whose screenshot folder is missing is a usage error naming that line, before connecting")
+    func scriptChecksScreenshotFoldersBeforeConnecting() async throws {
+        let command = try runCommand()
+        var connectionAttempts = 0
+
+        let error = await #expect(throws: ValidationError.self) {
+            try await command.execute(
+                scriptText: "tap 1 2\ntap 1 2 --screenshot /nonexistent-device-use-folder/a.png",
+                startSession: {
+                    connectionAttempts += 1
+                    throw DeviceUseError(.deviceNotFound, "The test did not expect a connection.")
+                },
+                clock: ImmediateClock(),
+                streams: RecordedStreams().streams)
+        }
+
+        #expect(error?.message.hasPrefix("line 2: ") == true)
+        #expect(error?.message.contains("/nonexistent-device-use-folder/a.png") == true)
+        #expect(DeviceUseCommandLine.exitCode(for: try #require(error)) == .validationFailure)
+        #expect(connectionAttempts == 0)
+    }
+
+    @Test("a script step whose screenshot fails stops the run and says its input was delivered")
+    func scriptScreenshotFailureSaysTheInputWasDelivered() async throws {
+        let folder = try TemporaryFolder()
+        let failingScreenshots = DevicectlClient { _, _ in
+            throw DeviceUseError(.devicectlFailed, "devicectl could not capture the screen.")
+        }
+        let script = "key return\ntap 414 896 --screenshot '\(folder.pngPath)'\nkey return"
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+
+        let humanError = try await execute(
+            script, transport: transport, clock: clock, devicectl: failingScreenshots, recorded: humanReadable)
+        let jsonError = try await execute(
+            script, arguments: ["--json"], transport: transport, clock: clock, devicectl: failingScreenshots, recorded: json)
+
+        _ = transport.takeEvents()
+        #expect((humanError as? ExitCode) == .failure)
+        #expect((jsonError as? ExitCode) == .failure)
+        #expect(humanReadable.standardOutput == ["line 1: Pressed key return"])
+        #expect(humanReadable.standardError == [
+            "Error: line 2: Tapped pixel (414.0, 896.0), but the screenshot failed: devicectl could not capture the screen. (1 of 3 steps ran.)",
+        ])
+        let envelope = try decodedJSONObject(try #require(json.standardOutput.first))
+        let failure = try #require(envelope["error"] as? [String: Any])
+        #expect(failure["code"] as? String == "devicectlFailed")
+        #expect(failure["inputDelivered"] as? Bool == true)
+        #expect(failure["line"] as? Int == 2)
+        #expect(failure["completedSteps"] as? Int == 1)
     }
 
     @Test("run is a subcommand of the current version")

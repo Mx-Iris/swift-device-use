@@ -340,6 +340,88 @@ struct InputStepTests {
         _ = transport.takeEvents()
     }
 
+    /// A devicectl whose screenshots fail the way a failing devicectl does, recording every command it got.
+    private static func failingScreenshots() -> RecordingDevicectl {
+        RecordingDevicectl { _ in
+            throw DeviceUseError(.devicectlFailed, "devicectl could not capture the screen.")
+        }
+    }
+
+    @Test("when the screenshot after a delivered input fails, the error says the input was delivered")
+    func failedScreenshotSaysTheInputWasDelivered() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = Self.failingScreenshots()
+        let recorded = RecordedStreams()
+
+        let error = await #expect(throws: ExitCode.self) {
+            try await runOnItsOwn(
+                ["tap", "414", "896", "--screenshot", folder.pngPath],
+                clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+        }
+
+        #expect(error == .failure)
+        #expect(transport.takeEvents().last.map { event in if case .barrier = event { true } else { false } } == true)
+        #expect(devicectl.commands.count == 1)
+        #expect(recorded.standardOutput.isEmpty)
+        #expect(recorded.standardError == [
+            "Error: Tapped pixel (414.0, 896.0), but the screenshot failed: devicectl could not capture the screen.",
+        ])
+        #expect(!FileManager.default.fileExists(atPath: folder.pngPath))
+    }
+
+    @Test("with --json, a failed screenshot after a delivered input carries inputDelivered and the screenshot's error code")
+    func failedScreenshotJSONHasInputDelivered() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = Self.failingScreenshots()
+        let recorded = RecordedStreams()
+
+        let error = await #expect(throws: ExitCode.self) {
+            try await runOnItsOwn(
+                ["tap", "414", "896", "--screenshot", folder.pngPath, "--json"],
+                clock: clock, transport: transport, devicectl: devicectl.client, recorded: recorded)
+        }
+
+        _ = transport.takeEvents()
+        #expect(error == .failure)
+        #expect(recorded.standardError.isEmpty)
+        #expect(recorded.standardOutput == [
+            #"{"error":{"code":"devicectlFailed","inputDelivered":true,"message":"Tapped pixel (414.0, 896.0), but the screenshot failed: devicectl could not capture the screen."},"ok":false}"#,
+        ])
+    }
+
+    @Test("an action that fails takes no screenshot and fails exactly as it does without --screenshot")
+    func failedActionTakesNoScreenshot() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = TimedScreenshotDevicectl(clock: clock)
+        let withScreenshot = RecordedStreams()
+        let withoutScreenshot = RecordedStreams()
+
+        await #expect(throws: ExitCode.self) {
+            try await runOnItsOwn(
+                ["tap", "9000", "10", "--json", "--screenshot", folder.pngPath],
+                clock: clock, transport: transport, devicectl: devicectl.client, recorded: withScreenshot)
+        }
+        await #expect(throws: ExitCode.self) {
+            try await runOnItsOwn(
+                ["tap", "9000", "10", "--json"],
+                clock: clock, transport: transport, devicectl: devicectl.client, recorded: withoutScreenshot)
+        }
+
+        _ = transport.takeEvents()
+        #expect(devicectl.times.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: folder.pngPath))
+        #expect(withScreenshot.standardOutput == withoutScreenshot.standardOutput)
+        let line = try #require(withScreenshot.standardOutput.first)
+        #expect(line.contains(#""code":"locationOutOfBounds""#))
+        #expect(!line.contains("inputDelivered"))
+    }
+
     @Test("a step reports its subcommand's name as its action")
     func actionNameMatchesTheSubcommandName() {
         let actionNames = [

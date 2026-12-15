@@ -74,7 +74,7 @@ struct RunCommand: AsyncParsableCommand {
 
         let runner = ScriptRunner(session: session, clock: clock, stepFinished: { result in
             if !json {
-                streams.standardOutput("line \(result.line): \(result.detail)")
+                streams.standardOutput(result.humanReadable)
             }
         })
         do {

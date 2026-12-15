@@ -69,3 +69,29 @@ struct ScreenshotRecord: Encodable, Equatable {
     static let landscapeHint =
         "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
 }
+
+extension ScreenshotRequest {
+    /// Waits ``delay`` on `clock`, then saves the screenshot through `session`. Call it after the step's input
+    /// was delivered; `actionDetail` describes that input, so a failure here can say it was delivered.
+    func capture(
+        afterInputDescribedAs actionDetail: String,
+        from session: InputSession,
+        clock: any Clock<Duration>
+    ) async throws(ScreenshotAfterInputFailure) -> ScreenshotRecord {
+        do {
+            try await clock.sleep(for: delay)
+            return try await destination.capture(from: session)
+        } catch {
+            throw ScreenshotAfterInputFailure(actionDetail: actionDetail, underlyingError: error)
+        }
+    }
+}
+
+/// A step whose input reached the device but whose screenshot after it failed. Results tell the caller the
+/// input was delivered, so it is not sent again.
+struct ScreenshotAfterInputFailure: Error {
+    /// What the step did, such as "Tapped pixel (509.0, 818.0)".
+    var actionDetail: String
+    /// Why the screenshot failed; its code is the code the failure reports.
+    var underlyingError: any Error
+}

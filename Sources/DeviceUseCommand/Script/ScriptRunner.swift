@@ -5,6 +5,17 @@ struct StepResult: Encodable, Equatable {
     var line: Int
     var action: String
     var detail: String
+    /// The screenshot the step's `--screenshot` saved after its input. `nil` leaves the key out.
+    var screenshot: ScreenshotRecord? = nil
+
+    /// The line `run` prints for the step without `--json`, such as
+    /// "line 1: Tapped pixel (414.0, 896.0). Saved the screenshot (828 × 1792 pixels) to /tmp/a.png".
+    var humanReadable: String {
+        guard let screenshot else {
+            return "line \(line): \(detail)"
+        }
+        return "line \(line): \(detail). \(screenshot.detail)"
+    }
 }
 
 /// A script step that failed, with the steps that ran before it.
@@ -21,7 +32,7 @@ struct ScriptFailure: Error {
 /// session before the error reaches here.
 struct ScriptRunner {
     var session: InputSession
-    /// The clock `wait` steps sleep on.
+    /// The clock `wait` steps and `--screenshot-delay` sleep on.
     var clock: any Clock<Duration>
     /// Called after each step finishes, in order; the human-readable output prints from here.
     var stepFinished: (StepResult) -> Void = { _ in }
@@ -44,7 +55,12 @@ struct ScriptRunner {
         switch step.action {
         case .input(let inputStep):
             let detail = try await inputStep.perform(on: session)
-            return StepResult(line: step.lineNumber, action: type(of: inputStep).actionName, detail: detail)
+            var result = StepResult(line: step.lineNumber, action: type(of: inputStep).actionName, detail: detail)
+            if let screenshotRequest = inputStep.screenshotAfterInput?.request {
+                result.screenshot = try await screenshotRequest.capture(
+                    afterInputDescribedAs: detail, from: session, clock: clock)
+            }
+            return result
         case .wait(let duration):
             try await clock.sleep(for: duration)
             return StepResult(line: step.lineNumber, action: WaitStep.configuration.commandName ?? "wait", detail: "Waited \(duration)")

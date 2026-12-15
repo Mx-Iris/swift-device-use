@@ -58,7 +58,8 @@ extension InputStep {
 /// Starts a session, performs one step and prints the outcome. When the step asks for a screenshot with
 /// `--screenshot`, waits `--screenshot-delay` on `clock` after the input was delivered, saves the
 /// screenshot over the same session and reports it after the step's own result. Failures print to standard
-/// error (or as JSON to standard output with `--json`) and exit with status 1.
+/// error (or as JSON to standard output with `--json`) and exit with status 1; a failed screenshot after a
+/// delivered input says the input was delivered. A step whose input fails takes no screenshot.
 ///
 /// `startSession` replaces the connection to the device chosen by `--device`, so tests can run a step on
 /// a recording session.
@@ -79,8 +80,8 @@ func performInput(
         let report = try await step.report(on: session)
         var screenshotRecord: ScreenshotRecord? = nil
         if let screenshotRequest = step.screenshotAfterInput?.request {
-            try await clock.sleep(for: screenshotRequest.delay)
-            screenshotRecord = try await screenshotRequest.destination.capture(from: session)
+            screenshotRecord = try await screenshotRequest.capture(
+                afterInputDescribedAs: report.detail, from: session, clock: clock)
         }
         let result = ActionResult(
             action: type(of: step).actionName,
