@@ -373,9 +373,9 @@ C1. **检查点：真机上按文字点击与等待**（已完成） —— 依�
    - 验收：单元测试（devicectl 替身记录调用顺序）；真机见 C2
    - 证据：`queued-build swift test` → 退出码 0：`InputSessionPasteboardRestoreTests` 核对存档在任何输入之前、写回在点允许之后、框还在时不写回、四种失败下都释放 Mac 剪贴板（去掉释放的变异检查让 4 个测试失败）；命令层 5 个测试。
 
-C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖：步骤 6、7。**要往真机发输入并改动设备剪贴板，实现时先征得用户同意。**
+C2. **检查点：真机上的粘贴确认框与剪贴板恢复**（已完成，图片与机密内容未测） —— 依赖：步骤 6、7。**要往真机发输入并改动设备剪贴板，实现时先征得用户同意。**
    - 验收：先用 `devicectl device pasteboard transfer to` 从一个准备好的 Mac 剪贴板给设备放一段文字加一张图片，`devicectl device pasteboard info` 记下项目与类型；在备忘录的新备忘录里 `paste "你好" --allow-prompt --restore-pasteboard` → 截图里出现“你好”，输出说明遇到并点掉了确认框；再 `pasteboard info` → 与先前的项目与类型相同。另试一次不写 `--allow-prompt` 只写 `--restore-pasteboard`，确认框在时输出说明没有恢复。核实机密类型与“恢复后来源变成 dtpasteboardd”两条推测。
-   - 证据：
+   - 证据：iPhone 11、Safari 地址栏（全选后粘贴）：先用 `devicectl device pasteboard copy` 放入标记文字（一项、三种文本类型）；`paste "你好" --allow-prompt --restore-pasteboard --json` → 退出码 0，`promptAppeared`、`promptAllowed`、`pasteboardRestored` 都为 true，截图里地址栏是“你好”，之后 `pasteboard paste` 读回标记文字、`pasteboard info` 仍是同样三种类型（5.8 秒）。只写 `--restore-pasteboard` → 退出码 0，`left the paste prompt waiting without restoring the pasteboard`，`find-text 粘贴` 看到确认框，剪贴板里是粘贴的文字；最后 `tap --text 不允许粘贴` 关掉。没测：图片等非文字内容（准备它要动 Mac 自己的剪贴板）、机密类型、恢复后的来源是否变成 dtpasteboardd。
 
 8. **文档、skill 与版本** —— 第 21–27 行
    - 依赖：C1、C2
@@ -424,3 +424,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | `--json` 只在带 `--allow-prompt` 时多一个 `pasteOutcome` | 与 `landscape`、`texts` 的写法一致 |
 | 2026-12-15 | 库直接 import AppKit 释放专用剪贴板，释放写在 `defer` 里；三种失败（存档、读屏、写回）各有说明，写明剪贴板此刻的状态 | 正常、抛错、取消都会释放；调用方知道剪贴板里是什么 |
 | 2026-12-15 | 只写 `--restore-pasteboard` 时只认确认框、不点；框还在时结果写“left the paste prompt waiting without restoring the pasteboard” | 不替调用方点允许；脚本只打印这一句，所以写进主句 |
+| 2026-12-15 | C2 只用文字内容核实恢复 | 给设备剪贴板放图片要先写 Mac 剪贴板（或写一个专用剪贴板的小程序），不碰用户的 Mac 剪贴板就做不了；多类型、多项内容的完整性留作推测，写进使用指南的已知限制 |
