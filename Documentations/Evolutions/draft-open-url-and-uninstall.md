@@ -29,7 +29,7 @@
 - **`devicectl` 的命令**（CoreDevice 689.2，`--help` 原文）
   - `devicectl device process openURL --device <id> <url> [--activate] [--no-activate] [--terminate-existing] [--display <display>]`：“opens a URL on the device using the default application registered to handle that URL type”，例子有 `https://apple.com` 与 `myapp://action`；`--activate` 是默认值。
   - `devicectl device uninstall app --device <id> <bundle-identifier>`：“removes an app from the device”。
-- **还没验证的**：`openURL` 的 JSON `result` 长什么样、没有 App 处理某个 scheme 时报什么；`uninstall app` 对未安装的 bundle ID、对可删除的系统 App（地图、天气等）的表现。都会改变设备状态，调研时没有在真机上跑，放进验收。
+- **验证结果**：`openURL` 的 JSON 与没有 App 处理时的报错见 C1 的证据；`uninstall app` 对真实安装的 App 的表现等用户指定 App 后核实。
 
 ## 提议方案
 
@@ -164,9 +164,9 @@ struct UninstallCommand: AsyncParsableCommand, InputStep {
    - 验收：`device-use open-url apple.com` → 退出码 64；真机、不改设备状态：`device-use uninstall com.example.not-installed --device <udid>` → 退出码 1，`applicationNotFound`
    - 证据：`device-use open-url apple.com` → 退出码 64，`"apple.com" has no scheme; write the full URL, such as https://apple.com.`；`device-use uninstall com.example.not-installed --device <udid> --json` → 退出码 1，`applicationNotFound`；全部测试退出码 0。
 
-C1. **检查点：真机上打开与卸载** —— 依赖：步骤 1、2。**会改变设备状态，实现时先征得用户同意；卸载哪个 App 由用户指定。**
+C1. **检查点：真机上打开与卸载**（打开已完成；卸载待用户指定 App） —— 依赖：步骤 1、2。**会改变设备状态，实现时先征得用户同意；卸载哪个 App 由用户指定。**
    - 验收：`device-use open-url https://www.apple.com/cn/ --device <udid>` 后截图，Safari 在前台显示该页；`open-url maps://` 打开地图；`open-url nosuchscheme://x` → 退出码 1，记下 devicectl 的原文；`uninstall <用户指定的 App>` 后 `launch` 同一 bundle ID → `applicationNotFound`。记下 `openURL` 的 JSON `result` 结构。
-   - 证据：
+   - 证据：iPhone 11：`open-url https://www.apple.com/cn/ --screenshot … --screenshot-delay 2` → 截图里 Safari 打开 apple.com.cn；`open-url maps://` → 地图在前台（“搜索地点或地址”）；`open-url nosuchscheme://x` → 退出码 1，`devicectlFailed`，devicectl 原文 `Unable to determine the default application for the specified URL. (… CoreDeviceError error 10007)`。`openURL` 的 JSON：`info.outcome` 为 `success`，`result` 有 `deviceIdentifier`、`process`（`processIdentifier`、`executable`、`auditToken`）与 `url`。卸载还没在真机上做，等用户指定要删的 App。
 
 3. **文档、skill 与版本** —— 第 6、9–12 行
    - 依赖：C1（文档写真机上看到的报错）
