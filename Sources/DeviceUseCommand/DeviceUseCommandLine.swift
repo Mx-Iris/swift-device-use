@@ -11,7 +11,9 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             must be connected by cable, unlocked and in Developer Mode, with the developer disk image mounted.
 
             Coordinates are pixels of a full-resolution screenshot (from `device-use screenshot`) \
-            unless --space says otherwise, measured from the top-left corner of the portrait screen.
+            unless --space says otherwise, measured from the top-left corner of the screen as the \
+            screenshot shows it. For a screenshot taken in landscape, pass --orientation with the \
+            orientation it was taken in; coordinates are portrait otherwise.
 
             Each command connects to the device on its own, which takes about a second. To send several \
             steps over one connection, put them in a script for `run`.

@@ -80,7 +80,8 @@
 | `README.md` | 修改 | 命令概览的坐标说明加 `--orientation` | 同上 | 4 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md`、`references/troubleshooting.md` | 修改 | Landscape 一节改为带 `--orientation`，去掉“先试探点击”；preflight 的最低版本提到新版本 | agent 用法改变 | 4 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | 两份 `version` 同时升 | skill 改了 | 4 |
-| `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | `version` 升一个次版本（落地时以 `main` 上的版本为准） | skill 要用新选项 | 4 |
+| `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | 根帮助里的坐标说明改为“按截图所见的方向量、横屏带 `--orientation`”（步骤 2）；`version` 升一个次版本（落地时以 `main` 上的版本为准，步骤 4） | 原说明与新选项矛盾；skill 要用新选项 | 2、4 |
+| `Sources/DeviceUseCommand/Commands/OrientationCommand.swift` · `OrientationCommand` | 修改 | 帮助里“Coordinates stay in the native portrait orientation either way.”改为指向 `--orientation` | 原句会让人以为坐标永远按竖屏算 | 4 |
 
 ## 架构图
 
@@ -181,10 +182,10 @@ struct CoordinateFrameOptions: ParsableArguments {
     var space: CoordinateSpace = .pixels
 
     @Option(help: "The device orientation the screenshot the coordinates come from was taken in (the names of the orientation subcommand). Coordinates are converted to the native portrait orientation.")
-    var orientation: OrientationName = .portrait
+    var orientation: OrientationName = .portrait   // help and completion list only the four usable values
 
     func validate() throws  // face-up / face-down -> ValidationError, exit 64
-    func location(x: Double, y: Double) -> ScreenLocation
+    func location(x: Double, y: Double) throws -> ScreenLocation   // throws the same ValidationError
 }
 ```
 
@@ -217,7 +218,7 @@ struct CoordinateFrameOptions: ParsableArguments {
    - 验收：`queued-build swift test --filter ScreenLocationTests` → 退出码 0，新用例全部通过（只有单元测试）
    - 证据：`queued-build swift test --filter ScreenLocationTests` → 退出码 0，`Test run with 11 tests in 2 suites passed`；写实现前同一批测试编译失败（`cannot find 'ScreenOrientation' in scope`）。
 
-2. **命令行：八个坐标命令与脚本行的 `--orientation`** —— 第 7–9 行
+2. **命令行：八个坐标命令与脚本行的 `--orientation`**（已完成） —— 第 7–9 行
    - 依赖：步骤 1
    - 行为：
      - `everyCoordinateCommandAcceptsOrientation`
@@ -226,7 +227,7 @@ struct CoordinateFrameOptions: ParsableArguments {
      - `scriptLineAcceptsOrientation`
      - `touchKeyframesUseTheGivenOrientation`
    - 验收：`device-use tap 100 100 --orientation face-up` → 退出码 64，连接设备之前报错；`printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent` → 退出码 1，报 `deviceNotFound`（说明这一行通过了解析）
-   - 证据：
+   - 证据：`device-use tap 100 100 --orientation face-up` → 退出码 64，`Error: --orientation face-up does not say which way the screen is turned; …`；`printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent` → 退出码 1，`No physical device matches "nonexistent".`；全部测试退出码 0。
 
 3. **`screenshot` 的横屏提示** —— 第 10–11 行
    - 依赖：步骤 2
@@ -241,7 +242,7 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
    - 验收：在测试 iPhone 上，对 `landscape-left`、`landscape-right` 各做一遍：`device-use orientation <方向>` → `launch` 一个会转横屏的 App（如 Safari）→ `screenshot` 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，`tap … --orientation <方向>` → 再截图，触摸位置与读的位置一致；同时记下 `devicectl device info displays` 的 `currentOrientation` 与 `currentDeviceNonFlatOrientation`。最后 `orientation portrait`。`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。
    - 证据：
 
-4. **文档、skill 与版本** —— 第 12–17 行
+4. **文档、skill 与版本** —— 第 12–18 行
    - 依赖：C1（文档要写核实结果）
    - 行为：
      - 使用指南、实现说明、README、skill 不再要求手算换算表
@@ -256,6 +257,7 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 
 ## 后续项
 
+- **`run` 脚本出错时的用法提示**：显示的是 `Usage: device-use <subcommand>`，不是 `run` 的用法；本提案之前就如此，与横屏无关。
 - **自动判断方向**：若 C1 证实 `currentOrientation`（显示器）或 `currentDeviceNonFlatOrientation` 在横屏时可靠，可以加 `--orientation auto`；会话启动时已经读了显示器信息，可能不增加耗时。另写提案。
 
 ## 决策日志
@@ -269,3 +271,5 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 | 2026-12-15 | 新增 `ScreenOrientation`，不复用 `DeviceOrientation` | 让 `faceUp` / `faceDown` 在类型上就传不进来 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
 | 2026-12-15 | 越界检查用私有的 `pixelFrameSize(in:)`，不用详细设计里的 `frameSize(in:unitsPerPixel:)` | 只需要像素尺寸，point 先乘 `pointScale` 再除，结果相同、少一个参数；详细设计已改 |
+| 2026-12-15 | `CoordinateFrameOptions.location(x:y:)` 会抛错；`--orientation` 的帮助与补全只列四个可用值 | 不依赖 ArgumentParser 先校验哪一层，平放方向在任何路径上都报用法错误；不把用不了的 `face-up` 列给用户 |
+| 2026-12-15 | 根帮助的坐标说明随步骤 2 一起改 | 原文“从竖屏左上角量起”与 `--orientation` 矛盾 |

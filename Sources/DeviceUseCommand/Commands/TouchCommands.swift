@@ -8,7 +8,7 @@ struct TapCommand: AsyncParsableCommand, InputStep {
     @OptionGroup var options: SessionOptions
 
     func perform(on session: InputSession) async throws -> String {
-        let location = location.location
+        let location = try location.location
         try await session.tap(at: location)
         return "Tapped \(location)"
     }
@@ -25,7 +25,7 @@ struct DoubleTapCommand: AsyncParsableCommand, InputStep {
     @OptionGroup var options: SessionOptions
 
     func perform(on session: InputSession) async throws -> String {
-        let location = location.location
+        let location = try location.location
         try await session.doubleTap(at: location)
         return "Double-tapped \(location)"
     }
@@ -50,7 +50,7 @@ struct LongPressCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let location = location.location
+        let location = try location.location
         let holdDuration = try secondsDuration(duration, optionName: "--duration")
         try await session.press(at: location, forDuration: holdDuration)
         return "Pressed \(location) for \(holdDuration)"
@@ -76,21 +76,28 @@ struct SwipeCommand: AsyncParsableCommand, InputStep {
     @Argument(help: "Ending vertical coordinate.")
     var toY: Double
 
-    @Option(help: "The unit of the coordinates.")
-    var space: CoordinateSpace = .pixels
+    @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
     @Option(help: "How long the movement takes, in seconds.")
     var duration: Double = 0.3
 
     @OptionGroup var options: SessionOptions
 
+    var startLocation: ScreenLocation {
+        get throws { try coordinateFrame.location(x: fromX, y: fromY) }
+    }
+
+    var endLocation: ScreenLocation {
+        get throws { try coordinateFrame.location(x: toX, y: toY) }
+    }
+
     func validate() throws {
         _ = try secondsDuration(duration, optionName: "--duration")
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let start = space.location(x: fromX, y: fromY)
-        let end = space.location(x: toX, y: toY)
+        let start = try startLocation
+        let end = try endLocation
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
         try await session.swipe(from: start, to: end, duration: movementDuration)
         return "Swiped from \(start) to \(end)"
@@ -116,8 +123,7 @@ struct DragCommand: AsyncParsableCommand, InputStep {
     @Argument(help: "Ending vertical coordinate.")
     var toY: Double
 
-    @Option(help: "The unit of the coordinates.")
-    var space: CoordinateSpace = .pixels
+    @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
     @Option(help: "How long to hold before moving, in seconds.")
     var hold: Double = 0.5
@@ -127,14 +133,22 @@ struct DragCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var options: SessionOptions
 
+    var startLocation: ScreenLocation {
+        get throws { try coordinateFrame.location(x: fromX, y: fromY) }
+    }
+
+    var endLocation: ScreenLocation {
+        get throws { try coordinateFrame.location(x: toX, y: toY) }
+    }
+
     func validate() throws {
         _ = try secondsDuration(hold, optionName: "--hold")
         _ = try secondsDuration(duration, optionName: "--duration")
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let start = space.location(x: fromX, y: fromY)
-        let end = space.location(x: toX, y: toY)
+        let start = try startLocation
+        let end = try endLocation
         let holdDuration = try secondsDuration(hold, optionName: "--hold")
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
         try await session.press(at: start, forDuration: holdDuration, thenDragTo: end, duration: movementDuration)
@@ -169,7 +183,7 @@ struct PinchCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let center = center.location
+        let center = try center.location
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
         try await session.pinch(around: center, scale: scale, duration: movementDuration)
         return "Pinched by \(scale) around \(center)"
@@ -203,7 +217,7 @@ struct RotateCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let center = center.location
+        let center = try center.location
         let movementDuration = try secondsDuration(duration, optionName: "--duration")
         try await session.rotate(around: center, by: radians, duration: movementDuration)
         return "Rotated by \(radians) radians around \(center)"
@@ -229,17 +243,20 @@ struct TouchCommand: AsyncParsableCommand, InputStep {
     @Argument(help: ArgumentHelp("Keyframes and durations in turn.", valueName: "keyframe-and-seconds"))
     var keyframesAndDurations: [String]
 
-    @Option(help: "The unit of the coordinates.")
-    var space: CoordinateSpace = .pixels
+    @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
     @OptionGroup var options: SessionOptions
 
     func validate() throws {
-        _ = try TouchKeyframeArgument.keyframes(parsing: keyframesAndDurations, in: space)
+        _ = try keyframes()
+    }
+
+    func keyframes() throws -> [TouchKeyframe] {
+        try TouchKeyframeArgument.keyframes(parsing: keyframesAndDurations, in: coordinateFrame)
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let keyframes = try TouchKeyframeArgument.keyframes(parsing: keyframesAndDurations, in: space)
+        let keyframes = try keyframes()
         try await session.touch(through: keyframes)
         let fingerCount = keyframes[0].locations.count
         return "Touched with \(fingerCount == 1 ? "1 finger" : "\(fingerCount) fingers") through \(keyframes.count == 1 ? "1 keyframe" : "\(keyframes.count) keyframes")"

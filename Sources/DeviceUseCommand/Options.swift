@@ -36,16 +36,61 @@ enum CoordinateSpace: String, ExpressibleByArgument, CaseIterable {
     case points
     case normalized
 
-    func location(x: Double, y: Double) -> ScreenLocation {
+    func location(x: Double, y: Double, orientation: ScreenOrientation) -> ScreenLocation {
         switch self {
-        case .pixels: .pixels(x: x, y: y)
-        case .points: .points(x: x, y: y)
-        case .normalized: .normalized(x: x, y: y)
+        case .pixels: .pixels(x: x, y: y, orientation: orientation)
+        case .points: .points(x: x, y: y, orientation: orientation)
+        case .normalized: .normalized(x: x, y: y, orientation: orientation)
         }
     }
 }
 
-/// One point on the screen: `<x> <y>` and the unit they are in.
+/// `--space` and `--orientation`: the unit of the coordinates and the orientation of the screenshot they
+/// were read off. Every command that takes coordinates includes it.
+struct CoordinateFrameOptions: ParsableArguments {
+    @Option(help: "The unit of the coordinates.")
+    var space: CoordinateSpace = .pixels
+
+    // The transform keeps ArgumentParser from listing every `OrientationName`, face-up and face-down
+    // included, as a value; `validate()` turns those two away with a hint.
+    @Option(
+        help: ArgumentHelp(
+            "The orientation the device was in when the screenshot the coordinates come from was taken: \(Self.screenOrientationNames). Coordinates are converted to the native portrait orientation. (default: portrait)",
+            valueName: "orientation"),
+        completion: .list(["portrait", "portrait-upside-down", "landscape-left", "landscape-right"]),
+        transform: { name in
+            guard let orientationName = OrientationName(rawValue: name) else {
+                throw ValidationError("expected \(Self.screenOrientationNames)")
+            }
+            return orientationName
+        })
+    var orientation: OrientationName = .portrait
+
+    /// The orientations that say which way the screen is turned, as the command line spells them.
+    private static let screenOrientationNames = "portrait, portrait-upside-down, landscape-left or landscape-right"
+
+    func validate() throws {
+        _ = try screenOrientation
+    }
+
+    /// The orientation `--orientation` names; a usage error for `face-up` and `face-down`, which do not say
+    /// which way the screen is turned.
+    var screenOrientation: ScreenOrientation {
+        get throws {
+            guard let screenOrientation = ScreenOrientation(orientation.orientation) else {
+                throw ValidationError(
+                    "--orientation \(orientation.rawValue) does not say which way the screen is turned; give the orientation the screenshot was taken in: \(Self.screenOrientationNames).")
+            }
+            return screenOrientation
+        }
+    }
+
+    func location(x: Double, y: Double) throws -> ScreenLocation {
+        space.location(x: x, y: y, orientation: try screenOrientation)
+    }
+}
+
+/// One point on the screen: `<x> <y>`, the unit they are in and the orientation they were read in.
 struct LocationArguments: ParsableArguments {
     @Argument(help: "Horizontal coordinate, from the left edge.")
     var x: Double
@@ -53,11 +98,12 @@ struct LocationArguments: ParsableArguments {
     @Argument(help: "Vertical coordinate, from the top edge.")
     var y: Double
 
-    @Option(help: "The unit of the coordinates.")
-    var space: CoordinateSpace = .pixels
+    @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
     var location: ScreenLocation {
-        space.location(x: x, y: y)
+        get throws {
+            try coordinateFrame.location(x: x, y: y)
+        }
     }
 }
 
@@ -81,14 +127,14 @@ func readStandardInput() throws -> String {
 /// Reads the arguments of `touch`: keyframes and durations in turn, each keyframe `x,y` for one finger or
 /// `x,y+x,y` for two.
 enum TouchKeyframeArgument {
-    static func keyframes(parsing arguments: [String], in space: CoordinateSpace) throws -> [TouchKeyframe] {
+    static func keyframes(parsing arguments: [String], in coordinateFrame: CoordinateFrameOptions) throws -> [TouchKeyframe] {
         guard !arguments.isEmpty, arguments.count.isMultiple(of: 2) else {
             throw ValidationError(
                 "touch takes keyframes and durations in turn, such as 300,900 0.5 500,900 0; got \(arguments.count) arguments.")
         }
         var keyframes: [TouchKeyframe] = []
         for pairStart in stride(from: 0, to: arguments.count, by: 2) {
-            let locations = try self.locations(parsing: arguments[pairStart], argumentNumber: pairStart + 1, in: space)
+            let locations = try self.locations(parsing: arguments[pairStart], argumentNumber: pairStart + 1, in: coordinateFrame)
             if let firstKeyframe = keyframes.first, firstKeyframe.locations.count != locations.count {
                 throw ValidationError(
                     "argument \(pairStart + 1): every keyframe must place as many fingers as the first, \(firstKeyframe.locations.count).")
@@ -103,7 +149,11 @@ enum TouchKeyframeArgument {
         return keyframes
     }
 
-    private static func locations(parsing argument: String, argumentNumber: Int, in space: CoordinateSpace) throws -> [ScreenLocation] {
+    private static func locations(
+        parsing argument: String,
+        argumentNumber: Int,
+        in coordinateFrame: CoordinateFrameOptions
+    ) throws -> [ScreenLocation] {
         let fingers = argument.split(separator: "+", omittingEmptySubsequences: false)
         let coordinates = fingers.map { finger in
             finger.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
@@ -114,6 +164,6 @@ enum TouchKeyframeArgument {
             throw ValidationError(
                 "argument \(argumentNumber): expected a keyframe like 300,900 or 300,900+528,900, not \"\(argument)\".")
         }
-        return coordinates.map { pair in space.location(x: pair[0]!, y: pair[1]!) }
+        return try coordinates.map { pair in try coordinateFrame.location(x: pair[0]!, y: pair[1]!) }
     }
 }
