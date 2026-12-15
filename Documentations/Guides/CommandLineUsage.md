@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -42,7 +42,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 中文、日文输入法下打出带下划线的待选文字后，`key a --modifiers command` 这类组合键先把待选文字确认上屏，不会全选。先确认组字（或改用 `paste`），再发组合键。
 
 **调用返回时事件已经送达，但 App 的反应未必完成。**
-每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认。
+每个动作最后发一个 barrier（让设备先处理完之前的事件）再等 `settleDuration`（默认 100 ms），所以命令行进程发完立刻退出也不会丢输入。但页面切换动画、网络加载需要的时间不在其中：连续操作之间按需要自己等，或截图确认（命令带 `--screenshot` 就在送达后等一会儿再截，见下文“发完输入顺手截图”）。
 
 **设备必须真正可用。**
 有线连接、已配对、已解锁、开发者模式开启、开发者磁盘镜像已挂载。连不上时会话建立就失败（`deviceNotConnected`）；连上了但没有远程 HID 能力（通常是锁屏或镜像没挂载）时，第一个动作报 `inputUnavailable`。`device-use devices` 标出 `ready`、`connected, no remote input`、`not connected (last via cable)`、`not connected (last via network)`。CoreDevice 会关掉空闲的连接，所以插着线的设备也常显示 not connected，输入命令会自动重连；括号里是 CoreDevice 上次连它走的方式，不代表现在有没有插线（插着线也可能走局域网）。不带 `--device` 时，在已连接或上次经数据线连接的真机里挑唯一一台，挑不到或挑出多台就报错。
@@ -69,7 +69,7 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
 
 **横屏截图上的坐标带 `--orientation`。**
-前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`，其他命令没有这个键）；`run` 脚本里的 `screenshot` 行不加这句。从这张图上照原样读坐标，再带上设备当时的方向：
+前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键）。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。从这张图上照原样读坐标，再带上设备当时的方向：
 
 ```sh
 device-use orientation landscape-left                  # 前台 App 转成横屏
@@ -96,6 +96,37 @@ try await session.tap(at: .pixels(x: 896, y: 66, orientation: .landscapeLeft))
 | `portrait-upside-down`（iPad） | (W − X, H − Y) | 未核实：没有可用的 iPad |
 
 这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 逐个方向核实：设 `landscape-left` 后截图为 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 下同样点中地址栏。
+
+## 发完输入顺手截图：`--screenshot`
+
+```sh
+device-use tap 509 818 --device "Lab iPhone" --screenshot /tmp/screen.png
+# Tapped pixel (509.0, 818.0) on Lab iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
+device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
+```
+
+**除 `devices`、`screenshot`、`run` 以外的命令都有这两个选项。**
+`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
+
+**路径规则与 `screenshot <path>` 相同。**
+所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
+
+**默认等 0.5 秒，加载类页面要加大。**
+每个动作返回时输入已经送达，但 App 的反应未必完成（见上文契约）。0.5 秒按 UIKit 导航推入、键盘弹出这类动画的时长定；启动 App、搜索、网页加载这类要等网络或磁盘的，加大 `--screenshot-delay`，或者截出来还是旧画面时再单独 `screenshot` 一次。不会等界面“静止”再截。
+
+**输出在原来那句后面接一句。**
+人读输出见上面的例子；截到横屏图时同样追加横屏提示（见上文“横屏截图上的坐标带 `--orientation`”）。`--json` 的 `data` 多一个 `screenshot: {path, pixelHeight, pixelWidth}` 和顶层的 `landscape`；没要截图时这两个键都不出现，输出与以前一字不差。
+
+**动作成功、截图失败时，明说输入已经送达。**
+退出码 1，标准错误上先说动作做了什么：`Error: Tapped pixel (509.0, 818.0), but the screenshot failed: <原因>`；`--json` 的错误对象多一个 `inputDelivered: true`，`code` 取截图那一步的错误码（通常是 `devicectlFailed`）。调用方据此**不要重做这个动作**，单独 `screenshot` 一次再接着走。动作本身失败时不截图，输出与不带 `--screenshot` 时相同，没有 `inputDelivered`。
+
+**脚本里同样能写。**
+`run` 的每一行都能带这两个选项，见下文“一次连接执行多步：`run`”。
+
+**省下的主要是一轮工具调用。**
+2026-12-15 在 iPhone 11 上实测：`orientation --screenshot` 一条 2.35–2.49 秒（含默认 0.5 秒等待，`--screenshot-delay 0` 时 1.81–1.89 秒），分开跑 `orientation` 与 `screenshot` 两条共 2.5–2.6 秒。对 agent 来说，少一轮“读上下文、发下一条命令”比这几百毫秒更值钱。
+
+库没有变化：在同一个 `InputSession` 上做完动作后接着调 `screenshot()`，本来就不用再建会话。
 
 ## 设备方向
 
@@ -197,7 +228,7 @@ Ran 5 steps on Lab iPhone.
 脚本从文件读（`device-use run steps.txt`），不给路径或写 `-` 时从标准输入读。
 
 **每行的写法与同名子命令完全相同，只是不写 `device-use`。**
-除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`orientation`，参数、选项与默认值都与子命令一致；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
+除 `devices`、`run` 以外的子命令都能作步骤：`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`screenshot`、`install`、`launch`、`terminate`、`orientation`，参数、选项与默认值都与子命令一致（包括 `--screenshot` 与 `--screenshot-delay`）；另有只在脚本里有的 `wait <seconds>`，暂停给定秒数、不发输入，用来等动画或加载。
 
 **拆词照 shell，但不做任何展开。**
 空格与制表符分词；带空格的文字用引号括起来。单引号里原样保留；双引号里只有 `\"` 与 `\\` 是转义，`\n` 不是换行（与在 shell 里给 `device-use type` 传参一样），要换行用 `key return`。引号外的反斜杠让下一个字符成为普通字符。不在引号里、位于词首的 `#` 起到行尾是注释。没有变量、通配符、命令替换和续行。
@@ -206,16 +237,19 @@ Ran 5 steps on Lab iPhone.
 脚本行里不能写 `--device`、`--json`，也不能用 `--stdin`（标准输入可能正是脚本本身）；`devices`、`run`、`help` 不是步骤。写了会作为用法错误报出。
 
 **先检查整份脚本，再连接。**
-任何一行有错（引号没闭合、未知步骤、参数不对、上一条里禁止的写法），或脚本里没有步骤、文件读不到，都以退出码 64 报出 `line N: …`，此时还没连设备，一个输入都没发。
+任何一行有错（引号没闭合、未知步骤、参数不对、`--screenshot` 的文件夹不存在、上一条里禁止的写法），或脚本里没有步骤、文件读不到，都以退出码 64 报出 `line N: …`，此时还没连设备，一个输入都没发。
 
 **遇到第一个失败的步骤就停下。**
 后面的步骤不再发送，退出码 1。不带 `--json` 时，标准输出上已经打印了完成的那几步，标准错误上是 `Error: line N: <message> (M of K steps ran.)`。失败的手势照样会抬起手指与按键（见上文契约）。连接本身失败时，输出与单条命令完全相同。
 
 **每一步返回时输入已经送达，但界面未必已经变好。**
-和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己写 `wait`。脚本不读屏幕、没有条件判断：要看结果才能决定下一步时，把脚本分成几段，中间截图。
+和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己写 `wait`。脚本不读屏幕、没有条件判断：要看结果才能决定下一步时，把脚本分成几段，每段最后一行带 `--screenshot`。
 
 **`--json` 在结束时输出一个信封。**
-成功：`{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}`。某一步失败：`{"error": {"code", "completedSteps", "line", "message"}, "ok": false}`，`line` 是失败的那一行，`completedSteps` 是之前完成的步数。连接失败时没有这两个键，与单条命令相同。
+成功：`{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}`，带了 `--screenshot` 的步骤多一个 `screenshot: {path, pixelHeight, pixelWidth}`，人读输出那一行也接上 `Saved the screenshot …`（脚本里不加横屏提示，也没有 `landscape`）。某一步失败：`{"error": {"code", "completedSteps", "line", "message"}, "ok": false}`，`line` 是失败的那一行，`completedSteps` 是之前完成的步数。连接失败时没有这两个键，与单条命令相同。
+
+**脚本里只有截图失败时，那一行的输入已经送达。**
+与“遇到第一个失败的步骤就停”一致，这一行不计入 `completedSteps`，但说明里写 `<动作>, but the screenshot failed: …`，`--json` 的错误对象带 `inputDelivered: true`。重新开始时从下一行接着走，不要重发这一行。
 
 ## 深入
 
@@ -249,6 +283,7 @@ Ran 5 steps on Lab iPhone.
 - 横屏坐标在 iPhone 11 的 Safari 里核实了 `landscape-left` 与 `landscape-right`：从横屏截图读的坐标带 `--orientation` 点中地址栏（见上文换算的原理）。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
+- `--screenshot` 的单元测试在 `InputStepTests`、`RunCommandTests`、`CommandLineParsingTests`：截图在等待之后、文件写对、文件夹缺失在连接前报出、JSON 只在要了截图时多键、截图失败时带 `inputDelivered`、脚本步骤带截图，以及十六个命令都有这个选项。真机（iPhone 11，只读方向、不发触摸）上 `orientation --screenshot` 存下 828 × 1792 的 PNG，两行带 `--screenshot` 的脚本加 `--json` 两步各带 `screenshot`。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
 ## 延伸阅读
@@ -256,5 +291,6 @@ Ran 5 steps on Lab iPhone.
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
 - [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
 - [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：为什么方向由调用方显式给出、不自动判断
+- [顺手截图的提案](../Evolutions/draft-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

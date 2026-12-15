@@ -12,7 +12,7 @@ device-use paste "こんにちは"                    # exact text, whatever the
 device-use key v --modifiers command           # a keyboard shortcut
 ```
 
-`device-use screenshot <path>` saves a full-resolution PNG whose pixels are the coordinates the input commands take.
+`device-use screenshot <path>` saves a full-resolution PNG whose pixels are the coordinates the input commands take. Any input command can save one right after its input, over the same connection: `device-use tap 509 818 --screenshot /tmp/screen.png`.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.5.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.6.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -58,7 +58,7 @@ device-use terminate <bundle-id>
 device-use run [<script> | -] [--device <id>] [--json]
 ```
 
-Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
+Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`. Every one except `devices`, `screenshot` and `run` also takes `--screenshot <path> [--screenshot-delay <seconds>]`.
 
 - **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the screen as the screenshot shows it. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too: pass the orientation the device was in, such as `--orientation landscape-left`, and the coordinates are converted to the native portrait orientation. `screenshot` says so when it saves a landscape picture. Every command that takes coordinates, and each such line in a `run` script, takes `--orientation`.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
@@ -67,6 +67,7 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running.
 - **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).
+- **`--screenshot <path>` looks at the result in the same command.** After the input was delivered, the command waits `--screenshot-delay` seconds (0.5 by default; raise it for screens that load) and saves a full-resolution screenshot under the rules of `screenshot <path>`: the folder must exist, checked before connecting, and an existing file is replaced. If only the screenshot fails, the command exits with status 1 and says the input was delivered (`"inputDelivered": true` with `--json`), so do not send it again. `run` script lines take the option too.
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
 
 ### Several steps over one connection

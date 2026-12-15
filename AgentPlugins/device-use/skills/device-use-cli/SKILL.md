@@ -28,7 +28,7 @@ device-use --version
 device-use devices
 ```
 
-**`--version` must print 0.5.0 or later**; this skill describes 0.5.0. When the shell finds no `device-use`, or it prints an older version, stop and ask the user to install it, by double-clicking `Install device-use.command` in their swift-device-use checkout or running `swift build -c release` there. An older binary lacks subcommands and options used below and rejects them with misleading errors such as `Unknown option '--device'` or `Unknown option '--orientation'`; do not work around a missing subcommand or option with other tools. Up to 0.3.0 the tool was called `device-input`: do not use a leftover `device-input` in its place.
+**`--version` must print 0.6.0 or later**; this skill describes 0.6.0. When the shell finds no `device-use`, or it prints an older version, stop and ask the user to install it, by double-clicking `Install device-use.command` in their swift-device-use checkout or running `swift build -c release` there. An older binary lacks subcommands and options used below and rejects them with misleading errors such as `Unknown option '--device'`, `Unknown option '--orientation'` or `Unknown option '--screenshot'`; do not work around a missing subcommand or option with other tools. Up to 0.3.0 the tool was called `device-input`: do not use a leftover `device-input` in its place.
 
 `devices` prints one line per known iPhone or iPad:
 
@@ -45,21 +45,27 @@ Requirements: Xcode 27 installed (it provides the private CoreDevice framework),
 ## 2. The loop: look, compute, act, look again
 
 ```bash
-# 1. Look: a full-resolution screenshot (sends no input)
+# 1. Look: a full-resolution screenshot (sends no input); only needed for the first step
 device-use screenshot /tmp/screen.png --device <udid>
 
 # 2. Compute the pixel coordinates of the target in that PNG
 
-# 3. Act
-device-use tap 509 818 --device <udid>
+# 3. Act, and look again in the same command
+device-use tap 509 818 --device <udid> --screenshot /tmp/screen.png
+# Tapped pixel (509.0, 818.0) on <name>. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
 
-# 4. Look again before the next step
-device-use screenshot /tmp/screen.png --device <udid>
+# 4. Read the new screenshot, compute, act with --screenshot again, and so on
 ```
 
 `device-use` cannot read the view hierarchy; the screenshot is the only source of what is on screen and of coordinates.
 
-**Read coordinates off the full-resolution image.** The screenshot is in device pixels (for example 828 × 1792 on iPhone 11), which is exactly what `device-use` expects by default — while the interface is in portrait. If `screenshot` reports a landscape size (1792 × 828) and says `The screenshot is landscape`, pass `--orientation` with the coordinates: see [Landscape](#landscape). If you inspect a downscaled copy, multiply back carefully — estimating on a 480-pixel-tall thumbnail once missed a dialog button by about 100 pixels. To look closely at one region, crop the original instead of shrinking it:
+**Act with `--screenshot <path>`.** Every command that sends input or changes the device (all of them except `devices`, `screenshot` and `run`) takes it: after the input has been delivered, the command waits `--screenshot-delay` seconds (default 0.5), takes a full-resolution screenshot over the same connection and saves it to the path. One command instead of two saves a connection and a tool call; do not add a `sleep` between the action and a separate `screenshot`. The path follows the rules of `screenshot <path>`: the folder must exist (checked before anything is sent; a missing folder is a usage error, exit status 64) and an existing file is replaced. `--screenshot-delay` without `--screenshot` is a usage error, and so is a negative delay; 0 takes the screenshot at once. With `--json`, the result adds `"screenshot": {"path": ..., "pixelWidth": ..., "pixelHeight": ...}`.
+
+**Pick the delay for what the action starts.** 0.5 seconds covers a navigation push or the keyboard sliding in. After an action that loads something (launching an app, a search, a web page), pass a longer delay such as `--screenshot-delay 2`, or take another `screenshot` when the first one still shows the old screen or a spinner. A command returns once the device has received the input, not once the app has finished reacting: trust the screenshot, not the assumption.
+
+**When only the screenshot fails, the input was delivered: do not send it again.** The command then exits with status 1 and says so, `Error: Tapped pixel (509.0, 818.0), but the screenshot failed: ...`; with `--json` the error object adds `"inputDelivered": true` next to `code` and `message`. Take the screenshot with `device-use screenshot` and continue from what it shows. When the input itself fails, no screenshot is taken and the error is the usual one.
+
+**Read coordinates off the full-resolution image.** The screenshot is in device pixels (for example 828 × 1792 on iPhone 11), which is exactly what `device-use` expects by default — while the interface is in portrait. If the screenshot has a landscape size (1792 × 828) and the output says `The screenshot is landscape`, pass `--orientation` with the coordinates: see [Landscape](#landscape). If you inspect a downscaled copy, multiply back carefully — estimating on a 480-pixel-tall thumbnail once missed a dialog button by about 100 pixels. To look closely at one region, crop the original instead of shrinking it:
 
 ```bash
 # Rows 640-1160 at full width: -c <height> <width> --cropOffset <top> <left>
@@ -67,16 +73,15 @@ sips -c 520 828 --cropOffset 640 0 /tmp/screen.png --out /tmp/region.png
 # A point at (x, y) in the crop is (x, y + 640) on the screen
 ```
 
-A command returns once the device has received the input, but the app may still be animating or loading. Wait (`sleep 1` is usually enough for a navigation) and take a new screenshot rather than assuming the result.
-
 ### Landscape
 
-While the foreground app is in landscape, the screenshot is landscape too (1792 × 828 on iPhone 11, upright as the user sees it), and `screenshot` adds `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.` (with `--json`, `"landscape": true`). Read the coordinates off that screenshot as they are and pass the orientation the device is in with `--orientation`; `device-use` converts them to the native portrait orientation the device takes:
+While the foreground app is in landscape, the screenshot is landscape too (1792 × 828 on iPhone 11, upright as the user sees it), and `screenshot`, like an action run with `--screenshot`, adds `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.` (with `--json`, `"landscape": true`). Read the coordinates off that screenshot as they are and pass the orientation the device is in with `--orientation`; `device-use` converts them to the native portrait orientation the device takes:
 
 ```bash
-device-use orientation landscape-left --device <udid>                # the foreground app turns
-device-use screenshot /tmp/screen.png --device <udid>                 # 1792 × 828, with the landscape hint
-device-use tap 896 66 --orientation landscape-left --device <udid>    # (896, 66) read off that screenshot
+# The foreground app turns; the screenshot is 1792 × 828, with the landscape hint
+device-use orientation landscape-left --device <udid> --screenshot /tmp/screen.png
+# (896, 66) read off that screenshot
+device-use tap 896 66 --orientation landscape-left --device <udid> --screenshot /tmp/screen.png
 ```
 
 - `--orientation` names the orientation the device was in when the screenshot was taken: `portrait` (the default), `landscape-left` (top edge on the left), `landscape-right` (top edge on the right) or `portrait-upside-down` (iPad). Every coordinate command takes it (`tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`), and so does each of those lines in a `run` script.
@@ -110,7 +115,7 @@ device-use terminate <bundle-id>                                     not running
 device-use run [<script-file> | -]                                   steps from a file or stdin
 ```
 
-Every input command also takes `--device <id>`, `--json`, and coordinate commands take `--space pixels|points|normalized` (default `pixels`) and `--orientation portrait|landscape-left|landscape-right|portrait-upside-down` (default `portrait`).
+Every input command also takes `--device <id>` and `--json`; every one except `devices`, `screenshot` and `run` takes `--screenshot <path>` and `--screenshot-delay <seconds>` (default 0.5, see [the loop](#2-the-loop-look-compute-act-look-again)); and coordinate commands take `--space pixels|points|normalized` (default `pixels`) and `--orientation portrait|landscape-left|landscape-right|portrait-upside-down` (default `portrait`).
 
 - **Coordinates** are measured from the top-left corner of the screen as the screenshot shows it; for a landscape screenshot, say which way with `--orientation` (see [Landscape](#landscape)). `points` are UIKit points (pixels ÷ scale); `normalized` are fractions from 0 to 1. Locations off the screen fail with `locationOutOfBounds` and send nothing.
 - **Scrolling**: to move content down the page, swipe upwards (from a larger y to a smaller one). Paging sideways on the home screen: `swipe 700 900 100 900`.
@@ -118,7 +123,7 @@ Every input command also takes `--device <id>`, `--json`, and coordinate command
 - **Keyframes** for `touch`: `x,y` for one finger or `x,y+x,y` for two (no spaces), each followed by the seconds the fingers take to reach the next keyframe; after the last keyframe, the seconds before they lift (0 lifts at once). Every keyframe places the same number of fingers, at most two. Two fingers sliding up together: `touch 300,1400+528,1400 0.4 300,600+528,600 0`.
 - **Home** returns to the home screen from any app (also on devices without a Home button).
 - **Orientation**: `orientation landscape-left` makes the device report landscape so the foreground app rotates (the iPhone home screen never does); `orientation` alone prints it. The device keeps the set orientation, so set `portrait` again when you are done. It does not change how coordinates are read: pass `--orientation` with them, as in [Landscape](#landscape).
-- **Apps**: `launch` brings a running app to the foreground and ignores new arguments and environment; pass `--terminate-existing` for a fresh start. Words after `--` go to the app, so put `--device` before it. `install` replaces an installed copy of the same app.
+- **Apps**: `launch` brings a running app to the foreground and ignores new arguments and environment; pass `--terminate-existing` for a fresh start. Words after `--` go to the app, so put `--device` and `--screenshot` before it. `install` replaces an installed copy of the same app.
 - **Keys** for `key`: `return`, `escape`, `delete` (backspace), `tab`, `space`, `forward-delete`, `home`, `end`, `page-up`, `page-down`, `up`, `down`, `left`, `right`, or one character typed without Shift (`a`, `/`, `1`). Select all and delete: `key a --modifiers command`, then `key delete`.
 - Put `--` before text that starts with a hyphen: `device-use type -- -flag`.
 
@@ -138,12 +143,12 @@ swipe 414 1500 414 600
 EOF
 ```
 
-- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, with the same arguments and options. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, with the same arguments and options, including `--screenshot` and `--screenshot-delay`. `wait <seconds>` pauses without sending input.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-use run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.
-- The run stops at the first step that fails (exit status 1); the error names the line and says how many steps ran. With `--json`, the error object adds `line` and `completedSteps`, and success lists every step.
-- A script can save screenshots (`screenshot <path>`) but cannot react to them. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, take a screenshot, and continue with a new one; put a `paste` last in its script.
+- The run stops at the first step that fails (exit status 1); the error names the line and says how many steps ran. With `--json`, the error object adds `line` and `completedSteps`, and success lists every step, with `screenshot` on the steps that saved one. When only a line's `--screenshot` failed, that line is not counted in `completedSteps` but its input was delivered (`"inputDelivered": true`): continue after that line, do not run it again.
+- A script can save screenshots (a `screenshot <path>` line, or `--screenshot` on a step) but cannot react to them. Batch only steps whose outcome you are sure of. When the next step depends on what appears (a dialog, the paste prompt, a list that loads), end the script there, with `--screenshot` on its last line, and continue with a new one after reading it; put a `paste` last in its script.
 
 ## 4. Entering text
 
@@ -156,7 +161,7 @@ EOF
 
 - **`type` follows the active keyboard.** With a Chinese or Japanese input method active, typed letters become composition candidates, not text. Text a US keyboard cannot type fails with `unsupportedCharacter` before any key is sent.
 - **While the input method is composing** (underlined candidate text in the field), a shortcut such as `key a --modifiers command` only commits the composition; it does not select all. Commit or clear the composition first, or use `paste`.
-- **`paste` may show a system prompt** the first time an app receives it: “<App>” would like to paste from “dtpasteboardd” (the developer pasteboard service devicectl writes through), with “Allow Paste” and “Don't Allow Paste”. The text appears only after “Allow Paste”. After every `paste`, take a screenshot; if the prompt is there, tap “Allow Paste” using coordinates read from the full-resolution screenshot. The user can avoid it by allowing pasting from other apps in that app's settings.
+- **`paste` may show a system prompt** the first time an app receives it: “<App>” would like to paste from “dtpasteboardd” (the developer pasteboard service devicectl writes through), with “Allow Paste” and “Don't Allow Paste”. The text appears only after “Allow Paste”. Run every `paste` with `--screenshot`; if the prompt is in the screenshot, tap “Allow Paste” using coordinates read from the full-resolution screenshot. The user can avoid it by allowing pasting from other apps in that app's settings.
 - A text field must have keyboard focus: tap it first.
 
 ## 5. When a command fails
@@ -167,7 +172,7 @@ EOF
 | `multipleDevicesMatched` | The identifier or the automatic choice matched several devices | Pass the UDID |
 | `deviceNotConnected` | CoreDevice could not open a connection | Ask the user to check the cable, unlock the device and trust the Mac |
 | `inputUnavailable` | Connected without remote input | Device locked, Developer Mode off, or developer disk image not mounted; opening Xcode's Devices window or Device Hub mounts it |
-| `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting") | Run the same command once more; this failure is intermittent. If it repeats, report it |
+| `devicectlFailed` | devicectl failed, often while opening the tunnel ("The tunnel connection failed", "The device disconnected immediately after connecting") | Run the same command once more; this failure is intermittent. If it repeats, report it. If the message says `but the screenshot failed` (`inputDelivered` with `--json`), the input already arrived: take a `screenshot` instead of repeating the action |
 | `locationOutOfBounds` | Coordinates off the screen, or a two-finger gesture too close to an edge | Recompute from the screenshot; check `--space` |
 | `unsupportedCharacter` | `type` got a character a US keyboard cannot type | Use `paste` |
 | `applicationNotFound` | `launch` or `terminate` named a bundle identifier that is not installed | Check the identifier; `install` the app first |

@@ -203,14 +203,14 @@ extension CommandEnvelope.Failure {
    - 验收：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`line 1:` 开头，没有连接设备；真机、不发输入：`printf 'orientation --screenshot /tmp/a.png\norientation --screenshot /tmp/b.png --screenshot-delay 0\n' | device-use run --device <udid> --json` → 退出码 0，两步各带 `screenshot`
    - 证据：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`Error: line 1: The folder for /nonexistent/a.png does not exist.`（0.04 秒，没有连接）；两行 `orientation --screenshot` 的脚本加 `--json` → 退出码 0，两步各带 828 × 1792 的 `screenshot`；全部测试退出码 0。
 
-3. **文档、skill 与版本** —— 第 10–14 行
+3. **文档、skill 与版本**（已完成） —— 第 10–14 行
    - 依赖：步骤 2
    - 行为：
      - 使用指南、README、skill 写明两个选项与失败语义
      - 两份 `plugin.json` 的 `version` 相同且都升了
      - skill 的 preflight 版本等于 `device-use --version`
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 里的命令对照 `--help` 核对过
-   - 证据：
+   - 证据：`claude-isolated plugin validate` 两条 → 退出码 0；`device-use --version` → 0.6.0，两份 `plugin.json` 都是 0.6.0；十六个步骤命令的 `--help` 都有 `--screenshot`，`screenshot`、`devices`、`run` 没有；全部测试退出码 0。
 
 C1. **检查点：真机上带输入的一次完整循环** —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
    - 验收：`device-use button home --device <udid> --screenshot /tmp/home.png` → 截图是主屏幕；`device-use tap <设置图标的坐标> --device <udid> --screenshot /tmp/settings.png` → 截图里已是设置 App 的首页（0.5 秒默认等待够用）；最后 `button home`
