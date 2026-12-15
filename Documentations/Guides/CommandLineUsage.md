@@ -83,7 +83,7 @@ try await session.tap(at: .pixels(x: 896, y: 66, orientation: .landscapeLeft))
 
 - 带坐标的八个命令（`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`）都有 `--orientation`，`run` 脚本里的这些行也能写。取值是 `portrait`（默认）、`portrait-upside-down`、`landscape-left`、`landscape-right`，与 `orientation` 子命令的名字相同，`landscape-left` 是顶边朝左。库里是 `ScreenLocation` 三个工厂方法的 `orientation:` 参数，类型 `ScreenOrientation`，默认 `.portrait`。
 - `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出。设备平放时 `orientation` 读到的是 `face up`；需要横屏时自己设一个方向，就知道该传哪个。
-- 以截图为准，不以设的方向为准：不随设备转的 App 与 iPhone 桌面，设了 `landscape-left` 截图照样是竖的，这时不带 `--orientation`。
+- 以截图为准，不以设的方向为准：不随设备转的 App 与 iPhone 桌面，设了 `landscape-left` 截图照样是竖的，这时不带 `--orientation`。唯一的例外是 iPad 倒置（`portrait-upside-down`）且 App 跟着转：截图看起来是竖的，坐标却转了半圈，要带 `--orientation portrait-upside-down`。
 - 越界按截图那个方向的尺寸判断，横屏时 iPhone 11 上 x 到 1792、y 到 828，错误里写明方向：`pixel (2000.0, 100.0) in landscape-left is outside the 1792 × 828 pixel screen as turned in landscape-left.` `--space points` 时 point 也在转过的屏幕里量；`--space normalized` 时取横屏截图上的比例。
 - 传错一侧（`landscape-left` 与 `landscape-right` 互换）会点到关于屏幕中心对称的位置，不报错。
 

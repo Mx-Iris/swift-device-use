@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0004 device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md)（留下的后续项）；同批起草的 [动作后顺手截图](draft-screenshot-after-input.md)、[打开 URL 与卸载 App](draft-open-url-and-uninstall.md)、[截图找字](draft-screen-text-recognition.md)（依赖本提案的 `ScreenOrientation`）
 - **实现分支 / PR**: `feature/landscape-coordinates`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”一节的“横屏截图上的坐标带 `--orientation`”、[实现说明](../Internal/CoreDeviceBinding.md)、[术语表](../Glossary.md)“normalized coordinates”
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -256,7 +256,10 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
 
 ## 实测结果
 
-实现后填写。
+- 最终验证：`queued-build swift test` → 退出码 0（163 个测试）；`claude-isolated plugin validate` 两条都通过。
+- 真机（iPhone 11，iOS 27.2.1，Safari）：`landscape-left`、`landscape-right` 下按横屏截图读的地址栏坐标都点中了，见 C1。`portrait-upside-down` 没有 iPad，未核实。
+- 耗时：换算只是几次乘除，单条命令的耗时没有变化，没有单独测。
+- 与预期不符：显示器的 `currentOrientation` 跟着界面转（写提案时以为自动判断会算错），见后续项。
 
 ## 后续项
 
@@ -279,3 +282,5 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
 | 2026-12-15 | 竖屏截图的 JSON 也带 `landscape: false`；`run` 里的 `screenshot` 行不提示 | 截图结果的字段总是齐的；脚本不读输出做判断，提示只对单条命令有用 |
 | 2026-12-15 | C1 发现显示器的 `currentOrientation` 跟着界面转 | 推翻了写提案时“自动判断会算错”的顾虑：设备方向字段会错，显示器字段不会；仍按用户决定只做显式参数，自动判断列进后续项，在汇报里请用户定 |
 | 2026-12-15 | 新增 `AgentPluginTests`，只检查长期成立的版本约束 | 两份清单相同、文档里的最低版本一致且不新于命令行；不要求 skill 版本等于命令行版本，因为命令行只发修复版时 skill 可以不动 |
+| 2026-12-15 | 自审第 1 轮：补 `InputSession` 两处过时的文档注释；skill 与使用指南写明 iPad 倒置是“竖图也要带 `--orientation`”的例外；补配套文档与实测结果 | 审查发现；文档注释与说明文字没有可执行的复现，改后用 `rg` 确认旧说法不再出现 |
+| 2026-12-15 | 合进 `main` 时每份提案压成一个提交 | 项目规定 skill 与文档要和代码同一个提交，而落地步骤是分步提交的；功能分支保留分步历史 |

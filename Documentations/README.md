@@ -6,6 +6,7 @@
 |------|------|
 | [Guides/CommandLineUsage.md](Guides/CommandLineUsage.md) | 使用指南：命令行与库怎么用、坐标空间、`type` 与 `paste` 的取舍、送达保证与设备前提 |
 | [Internal/CoreDeviceBinding.md](Internal/CoreDeviceBinding.md) | 实现说明：桩 XCFramework、手写 CoreDevice 接口、devicectl 调用方式，与提案的差异 |
+| [Internal/ReviewRulings.md](Internal/ReviewRulings.md) | 已裁决清单：代码审查里判为误报、不修或改了做法的发现，每次审查前先对照 |
 | [Glossary.md](Glossary.md) | 术语表：远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、桩 XCFramework |
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |

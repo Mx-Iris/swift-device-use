@@ -193,8 +193,9 @@ public actor InputSession {
 
     /// Captures the device's primary screen.
     ///
-    /// While the interface is in the native orientation, the screenshot's pixels are the coordinates
-    /// ``ScreenLocation/pixels(x:y:)`` takes. The capture goes through `devicectl` and sends no input.
+    /// The screenshot is upright as the user sees it. Its pixels are the coordinates
+    /// ``ScreenLocation/pixels(x:y:orientation:)`` takes, given the orientation the interface was in. The
+    /// capture goes through `devicectl` and sends no input.
     public func screenshot() async throws -> Screenshot {
         let fileManager = FileManager.default
         let destination = fileManager.temporaryDirectory.appending(path: "device-use-screenshot-\(UUID().uuidString).png")
@@ -227,7 +228,8 @@ public actor InputSession {
     /// Makes the device report `orientation`, as if it were turned that way, so apps that follow the device
     /// rotate their interface. The device keeps reporting it until it is set again.
     ///
-    /// Screen locations stay in the native portrait orientation whatever the device reports.
+    /// Setting it does not change how screen locations are read: pass the orientation a screenshot was taken
+    /// in to ``ScreenLocation/pixels(x:y:orientation:)`` and its siblings.
     public func setOrientation(_ orientation: DeviceOrientation) async throws {
         try await devicectl.setDeviceOrientation(orientation.rawValue, ofDevice: device.coreDeviceIdentifier.uuidString)
         #log(.info, "Set the orientation to \(orientation.rawValue, privacy: .public)")
