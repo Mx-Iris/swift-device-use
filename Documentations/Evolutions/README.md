@@ -11,7 +11,7 @@
 | 0003 | [`device-input run`：一次连接连续执行多步输入](0003-run-script.md) | Implemented |
 | 0004 | [device-input 补齐截图、转方向、更多手势与 App 控制](0004-self-contained-device-control.md) | Implemented |
 | 0005 | [项目与产品改名为 device-use](0005-rename-to-device-use.md) | Implemented |
-| draft | [横屏截图上读的坐标由 device-use 自己换算](draft-landscape-coordinates.md) | Accepted |
+| draft | [横屏截图上读的坐标由 device-use 自己换算](draft-landscape-coordinates.md) | In Progress |
 | draft | [发完输入顺手截图：`--screenshot <path>`](draft-screenshot-after-input.md) | Accepted |
 | draft | [打开 URL 与卸载 App：`open-url`、`uninstall`](draft-open-url-and-uninstall.md) | Accepted |
 | draft | [截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板](draft-screen-text-recognition.md) | Accepted |

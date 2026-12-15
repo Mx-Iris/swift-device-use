@@ -7,7 +7,8 @@ public struct ScreenGeometry: Hashable, Sendable {
     /// Pixels per point, such as 2 or 3.
     public var pointScale: Double
     /// How far the current interface orientation is rotated from the native one, in degrees (0, 90, 180 or
-    /// 270), as CoreDevice reports it. Screen locations are always interpreted in the native orientation.
+    /// 270), as CoreDevice reports it. Screen locations carry the orientation they were read in and are not
+    /// adjusted by this value.
     public var rotationFromNativeOrientation: Int
 
     public init(pixelWidth: Int, pixelHeight: Int, pointScale: Double, rotationFromNativeOrientation: Int = 0) {

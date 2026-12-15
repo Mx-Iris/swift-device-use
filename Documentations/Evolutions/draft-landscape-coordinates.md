@@ -1,6 +1,6 @@
 # Draft - 横屏截图上读的坐标由 device-use 自己换算
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-15
 - **最后更新**: 2026-12-15
@@ -68,6 +68,7 @@
 | `Sources/DeviceUse/ScreenLocation.swift` · `ScreenLocation` | 修改 | 存储加上 `orientation`；三个工厂方法加 `orientation:` 参数；`description` 在非竖屏时带方向 | 记下坐标所在的截图方向 | 1 |
 | `Sources/DeviceUse/ScreenLocation.swift` · `ScreenGeometry.normalizedPoint(for:)` | 修改 | 先按截图方向的尺寸归一化与检查越界，再换成原生竖屏比例 | 换算的唯一位置 | 1 |
 | `Sources/DeviceUse/Screenshot.swift` · `Screenshot` | 修改 | 文档注释改为指向 `orientation:` 参数 | 不再让读者查换算表 | 1 |
+| `Sources/DeviceUse/ScreenGeometry.swift` · `rotationFromNativeOrientation` | 修改 | 文档注释不再说“位置一律按原生方向解释” | 那句话在本提案之后不成立 | 1 |
 | `Tests/DeviceUseTests/ScreenLocationTests.swift` | 修改 | 四个方向、三种单位的换算与越界用例 | 换算的回归保护 | 1 |
 | `Sources/DeviceUseCommand/Options.swift` · `CoordinateSpace`、`LocationArguments`、`TouchKeyframeArgument` | 修改 | 新增 `CoordinateFrameOptions`（`--space` 加 `--orientation`），`LocationArguments` 改用它；`OrientationName` 拒收 `face-up` / `face-down` 的校验放这里 | 八个命令共用一处 | 2 |
 | `Sources/DeviceUseCommand/Commands/TouchCommands.swift` · `SwipeCommand`、`DragCommand`、`TouchCommand` | 修改 | 自带的 `--space` 换成 `CoordinateFrameOptions` | 同上 | 2 |
@@ -155,11 +156,12 @@ extension ScreenLocation {
 
 ```swift
 extension ScreenGeometry {
-    /// Width and height of the screen as `orientation` presents it, in `unitsPerPixel` units.
-    func frameSize(in orientation: ScreenOrientation, unitsPerPixel: Double) -> (width: Double, height: Double)
+    /// Width and height in pixels of the screen as `orientation` presents it: swapped for landscape.
+    private func pixelFrameSize(in orientation: ScreenOrientation) -> (width: Double, height: Double)
 
     package func normalizedPoint(for location: ScreenLocation) throws -> NormalizedPoint {
-        // 1. (u, v) = location in its own frame, divided by frameSize(in: location.orientation, …)
+        // 1. (u, v) = location in its own frame: pixels divided by pixelFrameSize(in: location.orientation),
+        //    points multiplied by pointScale first, normalized taken as is
         // 2. guard 0...1 contains u and v, else .locationOutOfBounds naming the frame size and orientation
         // 3. switch location.orientation:
         //      .portrait           -> (u, v)
@@ -202,7 +204,7 @@ struct CoordinateFrameOptions: ParsableArguments {
 
 ## 落地步骤
 
-1. **库：`ScreenOrientation` 与 `ScreenLocation` 的方向换算** —— 改动地图第 1–5 行
+1. **库：`ScreenOrientation` 与 `ScreenLocation` 的方向换算**（已完成） —— 改动地图第 1–6 行
    - 依赖：无
    - 行为：
      - `portraitLocationIsUnchanged`
@@ -213,9 +215,9 @@ struct CoordinateFrameOptions: ParsableArguments {
      - `pointsAndNormalizedFollowTheSameRows`
      - `faceUpAndFaceDownHaveNoScreenOrientation`
    - 验收：`queued-build swift test --filter ScreenLocationTests` → 退出码 0，新用例全部通过（只有单元测试）
-   - 证据：
+   - 证据：`queued-build swift test --filter ScreenLocationTests` → 退出码 0，`Test run with 11 tests in 2 suites passed`；写实现前同一批测试编译失败（`cannot find 'ScreenOrientation' in scope`）。
 
-2. **命令行：八个坐标命令与脚本行的 `--orientation`** —— 第 6–8 行
+2. **命令行：八个坐标命令与脚本行的 `--orientation`** —— 第 7–9 行
    - 依赖：步骤 1
    - 行为：
      - `everyCoordinateCommandAcceptsOrientation`
@@ -226,7 +228,7 @@ struct CoordinateFrameOptions: ParsableArguments {
    - 验收：`device-use tap 100 100 --orientation face-up` → 退出码 64，连接设备之前报错；`printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent` → 退出码 1，报 `deviceNotFound`（说明这一行通过了解析）
    - 证据：
 
-3. **`screenshot` 的横屏提示** —— 第 9–10 行
+3. **`screenshot` 的横屏提示** —— 第 10–11 行
    - 依赖：步骤 2
    - 行为：
      - `landscapeScreenshotPrintsOrientationHint`
@@ -239,7 +241,7 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
    - 验收：在测试 iPhone 上，对 `landscape-left`、`landscape-right` 各做一遍：`device-use orientation <方向>` → `launch` 一个会转横屏的 App（如 Safari）→ `screenshot` 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，`tap … --orientation <方向>` → 再截图，触摸位置与读的位置一致；同时记下 `devicectl device info displays` 的 `currentOrientation` 与 `currentDeviceNonFlatOrientation`。最后 `orientation portrait`。`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。
    - 证据：
 
-4. **文档、skill 与版本** —— 第 11–16 行
+4. **文档、skill 与版本** —— 第 12–17 行
    - 依赖：C1（文档要写核实结果）
    - 行为：
      - 使用指南、实现说明、README、skill 不再要求手算换算表
@@ -266,3 +268,4 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 | 2026-12-15 | 参数取值沿用设备方向的名字 | 与 `orientation` 子命令一致；UIKit 的界面方向名字与之相反，混用会把左右弄反 |
 | 2026-12-15 | 新增 `ScreenOrientation`，不复用 `DeviceOrientation` | 让 `faceUp` / `faceDown` 在类型上就传不进来 |
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
+| 2026-12-15 | 越界检查用私有的 `pixelFrameSize(in:)`，不用详细设计里的 `frameSize(in:unitsPerPixel:)` | 只需要像素尺寸，point 先乘 `pointScale` 再除，结果相同、少一个参数；详细设计已改 |
