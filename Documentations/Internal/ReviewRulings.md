@@ -12,3 +12,5 @@
 | 2026-12-15 | 设备剪贴板为空时 `pasteboard transfer from/to` 可能失败，让 `--restore-pasteboard` 报错 | `Sources/DeviceUse/InputSession.swift` · `paste(_:options:)` | 疑似误报 | 2026-12-15 在 iPhone 11 上把空的 Mac 剪贴板写过去后设备仍有一项内容，构造不出空剪贴板；存、取都以退出码 0 结束 |
 | 2026-12-15 | Command-V 的 V 按下已送达、之后的事件发送失败时，粘贴可能已经发生，带恢复时却按“Nothing was pasted”写回 | `Sources/DeviceUse/InputSession.swift` · `paste(_:options:)` | 不修（推测） | 要求传输层送达一个事件后紧接着让下一个失败，没见过；区分它要按事件记录送达进度，代价与收益不相称 |
 | 2026-12-15 | `paste --restore-pasteboard` 被 Ctrl-C 杀掉时，专用 Mac 剪贴板不释放 | `Sources/DeviceUse/InputSession.swift` · `defer` | 不修，文档写明 | 进程被信号杀掉时 `defer` 不执行；那个剪贴板到注销时由系统清掉；实现说明已改掉“取消也会释放”的说法 |
+| 2026-12-15 | 屏幕上碰巧有别的文字含 `dtpasteboardd`（不是这次粘贴的内容）时，会被当成确认框 | `Sources/DeviceUse/InputSession.swift` · `showsPastePrompt` | 不修 | 改成必须看到按钮，遇到不认识语言的确认框就会判为没有、把旧剪贴板写回，被晚点的“允许”粘出去；现在的误判代价是不恢复剪贴板，不泄露内容；使用指南已写明 |
+| 2026-12-15 | `--language` 不校验 Vision 是否支持 | `Sources/DeviceUseCommand/Options.swift` · `TextRecognitionOptions` | 不修，文档写明 | 2026-12-15 实测 Vision 对 `xx-YY` 不报错、退回英文识别；校验要列出支持的语言，留给有需要时再加 |

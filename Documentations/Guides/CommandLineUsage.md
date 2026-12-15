@@ -36,7 +36,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
 
 **粘贴可能先弹出系统的粘贴确认框，带 `--allow-prompt` 就自动点掉。**
-`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在，再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
+`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在（粘贴的文字本身含这个词时，还要看到“允许粘贴”那一行；屏幕上碰巧另有这个词时会被当成确认框，带恢复时就不恢复剪贴板），再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
 
 确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，截图是横屏报 `locationOutOfBounds`（库拿不到界面方向，按竖屏换算会点错）。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
 
@@ -154,7 +154,7 @@ let lines = try await session.screenshot().recognizedText()   // [RecognizedText
 ```
 
 **截一张新图，用 Vision 在 Mac 上按行识别，不发任何输入。**
-识别用 `.accurate` 级别，默认语言顺序 `zh-Hans`、`zh-Hant`、`ja-JP`、`ko-KR`、`en-US`；`--language <code>` 可以重复，写了就替换整个列表（排在前面的优先），库里是 `languages:` 参数、默认 `TextRecognitionLanguages.standard`。每行给出文字、置信度和截图上的像素矩形，按从上到下、从左到右排序；位置取整到整数像素。识别在 Mac 上做，设备上什么都不装。
+识别用 `.accurate` 级别，默认语言顺序 `zh-Hans`、`zh-Hant`、`ja-JP`、`ko-KR`、`en-US`；`--language <code>` 可以重复，写了就替换整个列表（排在前面的优先；Vision 不支持的代码不报错、被悄悄忽略，退回英文识别），库里是 `languages:` 参数、默认 `TextRecognitionLanguages.standard`。每行给出文字、置信度和截图上的像素矩形，按从上到下、从左到右排序；位置取整到整数像素。识别在 Mac 上做，设备上什么都不装。
 
 **匹配：去空白、不分大小写与全半角，整行优先。**
 比较前两边都去掉空白、折叠大小写与全半角（变音符不折叠）。有整行等于要找的文字的行时只取这些行；一行都没有时，取包含它的行。所以找“照片”会命中整行“照片”，而不会同时命中“处理完成后，照片将”。库里是 `Collection<RecognizedText>.matching(_:)`。

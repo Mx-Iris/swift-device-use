@@ -714,7 +714,9 @@ public actor InputSession {
         guard !textOnScreen.lines.matching(pastePromptMarker).isEmpty else {
             return false
         }
-        guard text.range(of: pastePromptMarker, options: [.caseInsensitive, .widthInsensitive]) != nil else {
+        // Compared as the screen side is, without whitespace and regardless of case and width.
+        let pastedTextWithoutWhitespace = String(text.filter { character in !character.isWhitespace })
+        guard pastedTextWithoutWhitespace.range(of: pastePromptMarker, options: [.caseInsensitive, .widthInsensitive]) != nil else {
             return true
         }
         return !textOnScreen.lines.matchingExactly(anyOf: pastePromptAllowLabels).isEmpty
