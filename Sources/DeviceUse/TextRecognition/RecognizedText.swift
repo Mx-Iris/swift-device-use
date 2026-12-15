@@ -1,0 +1,67 @@
+import CoreGraphics
+import Foundation
+
+/// One line of text recognized on a screenshot.
+///
+/// ```swift
+/// let lines = try await screenshot.recognizedText()
+/// if let settings = lines.matching("Settings").first {
+///     try await session.tap(at: settings.location())
+/// }
+/// ```
+public struct RecognizedText: Hashable, Sendable {
+    /// The text as recognized.
+    public var string: String
+    /// How sure the recognizer is, from 0 to 1.
+    public var confidence: Double
+    /// Where the line is on the screenshot, in its pixels, from the top-left corner.
+    public var frame: CGRect
+
+    public init(string: String, confidence: Double, frame: CGRect) {
+        self.string = string
+        self.confidence = confidence
+        self.frame = frame
+    }
+
+    /// The middle of the line as an input location, for a screenshot taken in `orientation`.
+    ///
+    /// The frame is measured on the screenshot as the user sees it, so a line read off a landscape screenshot
+    /// needs the orientation the device was in; see ``ScreenLocation/pixels(x:y:orientation:)``.
+    public func location(orientation: ScreenOrientation = .portrait) -> ScreenLocation {
+        .pixels(x: frame.midX, y: frame.midY, orientation: orientation)
+    }
+
+    public static func == (lhs: RecognizedText, rhs: RecognizedText) -> Bool {
+        lhs.string == rhs.string && lhs.confidence == rhs.confidence && lhs.frame == rhs.frame
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(string)
+        hasher.combine(confidence)
+        hasher.combine(frame.origin.x)
+        hasher.combine(frame.origin.y)
+        hasher.combine(frame.size.width)
+        hasher.combine(frame.size.height)
+    }
+}
+
+extension RecognizedText: CustomStringConvertible {
+    public var description: String {
+        "\"\(string)\" at pixel (\(frame.midX), \(frame.midY))"
+    }
+}
+
+/// The languages text recognition tries, in order.
+public enum TextRecognitionLanguages {
+    /// Simplified Chinese, Traditional Chinese, Japanese, Korean, then English.
+    ///
+    /// Chinese comes first: with English first, Vision misses Chinese lines or reads them as Latin gibberish;
+    /// with Chinese first it still reads Latin text and mixed lines such as “FaceTime通话”.
+    public static let standard: [Locale.Language] = [
+        Locale.Language(identifier: "zh-Hans"),
+        Locale.Language(identifier: "zh-Hant"),
+        Locale.Language(identifier: "ja-JP"),
+        Locale.Language(identifier: "ko-KR"),
+        Locale.Language(identifier: "en-US"),
+    ]
+}

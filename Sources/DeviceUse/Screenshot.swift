@@ -18,3 +18,18 @@ public struct Screenshot: Sendable {
         self.pixelHeight = pixelHeight
     }
 }
+
+extension Screenshot {
+    /// Recognizes the lines of text on the screenshot, top to bottom and left to right.
+    ///
+    /// The first recognition after the Mac starts can take about a minute while the system loads the
+    /// recognition model; later ones take about half a second.
+    ///
+    /// - Throws: ``DeviceUseError/Code/textRecognitionFailed`` when the screenshot cannot be read as an
+    ///   image or Vision fails.
+    public func recognizedText(
+        languages: [Locale.Language] = TextRecognitionLanguages.standard
+    ) async throws -> [RecognizedText] {
+        try await VisionTextRecognizer().recognizeText(in: self, languages: languages)
+    }
+}

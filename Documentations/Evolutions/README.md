@@ -14,4 +14,4 @@
 | draft | [横屏截图上读的坐标由 device-use 自己换算](draft-landscape-coordinates.md) | In Progress |
 | draft | [发完输入顺手截图：`--screenshot <path>`](draft-screenshot-after-input.md) | In Progress |
 | draft | [打开 URL 与卸载 App：`open-url`、`uninstall`](draft-open-url-and-uninstall.md) | In Progress |
-| draft | [截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板](draft-screen-text-recognition.md) | Accepted |
+| draft | [截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板](draft-screen-text-recognition.md) | In Progress |

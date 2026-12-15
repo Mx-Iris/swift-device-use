@@ -38,6 +38,13 @@ public struct DeviceUseError: Error, Sendable, CustomStringConvertible {
         public static let devicectlFailed = Code("devicectlFailed")
         /// The CoreDevice framework rejected a request.
         public static let coreDeviceFailed = Code("coreDeviceFailed")
+        /// No recognized text on the screen reads the requested text, or it did not appear (or go away) in
+        /// time.
+        public static let textNotFound = Code("textNotFound")
+        /// Several lines on the screen read the requested text.
+        public static let multipleTextsMatched = Code("multipleTextsMatched")
+        /// Vision could not recognize text on the screenshot.
+        public static let textRecognitionFailed = Code("textRecognitionFailed")
 
         /// Lets `catch DeviceUseError.Code.someCode` match a thrown `DeviceUseError`.
         public static func ~= (code: Code, error: any Error) -> Bool {
