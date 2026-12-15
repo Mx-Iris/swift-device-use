@@ -7,6 +7,9 @@ struct ActionResult: Encodable, Equatable {
     var action: String
     var device: String
     var detail: String
+    /// Whether a screenshot came out landscape on a portrait screen; only `screenshot` sets it. `nil` leaves
+    /// the key out.
+    var landscape: Bool? = nil
 }
 
 /// The JSON object printed with `--json`: `{"ok": true, "data": …}` or `{"ok": false, "error": …}`, the

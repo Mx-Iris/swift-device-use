@@ -28,10 +28,25 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     }
 
     func perform(on session: InputSession) async throws -> String {
+        try await report(on: session).detail
+    }
+
+    /// Saves the screenshot, and tells a caller who got a landscape picture of a portrait screen that
+    /// coordinates read off it need `--orientation`.
+    func report(on session: InputSession) async throws -> InputReport {
         let screenshot = try await session.screenshot()
         try screenshot.pngRepresentation.write(to: destination, options: .atomic)
-        return "Saved the screenshot (\(screenshot.pixelWidth) × \(screenshot.pixelHeight) pixels) to \(path)"
+        let screenIsPortrait = session.screen.pixelHeight > session.screen.pixelWidth
+        let landscape = screenIsPortrait && screenshot.pixelWidth > screenshot.pixelHeight
+        return InputReport(
+            detail: "Saved the screenshot (\(screenshot.pixelWidth) × \(screenshot.pixelHeight) pixels) to \(path)",
+            note: landscape ? Self.landscapeHint : nil,
+            landscape: landscape)
     }
+
+    /// The sentence that follows the result when the screenshot is landscape.
+    static let landscapeHint =
+        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
 
     func run() async throws {
         try await performInput(self)

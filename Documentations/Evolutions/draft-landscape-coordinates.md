@@ -45,7 +45,7 @@
 - `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出，提示改写成横屏或竖屏之一。
 - `run` 脚本的每一行都能写 `--orientation`，与子命令相同。
 - 输出里的位置描述在非竖屏时带上方向，例如 `Tapped pixel (900.0, 400.0) in landscape-left`。
-- `screenshot` 截到的图宽大于高、而屏幕原生是竖屏时，人读输出在原来那句后面加一句提示：`The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`；`--json` 的结果多一个 `landscape: true`。
+- `screenshot` 截到的图宽大于高、而屏幕原生是竖屏时，人读输出在原来那句后面加一句提示：`The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`；`--json` 的结果多一个 `landscape`（横屏 `true`、竖屏 `false`，其他命令没有这个键）。`run` 脚本里的 `screenshot` 行不加提示。
 
 ### 库
 
@@ -74,7 +74,8 @@
 | `Sources/DeviceUseCommand/Commands/TouchCommands.swift` · `SwipeCommand`、`DragCommand`、`TouchCommand` | 修改 | 自带的 `--space` 换成 `CoordinateFrameOptions` | 同上 | 2 |
 | `Tests/DeviceUseCommandTests/CommandLineParsingTests.swift`、`InputScriptParsingTests.swift` | 修改 | `--orientation` 的解析、拒收平放、脚本行里可用 | 命令行回归保护 | 2 |
 | `Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift` · `ScreenshotCommand` | 修改 | 横屏图的提示与 JSON 的 `landscape` | 让 agent 知道要带 `--orientation` | 3 |
-| `Tests/DeviceUseCommandTests/RunCommandTests.swift` 或新增 `ScreenshotCommandTests.swift` | 修改 / 新增 | 横屏、竖屏截图的输出 | 提示的回归保护 | 3 |
+| `Sources/DeviceUseCommand/InputStep.swift`、`CommandOutput.swift` · `InputReport`、`InputStep.report(on:)`、`performInput`、`ActionResult` | 新增 / 修改 | 一步的结果除那句说明外可带附加提示与 `landscape`；`performInput` 可注入会话 | 让 `screenshot` 加提示而不改其他命令；测试不连设备 | 3 |
+| `Tests/DeviceUseCommandTests/ScreenshotCommandTests.swift`、`RecordedStreams.swift` | 新增 | 横屏、竖屏截图的输出；共用的输出记录器 | 提示的回归保护 | 3 |
 | `Documentations/Guides/CommandLineUsage.md` | 修改 | “横屏截图的坐标换算”改写为 `--orientation` 用法，换算表移作原理说明并注明核实结果；已知限制删掉对应条目 | 文档与代码同批 | 4 |
 | `Documentations/Internal/CoreDeviceBinding.md` | 修改 | “已知降级”“后续工作”去掉横屏一条，记 C1 测到的 devicectl 方向字段 | 同上 | 4 |
 | `README.md` | 修改 | 命令概览的坐标说明加 `--orientation` | 同上 | 4 |
@@ -229,20 +230,20 @@ struct CoordinateFrameOptions: ParsableArguments {
    - 验收：`device-use tap 100 100 --orientation face-up` → 退出码 64，连接设备之前报错；`printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent` → 退出码 1，报 `deviceNotFound`（说明这一行通过了解析）
    - 证据：`device-use tap 100 100 --orientation face-up` → 退出码 64，`Error: --orientation face-up does not say which way the screen is turned; …`；`printf 'tap 900 400 --orientation landscape-left\n' | device-use run --device nonexistent` → 退出码 1，`No physical device matches "nonexistent".`；全部测试退出码 0。
 
-3. **`screenshot` 的横屏提示** —— 第 10–11 行
+3. **`screenshot` 的横屏提示**（已完成） —— 第 10–12 行
    - 依赖：步骤 2
    - 行为：
      - `landscapeScreenshotPrintsOrientationHint`
      - `portraitScreenshotPrintsNoHint`
      - `jsonReportsLandscape`
    - 验收：单元测试用记录用的 devicectl 替身返回 1792 × 828 的截图 → 输出含提示，JSON 含 `"landscape":true`（只有单元测试；真机见 C1）
-   - 证据：
+   - 证据：`queued-build swift test` → 退出码 0，`Suite "screenshot" passed`（四个用例：横屏提示、竖屏无提示、JSON 的 `landscape`、其他命令没有这个键）；写实现前编译失败（会话还不能注入）。
 
 C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
    - 验收：在测试 iPhone 上，对 `landscape-left`、`landscape-right` 各做一遍：`device-use orientation <方向>` → `launch` 一个会转横屏的 App（如 Safari）→ `screenshot` 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，`tap … --orientation <方向>` → 再截图，触摸位置与读的位置一致；同时记下 `devicectl device info displays` 的 `currentOrientation` 与 `currentDeviceNonFlatOrientation`。最后 `orientation portrait`。`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。
    - 证据：
 
-4. **文档、skill 与版本** —— 第 12–18 行
+4. **文档、skill 与版本** —— 第 13–19 行
    - 依赖：C1（文档要写核实结果）
    - 行为：
      - 使用指南、实现说明、README、skill 不再要求手算换算表
@@ -273,3 +274,4 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 | 2026-12-15 | 越界检查用私有的 `pixelFrameSize(in:)`，不用详细设计里的 `frameSize(in:unitsPerPixel:)` | 只需要像素尺寸，point 先乘 `pointScale` 再除，结果相同、少一个参数；详细设计已改 |
 | 2026-12-15 | `CoordinateFrameOptions.location(x:y:)` 会抛错；`--orientation` 的帮助与补全只列四个可用值 | 不依赖 ArgumentParser 先校验哪一层，平放方向在任何路径上都报用法错误；不把用不了的 `face-up` 列给用户 |
 | 2026-12-15 | 根帮助的坐标说明随步骤 2 一起改 | 原文“从竖屏左上角量起”与 `--orientation` 矛盾 |
+| 2026-12-15 | 竖屏截图的 JSON 也带 `landscape: false`；`run` 里的 `screenshot` 行不提示 | 截图结果的字段总是齐的；脚本不读输出做判断，提示只对单条命令有用 |

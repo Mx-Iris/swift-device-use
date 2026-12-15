@@ -7,18 +7,6 @@ import TestingSupport
 
 @Suite("run")
 struct RunCommandTests {
-    /// Lines written to standard output and standard error, in order.
-    private final class RecordedStreams {
-        var standardOutput: [String] = []
-        var standardError: [String] = []
-
-        var streams: OutputStreams {
-            OutputStreams(
-                standardOutput: { line in self.standardOutput.append(line) },
-                standardError: { line in self.standardError.append(line) })
-        }
-    }
-
     @Test("the help names every step a script accepts")
     func helpNamesEveryStep() {
         let helpWords = Set(RunCommand.configuration.discussion.split { separator in " ,`:\n".contains(separator) })
