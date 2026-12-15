@@ -1,0 +1,366 @@
+import ArgumentParser
+import CoreGraphics
+import Foundation
+import Synchronization
+import Testing
+import DeviceUse
+import TestingSupport
+@testable import DeviceUseCommand
+
+@Suite("find-text")
+struct TextCommandTests {
+    private static let photosLabel = RecognizedText(
+        string: "照片", confidence: 1, frame: CGRect(x: 300, y: 600, width: 52, height: 28))
+    private static let settingsLabel = RecognizedText(
+        string: "设置", confidence: 0.5, frame: CGRect(x: 100, y: 1103, width: 52, height: 28))
+    /// “设置” on a landscape-left screenshot of the iPhone 11, centered at pixel (1665, 126).
+    private static let landscapeSettingsLabel = RecognizedText(
+        string: "设置", confidence: 1, frame: CGRect(x: 1639, y: 112, width: 52, height: 28))
+
+    private static let landscapeHint =
+        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
+
+    private func findText(_ arguments: [String]) throws -> FindTextCommand {
+        try #require(try DeviceUseCommandLine.parseAsRoot(["find-text"] + arguments) as? FindTextCommand)
+    }
+
+    /// Runs `find-text` with `arguments` as a command on its own, on a session whose screen shows `lines`
+    /// on a `width` × `height` screenshot. Returns the error it threw, if any.
+    @discardableResult
+    private func runFindText(
+        _ arguments: [String],
+        recognizer: RecordingTextRecognizer,
+        devicectl: DevicectlClient = .capturingScreenshots(),
+        recorded: RecordedStreams
+    ) async throws -> (any Error)? {
+        let command = try findText(arguments)
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        defer { #expect(transport.takeEvents().isEmpty, "find-text sends no input") }
+        do {
+            try await performInput(command, to: recorded.streams, clock: clock) {
+                InputSession.recording(transport: transport, clock: clock, devicectl: devicectl, textRecognizer: recognizer)
+            }
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    private func decodedData(_ line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope["data"] as? [String: Any])
+    }
+
+    private func decodedError(_ line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope["error"] as? [String: Any])
+    }
+
+    // MARK: - Listing
+
+    @Test("without text, find-text lists every line with its center, size and confidence, then a summary")
+    func findTextListsEveryLine() async throws {
+        let recorded = RecordedStreams()
+
+        let error = try await runFindText(
+            [], recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]), recorded: recorded)
+
+        #expect(error == nil)
+        #expect(recorded.standardOutput == [
+            """
+            "照片"  pixel (326, 614)  52 × 28  confidence 1.00
+            "设置"  pixel (126, 1117)  52 × 28  confidence 0.50
+            Found 2 lines of text on Test iPhone.
+            """,
+        ])
+        #expect(recorded.standardError.isEmpty)
+    }
+
+    @Test("with --json, every line comes with its text, center, size and confidence")
+    func findTextJSONListsEachLine() async throws {
+        let recorded = RecordedStreams()
+
+        try await runFindText(
+            ["--json"], recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]), recorded: recorded)
+
+        let data = try decodedData(try #require(recorded.standardOutput.first))
+        #expect(data["action"] as? String == "find-text")
+        #expect(data["detail"] as? String == "Found 2 lines of text")
+        #expect(data["landscape"] as? Bool == false)
+        let texts = try #require(data["texts"] as? [[String: Any]])
+        #expect(texts.count == 2)
+        let settings = try #require(texts.last)
+        #expect(settings["text"] as? String == "设置")
+        #expect(settings["centerX"] as? Double == 126)
+        #expect(settings["centerY"] as? Double == 1117)
+        #expect(settings["width"] as? Double == 52)
+        #expect(settings["height"] as? Double == 28)
+        #expect(settings["confidence"] as? Double == 0.5)
+        #expect(settings["portraitCenterX"] == nil, "portrait coordinates only come with --orientation")
+    }
+
+    @Test("the numbers in the JSON are kept to hundredths")
+    func findTextJSONRoundsToHundredths() async throws {
+        let recorded = RecordedStreams()
+        let unevenLine = RecognizedText(
+            string: "设置",
+            confidence: Double(Float(0.3)),
+            frame: CGRect(x: 100.0999998, y: 1102.769230, width: 51.749999999999986, height: 27.56923076923067))
+
+        try await runFindText(["--json"], recognizer: RecordingTextRecognizer(lines: [unevenLine]), recorded: recorded)
+
+        let data = try decodedData(try #require(recorded.standardOutput.first))
+        let line = try #require((data["texts"] as? [[String: Any]])?.first)
+        #expect(line["confidence"] as? Double == 0.3)
+        #expect(line["centerX"] as? Double == 125.97)
+        #expect(line["centerY"] as? Double == 1116.55)
+        #expect(line["width"] as? Double == 51.75)
+        #expect(line["height"] as? Double == 27.57)
+    }
+
+    @Test("a screen without text is not an error")
+    func findTextOnAScreenWithoutText() async throws {
+        let recorded = RecordedStreams()
+
+        let error = try await runFindText([], recognizer: RecordingTextRecognizer(lines: []), recorded: recorded)
+
+        #expect(error == nil)
+        #expect(recorded.standardOutput == ["Found no text on Test iPhone."])
+    }
+
+    @Test("with text, find-text lists only the lines that read it")
+    func findTextWithTextListsOnlyMatches() async throws {
+        let recorded = RecordedStreams()
+        let settingsCaption = RecognizedText(
+            string: "打开设置以继续", confidence: 1, frame: CGRect(x: 40, y: 1500, width: 200, height: 28))
+
+        try await runFindText(
+            ["设置"],
+            recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel, settingsCaption]),
+            recorded: recorded)
+
+        #expect(recorded.standardOutput == [
+            """
+            "设置"  pixel (126, 1117)  52 × 28  confidence 0.50
+            Found 1 line reading "设置" on Test iPhone.
+            """,
+        ])
+    }
+
+    @Test("with text that several lines read, find-text lists them all instead of failing")
+    func findTextListsSeveralMatches() async throws {
+        let recorded = RecordedStreams()
+        let photosCaption = RecognizedText(
+            string: "照片", confidence: 0.9, frame: CGRect(x: 40, y: 1500, width: 52, height: 28))
+
+        let error = try await runFindText(
+            ["照片"],
+            recognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel, photosCaption]),
+            recorded: recorded)
+
+        #expect(error == nil)
+        #expect(recorded.standardOutput.first?.hasSuffix("Found 2 lines reading \"照片\" on Test iPhone.") == true)
+    }
+
+    @Test("with text no line reads, find-text exits with textNotFound")
+    func findTextWithoutMatchExitsWithTextNotFound() async throws {
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let recognizer = RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel])
+
+        let error = try await runFindText(["通用"], recognizer: recognizer, recorded: recorded)
+        try await runFindText(["通用", "--json"], recognizer: recognizer, recorded: jsonRecorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(recorded.standardOutput.isEmpty)
+        #expect(recorded.standardError == ["Error: No text on the screen of Test iPhone reads \"通用\"."])
+        let failure = try decodedError(try #require(jsonRecorded.standardOutput.first))
+        #expect(failure["code"] as? String == "textNotFound")
+    }
+
+    // MARK: - --screenshot
+
+    @Test("--screenshot saves the very screenshot the text was read from")
+    func findTextSavesTheScreenshotItRead() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+        let pngData = DevicectlClient.pngSignature + Data("the screen find-text read".utf8)
+        let capturing = DevicectlClient.capturingScreenshots(pngData)
+        let captureCount = Mutex(0)
+        let countingDevicectl = DevicectlClient { arguments, standardInput in
+            captureCount.withLock { $0 += 1 }
+            return try await capturing.runJSONCommand(arguments, standardInput)
+        }
+
+        try await runFindText(
+            ["--screenshot", folder.pngPath],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]),
+            devicectl: countingDevicectl,
+            recorded: recorded)
+
+        #expect(captureCount.withLock { $0 } == 1, "one screenshot is both read and saved")
+        #expect(try Data(contentsOf: URL(filePath: folder.pngPath)) == pngData)
+        #expect(recorded.standardOutput == [
+            """
+            "设置"  pixel (126, 1117)  52 × 28  confidence 0.50
+            Found 1 line of text on Test iPhone. Saved the screenshot (828 × 1792 pixels) to \(folder.pngPath).
+            """,
+        ])
+    }
+
+    @Test("--screenshot still saves the screenshot when the text is not on it")
+    func findTextSavesTheScreenshotEvenWithoutAMatch() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+
+        let error = try await runFindText(
+            ["通用", "--screenshot", folder.pngPath],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]),
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(FileManager.default.fileExists(atPath: folder.pngPath))
+        #expect(recorded.standardError == [
+            "Error: No text on the screen of Test iPhone reads \"通用\". The screenshot it read is at \(folder.pngPath).",
+        ])
+    }
+
+    @Test("find-text takes --screenshot but not --screenshot-delay, and checks the folder before connecting")
+    func findTextScreenshotOptionIsTheScreenshotItReads() throws {
+        let folder = try TemporaryFolder()
+        let help = DeviceUseCommandLine.helpMessage(for: FindTextCommand.self)
+        #expect(help.contains("--screenshot <"))
+        #expect(!help.contains("--screenshot-delay"))
+        #expect(try findText(["--screenshot", folder.pngPath]).screenshot == folder.pngPath)
+        #expect(try findText([]).screenshotAfterInput == nil)
+        #expect(throws: (any Error).self) {
+            try DeviceUseCommandLine.parseAsRoot(["find-text", "--screenshot", folder.path(of: "missing/screen.png")])
+        }
+        #expect(throws: (any Error).self) {
+            try DeviceUseCommandLine.parseAsRoot(["find-text", "--screenshot", folder.pngPath, "--screenshot-delay", "1"])
+        }
+    }
+
+    // MARK: - --language
+
+    @Test("--language replaces the whole list of languages, in the order given")
+    func languageOptionReplacesTheList() async throws {
+        let recognizer = RecordingTextRecognizer(lines: [Self.settingsLabel])
+        let defaultRecognizer = RecordingTextRecognizer(lines: [Self.settingsLabel])
+
+        try await runFindText(["--language", "en-US", "--language", "ja-JP"], recognizer: recognizer, recorded: RecordedStreams())
+        try await runFindText([], recognizer: defaultRecognizer, recorded: RecordedStreams())
+
+        #expect(recognizer.requestedLanguages == [[Locale.Language(identifier: "en-US"), Locale.Language(identifier: "ja-JP")]])
+        #expect(defaultRecognizer.requestedLanguages == [TextRecognitionLanguages.standard])
+        #expect(throws: (any Error).self) {
+            try DeviceUseCommandLine.parseAsRoot(["find-text", "--language", " "])
+        }
+    }
+
+    // MARK: - --orientation
+
+    @Test("with --orientation, every line also gets its center in native portrait pixels")
+    func orientationAddsPortraitCoordinates() async throws {
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let recognizer = RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel])
+        let landscapeScreenshots = DevicectlClient.capturingScreenshots(width: 1792, height: 828)
+
+        try await runFindText(["--orientation", "landscape-left"], recognizer: recognizer, devicectl: landscapeScreenshots, recorded: recorded)
+        try await runFindText(
+            ["--orientation", "landscape-left", "--json"], recognizer: recognizer, devicectl: landscapeScreenshots, recorded: jsonRecorded)
+
+        #expect(recorded.standardOutput == [
+            """
+            "设置"  pixel (1665, 126)  52 × 28  confidence 1.00  portrait pixel (702, 1665)
+            Found 1 line of text on Test iPhone.
+            """,
+        ])
+        let data = try decodedData(try #require(jsonRecorded.standardOutput.first))
+        let settings = try #require((data["texts"] as? [[String: Any]])?.first)
+        #expect(settings["portraitCenterX"] as? Double == 702)
+        #expect(settings["portraitCenterY"] as? Double == 1665)
+    }
+
+    @Test("a landscape screenshot without --orientation is listed in its own pixels, with the hint to pass it")
+    func landscapeScreenshotWithoutOrientationEndsWithHint() async throws {
+        let recorded = RecordedStreams()
+
+        try await runFindText(
+            [],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            recorded: recorded)
+
+        #expect(recorded.standardOutput == [
+            """
+            "设置"  pixel (1665, 126)  52 × 28  confidence 1.00
+            Found 1 line of text on Test iPhone. \(Self.landscapeHint)
+            """,
+        ])
+    }
+
+    @Test("an --orientation that disagrees with the screenshot's shape fails with locationOutOfBounds")
+    func orientationThatDisagreesWithTheScreenshotFails() async throws {
+        let landscapeOnPortrait = RecordedStreams()
+        let upsideDownOnLandscape = RecordedStreams()
+
+        try await runFindText(
+            ["--orientation", "landscape-left", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]),
+            recorded: landscapeOnPortrait)
+        try await runFindText(
+            ["--orientation", "portrait-upside-down"],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            recorded: upsideDownOnLandscape)
+
+        let failure = try decodedError(try #require(landscapeOnPortrait.standardOutput.first))
+        #expect(failure["code"] as? String == "locationOutOfBounds")
+        #expect(failure["message"] as? String
+            == "The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-left is a landscape orientation; pass the orientation the device is in.")
+        #expect(upsideDownOnLandscape.standardError == [
+            "Error: The screenshot is landscape (1792 × 828 pixels), but --orientation portrait-upside-down is a portrait orientation; pass the orientation the device is in.",
+        ])
+    }
+
+    @Test("--orientation face-up or face-down is a usage error")
+    func flatOrientationIsAUsageError() {
+        for flatOrientation in ["face-up", "face-down"] {
+            #expect(throws: (any Error).self) {
+                try DeviceUseCommandLine.parseAsRoot(["find-text", "--orientation", flatOrientation])
+            }
+        }
+    }
+
+    // MARK: - Scripts
+
+    @Test("find-text is a script step whose result lists the lines it found")
+    func findTextIsAScriptStep() async throws {
+        let script = try InputScript(parsing: "find-text 设置 --language zh-Hans")
+        guard case .input(let step) = try #require(script.steps.only).action else {
+            Issue.record("find-text did not parse as an input step")
+            return
+        }
+        let clock = ImmediateClock()
+        let session = InputSession.recording(
+            transport: RecordingInputTransport(clock: clock),
+            clock: clock,
+            devicectl: .capturingScreenshots(),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.photosLabel, Self.settingsLabel]))
+
+        let detail = try await step.perform(on: session)
+
+        #expect(type(of: step).actionName == "find-text")
+        #expect(detail == "Found 1 line reading \"设置\": \"设置\" at pixel (126.0, 1117.0)")
+    }
+}
+
+private extension Array {
+    /// The single element, or `nil` when there are none or several.
+    var only: Element? {
+        count == 1 ? first : nil
+    }
+}

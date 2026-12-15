@@ -349,7 +349,7 @@ struct CommandLineParsingTests {
         return applicationURL.path(percentEncoded: false)
     }
 
-    @Test("every input step but screenshot takes --screenshot and --screenshot-delay")
+    @Test("every input step but screenshot and find-text takes --screenshot and --screenshot-delay")
     func everyStepCommandExceptScreenshotOffersTheOption() throws {
         let folder = try TemporaryFolder()
         let commandArguments = Self.screenshotAfterInputCommandArguments(applicationPath: try applicationBundle(in: folder))
@@ -357,7 +357,10 @@ struct CommandLineParsingTests {
         let inputStepNames = DeviceUseCommandLine.configuration.subcommands
             .filter { subcommand in subcommand is any InputStep.Type }
             .compactMap { subcommand in subcommand.configuration.commandName }
-        #expect(Set(commandArguments.map { arguments in arguments[0] }) == Set(inputStepNames).subtracting(["screenshot"]))
+        // `screenshot` and `find-text` send no input, so there is nothing to take a screenshot after: one
+        // saves the screenshot it takes, the other the screenshot it reads (its own `--screenshot`, without a
+        // delay; see TextCommandTests).
+        #expect(Set(commandArguments.map { arguments in arguments[0] }) == Set(inputStepNames).subtracting(["screenshot", "find-text"]))
 
         for arguments in commandArguments {
             let subcommand = try #require(DeviceUseCommandLine.configuration.subcommands.first { subcommand in

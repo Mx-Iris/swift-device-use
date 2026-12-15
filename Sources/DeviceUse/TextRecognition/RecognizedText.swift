@@ -51,6 +51,18 @@ extension RecognizedText: CustomStringConvertible {
     }
 }
 
+/// A screenshot and the lines of text recognized on it, top to bottom and left to right.
+package struct TextOnScreen: Sendable {
+    /// The screenshot the lines were read from; their frames are in its pixels.
+    package var screenshot: Screenshot
+    package var lines: [RecognizedText]
+
+    package init(screenshot: Screenshot, lines: [RecognizedText]) {
+        self.screenshot = screenshot
+        self.lines = lines
+    }
+}
+
 /// The languages text recognition tries, in order.
 public enum TextRecognitionLanguages {
     /// Simplified Chinese, Traditional Chinese, Japanese, Korean, then English.

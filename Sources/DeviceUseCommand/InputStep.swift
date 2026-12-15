@@ -32,8 +32,14 @@ struct InputReport: Equatable {
     var detail: String
     /// A sentence printed after the description, such as a hint about the result. JSON leaves it out.
     var note: String? = nil
-    /// Whether a screenshot came out landscape on a portrait screen; only `screenshot` sets it.
+    /// Whether a screenshot came out landscape on a portrait screen; only `screenshot` and `find-text` set it.
     var landscape: Bool? = nil
+    /// The screenshot the step itself saved, such as the one `find-text --screenshot` read. The step gives
+    /// any hint about it in ``note``.
+    var screenshot: ScreenshotRecord? = nil
+    /// The lines of text the step read off the screen, listed before the description; only `find-text`
+    /// sets it.
+    var texts: [RecognizedTextRecord]? = nil
 }
 
 extension InputStep {
@@ -78,28 +84,31 @@ func performInput(
             session = try await InputSession(device: options.device, configuration: options.configuration)
         }
         let report = try await step.report(on: session)
-        var screenshotRecord: ScreenshotRecord? = nil
+        var screenshotAfterInputRecord: ScreenshotRecord? = nil
         if let screenshotRequest = step.screenshotAfterInput?.request {
-            screenshotRecord = try await screenshotRequest.capture(
+            screenshotAfterInputRecord = try await screenshotRequest.capture(
                 afterInputDescribedAs: report.detail, from: session, clock: clock)
         }
+        let screenshotRecord = screenshotAfterInputRecord ?? report.screenshot
         let result = ActionResult(
             action: type(of: step).actionName,
             device: session.device.name,
             detail: report.detail,
-            landscape: screenshotRecord?.landscape ?? report.landscape,
-            screenshot: screenshotRecord)
+            landscape: screenshotAfterInputRecord?.landscape ?? report.landscape,
+            screenshot: screenshotRecord,
+            texts: report.texts)
         var sentences = ["\(report.detail) on \(session.device.name)."]
         if let note = report.note {
             sentences.append(note)
         }
         if let screenshotRecord {
             sentences.append("\(screenshotRecord.detail).")
-            if let landscapeNote = screenshotRecord.landscapeNote {
-                sentences.append(landscapeNote)
-            }
         }
-        let humanReadable = sentences.joined(separator: " ")
+        if let landscapeNote = screenshotAfterInputRecord?.landscapeNote {
+            sentences.append(landscapeNote)
+        }
+        let textRows = report.texts?.map(\.humanReadable) ?? []
+        let humanReadable = (textRows + [sentences.joined(separator: " ")]).joined(separator: "\n")
         streams.standardOutput(CommandOutput.render(success: result, humanReadable: humanReadable, json: options.json))
     } catch {
         streams.writeFailure(CommandOutput.render(failure: error, json: options.json), json: options.json)

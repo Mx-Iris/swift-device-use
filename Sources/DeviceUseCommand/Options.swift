@@ -96,6 +96,23 @@ struct CoordinateFrameOptions: ParsableArguments {
     @Option(help: "The unit of the coordinates.")
     var space: CoordinateSpace = .pixels
 
+    @OptionGroup var screenOrientationOption: ScreenOrientationOption
+
+    /// The orientation `--orientation` names.
+    var screenOrientation: ScreenOrientation {
+        get throws {
+            try screenOrientationOption.screenOrientation
+        }
+    }
+
+    func location(x: Double, y: Double) throws -> ScreenLocation {
+        space.location(x: x, y: y, orientation: try screenOrientation)
+    }
+}
+
+/// `--orientation`: the orientation the device was in when a screenshot was taken. The coordinate commands
+/// read their coordinates in it; `find-text` converts the lines it reads to portrait with it.
+struct ScreenOrientationOption: ParsableArguments {
     // The transform keeps ArgumentParser from listing every `OrientationName`, face-up and face-down
     // included, as a value; `validate()` turns those two away with a hint.
     @Option(
@@ -129,9 +146,29 @@ struct CoordinateFrameOptions: ParsableArguments {
             return screenOrientation
         }
     }
+}
 
-    func location(x: Double, y: Double) throws -> ScreenLocation {
-        space.location(x: x, y: y, orientation: try screenOrientation)
+/// `--language`: the languages text recognition tries, in place of the default list.
+struct TextRecognitionOptions: ParsableArguments {
+    @Option(
+        name: .customLong("language"),
+        help: ArgumentHelp(
+            "A language to recognize, such as zh-Hans or en-US. Repeat it for several, the most likely first; together they replace the default list, zh-Hans, zh-Hant, ja-JP, ko-KR, en-US.",
+            valueName: "language"))
+    var languageIdentifiers: [String] = []
+
+    func validate() throws {
+        if languageIdentifiers.contains(where: { identifier in identifier.allSatisfy(\.isWhitespace) }) {
+            throw ValidationError("--language needs a language identifier, such as zh-Hans or en-US.")
+        }
+    }
+
+    /// The languages to recognize, most likely first.
+    var languages: [Locale.Language] {
+        guard !languageIdentifiers.isEmpty else {
+            return TextRecognitionLanguages.standard
+        }
+        return languageIdentifiers.map { identifier in Locale.Language(identifier: identifier) }
     }
 }
 

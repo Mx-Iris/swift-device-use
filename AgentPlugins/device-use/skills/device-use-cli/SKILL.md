@@ -121,6 +121,7 @@ device-use launch <bundle-id> [--terminate-existing] [--environment name=value .
 device-use terminate <bundle-id>                                     not running is not an error
 device-use uninstall <bundle-id>                                     deletes the app and its data; only when asked
 device-use open-url <url>                                            with its scheme: https://…, myapp://…
+device-use find-text [<text>] [--screenshot <path>]                  text read off a new screenshot, with positions
 device-use run [<script-file> | -]                                   steps from a file or stdin
 ```
 
@@ -152,7 +153,7 @@ swipe 414 1500 414 600
 EOF
 ```
 
-- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, with the same arguments and options, including `--screenshot` and `--screenshot-delay`. `wait <seconds>` pauses without sending input.
+- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, `find-text`, with the same arguments and options, including `--screenshot` and `--screenshot-delay` on the steps that send input. `wait <seconds>` pauses without sending input.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-use run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.

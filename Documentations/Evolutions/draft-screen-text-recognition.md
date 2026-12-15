@@ -317,7 +317,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
    - 验收：`queued-build swift test --filter InputSessionTextTests` → 退出码 0（只有单元测试）
    - 证据：`queued-build swift test --filter InputSessionTextTests` → 退出码 0（13 个测试：唯一命中、未找到、多处命中逐行列出、等出现与消失、零超时也试一次、两种超时、负数超时的 exit test）；写实现前编译失败。
 
-3. **`find-text`** —— 第 11、12、14、15 行
+3. **`find-text`**（已完成） —— 第 11、12、14、15 行
    - 依赖：步骤 2
    - 行为：
      - `findTextListsEveryLine`
@@ -326,7 +326,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
      - `findTextSavesTheScreenshotItRead`
      - `languageOptionReplacesTheList`
    - 验收：真机、不发输入：`device-use find-text --device <udid>` → 退出码 0，主屏幕的 App 名称都在列表里；`device-use find-text 设置 --device <udid> --json` → 一条结果，中心在设置图标下方的文字上
-   - 证据：
+   - 证据：真机、不发输入：`device-use find-text --device <udid> --screenshot /tmp/…/home.png` → 退出码 0，`Found 31 lines of text`，主屏幕 18 个名称都在；`find-text 设置 --json` → 一条，中心 (125.92, 1116.55) 落在“设置”二字上；`find-text 不存在的文字` → 退出码 1，`textNotFound`；首次运行 28.5 秒（冷启动），之后约 2 秒。
 
 4. **`tap`、`double-tap`、`long-press` 的 `--text`** —— 第 12、13、15 行
    - 依赖：步骤 3
@@ -409,3 +409,7 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；真机验收已获授权发输入、改剪贴板，卸载哪个 App 到时再问 |
 | 2026-12-15 | 同一行的判定：两行中心的垂直距离小于较矮那行高度的一半；匹配只折叠大小写与全半角、去空白，不去变音符 | 实现第 1 步时定的细节，提案没写到 |
 | 2026-12-15 | 等待时两次读屏间隔 250 毫秒；`waitForText` 遇到多处命中立即报错，`waitForTextToDisappear` 把多处命中算作仍在；负数超时是编程错误 | 实现第 2 步时定的细节：多处命中再等也不会变成唯一；超时判定保证最后一次尝试在到点时开始 |
+| 2026-12-15 | 库里加 `package` 级的 `InputSession.readTextOnScreen(languages:)`（截图加识别结果），`locateText` 等经它读屏 | `find-text` 与 `tap --text` 都要同时拿到截图（保存、判断横屏、换算）与识别结果；不扩大公开 API |
+| 2026-12-15 | `--orientation` 拆成 `ScreenOrientationOption`，`CoordinateFrameOptions` 嵌套它；`find-text` 只带 `--orientation`，不带 `--space` 与 `--screenshot-delay` | `find-text` 只读屏、不发输入；它的 `--screenshot` 是“保存所读的那张图” |
+| 2026-12-15 | `find-text` 的 `--orientation` 与截图横竖不一致时报 `locationOutOfBounds`；不写方向而截图是横屏时照截图像素列出并附横屏提示；给了文字而命中多行时全部列出、退出码 0 | 不一致时换算会悄悄算错；只有点击与等待需要唯一命中 |
+| 2026-12-15 | 新命令随实现写进 skill 与 README 的命令清单，完整说明仍在第 8 步 | 项目规定命令变化与 skill 同一个提交；`AgentPluginTests` 检查清单完整 |

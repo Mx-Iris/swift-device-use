@@ -15,14 +15,17 @@ struct ScreenshotDestination: Equatable {
 
     /// Takes a screenshot through `session`, writes it to ``path`` and reports what was saved.
     func capture(from session: InputSession) async throws -> ScreenshotRecord {
-        let screenshot = try await session.screenshot()
+        try save(try await session.screenshot(), of: session.screen)
+    }
+
+    /// Writes `screenshot`, already taken of `screen`, to ``path`` and reports what was saved.
+    func save(_ screenshot: Screenshot, of screen: ScreenGeometry) throws -> ScreenshotRecord {
         try screenshot.pngRepresentation.write(to: url, options: .atomic)
-        let screenIsPortrait = session.screen.pixelHeight > session.screen.pixelWidth
         return ScreenshotRecord(
             path: path,
             pixelWidth: screenshot.pixelWidth,
             pixelHeight: screenshot.pixelHeight,
-            landscape: screenIsPortrait && screenshot.pixelWidth > screenshot.pixelHeight)
+            landscape: screenshot.isLandscape(on: screen))
     }
 }
 
@@ -49,6 +52,14 @@ extension ScreenshotDestination {
             throw ValidationError("\(path) is a folder; give the path of the PNG file to write, such as \(URL(filePath: path).appending(path: "screen.png").path(percentEncoded: false)).")
         }
         self.init(path: path)
+    }
+}
+
+extension Screenshot {
+    /// Whether the screenshot came out landscape on `screen`, a portrait screen.
+    func isLandscape(on screen: ScreenGeometry) -> Bool {
+        let screenIsPortrait = screen.pixelHeight > screen.pixelWidth
+        return screenIsPortrait && pixelWidth > pixelHeight
     }
 }
 

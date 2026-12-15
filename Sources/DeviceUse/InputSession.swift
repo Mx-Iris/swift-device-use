@@ -308,10 +308,19 @@ public actor InputSession {
         #log(.info, "Text disappeared")
     }
 
+    /// Takes a screenshot and recognizes the lines of text on it, returning both.
+    ///
+    /// For callers that need the screenshot the text was read from as well as the text: to save it, or to
+    /// tell from its shape whether it is landscape before using the lines' frames.
+    package func readTextOnScreen(languages: [Locale.Language] = TextRecognitionLanguages.standard) async throws -> TextOnScreen {
+        let screenshot = try await screenshot()
+        let lines = try await textRecognizer.recognizeText(in: screenshot, languages: languages)
+        return TextOnScreen(screenshot: screenshot, lines: lines)
+    }
+
     /// The lines on a fresh screenshot that read `text`.
     private func linesOnScreen(reading text: String, languages: [Locale.Language]) async throws -> [RecognizedText] {
-        let lines = try await textRecognizer.recognizeText(in: try await screenshot(), languages: languages)
-        return lines.matching(text)
+        try await readTextOnScreen(languages: languages).lines.matching(text)
     }
 
     /// The only line of `matches`, `nil` when there is none.

@@ -57,6 +57,7 @@ device-use launch <bundle-id> [--terminate-existing] [--environment <name=value>
 device-use terminate <bundle-id>
 device-use uninstall <bundle-id>
 device-use open-url <url>
+device-use find-text [<text>] [--orientation <orientation>] [--language <code> ...] [--screenshot <path>]
 device-use run [<script> | -] [--device <id>] [--json]
 ```
 

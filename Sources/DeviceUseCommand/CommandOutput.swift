@@ -7,11 +7,14 @@ struct ActionResult: Encodable, Equatable {
     var action: String
     var device: String
     var detail: String
-    /// Whether a screenshot came out landscape on a portrait screen; set by `screenshot` and by a step run
-    /// with `--screenshot`. `nil` leaves the key out.
+    /// Whether a screenshot came out landscape on a portrait screen; set by `screenshot`, by `find-text` and
+    /// by a step run with `--screenshot`. `nil` leaves the key out.
     var landscape: Bool? = nil
-    /// The screenshot `--screenshot` saved after the input. `nil` leaves the key out.
+    /// The screenshot `--screenshot` saved: after the input, or for `find-text` the one it read. `nil`
+    /// leaves the key out.
     var screenshot: ScreenshotRecord? = nil
+    /// The lines of text `find-text` read off the screen. `nil` leaves the key out.
+    var texts: [RecognizedTextRecord]? = nil
 }
 
 /// The JSON object printed with `--json`: `{"ok": true, "data": …}` or `{"ok": false, "error": …}`, the
