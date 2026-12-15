@@ -28,13 +28,13 @@
   - `Sources/DeviceUseCommand/Options.swift`：`LocationArguments`（`tap`、`double-tap`、`long-press`、`pinch`、`rotate`）带 `--space`；`swipe`、`drag`、`touch` 各自声明 `--space`（`Sources/DeviceUseCommand/Commands/TouchCommands.swift`）。
   - `Sources/DeviceUseCommand/Commands/OrientationCommand.swift`：命令行的方向写法 `portrait`、`portrait-upside-down`、`landscape-left`、`landscape-right`、`face-up`、`face-down`，对应 `DeviceOrientation`。
 - **命名的坑**：`DeviceOrientation` 照 `UIDeviceOrientation` 命名。UIKit 的界面方向正好反过来：`UIOrientation.h:45` 写着 `UIInterfaceOrientationLandscapeLeft = UIDeviceOrientationLandscapeRight`（iPhoneOS 27.2 SDK）。所以新参数必须沿用设备方向的名字和 `orientation` 子命令的写法，文档里写明不是界面方向。
-- **devicectl 报告的方向字段**（2026-12-15，iOS 27.2.1 的 iPhone 11 平放在桌上、竖屏界面，`devicectl device info displays`）：显示器 `currentOrientation` 为 `rot0`、`nativeOrientation` 为 `rot0`；`orientation.currentDeviceOrientation` 为 `faceUp`，`orientation.currentDeviceNonFlatOrientation` 为 `portrait`。横屏时这两个字段怎么变**还没验证**；它们决定以后能不能自动判断方向（见后续项）。
+- **devicectl 报告的方向字段**（2026-12-15，iOS 27.2.1 的 iPhone 11 平放在桌上、竖屏界面，`devicectl device info displays`）：显示器 `currentOrientation` 为 `rot0`、`nativeOrientation` 为 `rot0`；`orientation.currentDeviceOrientation` 为 `faceUp`，`orientation.currentDeviceNonFlatOrientation` 为 `portrait`。横屏时这两个字段怎么变，见 C1 的证据：显示器的 `currentOrientation` 跟着界面转，设备方向字段跟着设备转。
 - **换算公式**（由屏幕几何推出，与使用指南的表一致，与 XCTest 换算横屏坐标的方式一致，见 0004 前期调研）：设截图上的点在截图自身尺寸里的比例为 (u, v)，原生竖屏的比例为
   - `portrait`：(u, v)
   - `landscape-left`（顶边在左）：(1 − v, u)
   - `landscape-right`（顶边在右）：(v, 1 − u)
   - `portrait-upside-down`：(1 − u, 1 − v)
-- **还没验证的**：上表四行在真机上各自对不对（只有一次没记方向的试探点击）。本提案的检查点 C1 逐行核实。
+- **真机核实**：`landscape-left`、`landscape-right` 两行在 C1 核实通过；`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad，未核实。
 
 ## 提议方案
 
@@ -239,9 +239,9 @@ struct CoordinateFrameOptions: ParsableArguments {
    - 验收：单元测试用记录用的 devicectl 替身返回 1792 × 828 的截图 → 输出含提示，JSON 含 `"landscape":true`（只有单元测试；真机见 C1）
    - 证据：`queued-build swift test` → 退出码 0，`Suite "screenshot" passed`（四个用例：横屏提示、竖屏无提示、JSON 的 `landscape`、其他命令没有这个键）；写实现前编译失败（会话还不能注入）。
 
-C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
+C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
    - 验收：在测试 iPhone 上，对 `landscape-left`、`landscape-right` 各做一遍：`device-use orientation <方向>` → `launch` 一个会转横屏的 App（如 Safari）→ `screenshot` 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，`tap … --orientation <方向>` → 再截图，触摸位置与读的位置一致；同时记下 `devicectl device info displays` 的 `currentOrientation` 与 `currentDeviceNonFlatOrientation`。最后 `orientation portrait`。`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。
-   - 证据：
+   - 证据：iPhone 11、iOS 27.2.1、Safari：`orientation landscape-left` 后 `screenshot` 得 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 同样点中。`currentOrientation`：Safari 在 landscape-left 时 `rot270`、landscape-right 时 `rot90`，设回竖屏 `rot0`；主屏幕上设 landscape-left 时仍是 `rot0`、截图竖屏。`portrait-upside-down` 没有可用的 iPad，未核实。
 
 4. **文档、skill 与版本** —— 第 13–19 行
    - 依赖：C1（文档要写核实结果）
@@ -259,7 +259,7 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 ## 后续项
 
 - **`run` 脚本出错时的用法提示**：显示的是 `Usage: device-use <subcommand>`，不是 `run` 的用法；本提案之前就如此，与横屏无关。
-- **自动判断方向**：若 C1 证实 `currentOrientation`（显示器）或 `currentDeviceNonFlatOrientation` 在横屏时可靠，可以加 `--orientation auto`；会话启动时已经读了显示器信息，可能不增加耗时。另写提案。
+- **自动判断方向**：C1 证实显示器的 `currentOrientation` 跟着界面转（Safari 横屏 `rot270` / `rot90`，不转屏的主屏幕保持 `rot0`），而会话启动时已经读了它（`ScreenGeometry.rotationFromNativeOrientation`）。据此可以加 `--orientation auto` 甚至改成默认，不增加耗时；本提案按用户决定只做显式传参，另写提案。
 
 ## 决策日志
 
@@ -275,3 +275,4 @@ C1. **检查点：真机上逐个方向核实换算** —— 依赖：步骤 1�
 | 2026-12-15 | `CoordinateFrameOptions.location(x:y:)` 会抛错；`--orientation` 的帮助与补全只列四个可用值 | 不依赖 ArgumentParser 先校验哪一层，平放方向在任何路径上都报用法错误；不把用不了的 `face-up` 列给用户 |
 | 2026-12-15 | 根帮助的坐标说明随步骤 2 一起改 | 原文“从竖屏左上角量起”与 `--orientation` 矛盾 |
 | 2026-12-15 | 竖屏截图的 JSON 也带 `landscape: false`；`run` 里的 `screenshot` 行不提示 | 截图结果的字段总是齐的；脚本不读输出做判断，提示只对单条命令有用 |
+| 2026-12-15 | C1 发现显示器的 `currentOrientation` 跟着界面转 | 推翻了写提案时“自动判断会算错”的顾虑：设备方向字段会错，显示器字段不会；仍按用户决定只做显式参数，自动判断列进后续项，在汇报里请用户定 |
