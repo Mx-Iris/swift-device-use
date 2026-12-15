@@ -212,9 +212,9 @@ extension CommandEnvelope.Failure {
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 里的命令对照 `--help` 核对过
    - 证据：`claude-isolated plugin validate` 两条 → 退出码 0；`device-use --version` → 0.6.0，两份 `plugin.json` 都是 0.6.0；十六个步骤命令的 `--help` 都有 `--screenshot`，`screenshot`、`devices`、`run` 没有；全部测试退出码 0。
 
-C1. **检查点：真机上带输入的一次完整循环** —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
+C1. **检查点：真机上带输入的一次完整循环**（已完成） —— 依赖：步骤 1–3。**要往真机发输入，实现时先征得用户同意。**
    - 验收：`device-use button home --device <udid> --screenshot /tmp/home.png` → 截图是主屏幕；`device-use tap <设置图标的坐标> --device <udid> --screenshot /tmp/settings.png` → 截图里已是设置 App 的首页（0.5 秒默认等待够用）；最后 `button home`
-   - 证据：
+   - 证据：iPhone 11：`button home --screenshot /tmp/home.png` → 截图是主屏幕；`tap 129 1025 --screenshot /tmp/settings.png`（设置图标）→ 默认 0.5 秒后的截图已是设置首页（大标题“设置”、飞行模式、无线局域网、蓝牙都在）；最后 `button home`。
 
 ## 实测结果
 
