@@ -27,10 +27,13 @@ struct ScreenshotDestination: Equatable {
 }
 
 extension ScreenshotDestination {
-    /// A destination at `path`; a usage error when its folder does not exist or the path is itself a folder,
-    /// so neither turns up only after a step's input was sent.
+    /// A destination at `path`; a usage error when its folder does not exist or the path names a folder (it
+    /// is one, or it ends in a slash), so none of these turns up only after a step's input was sent.
     init(validating path: String) throws {
         let fileManager = FileManager.default
+        guard !path.hasSuffix("/") else {
+            throw ValidationError("\(path) ends in a slash, which names a folder; give the path of the PNG file to write, such as \(path)screen.png.")
+        }
         let folder = URL(filePath: path).deletingLastPathComponent()
         var isFolder: ObjCBool = false
         guard fileManager.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),

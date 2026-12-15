@@ -387,6 +387,14 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot", folderPath]) == .validationFailure)
     }
 
+    @Test("a screenshot path that ends in a slash names a folder and is a usage error, even when it does not exist")
+    func screenshotPathEndingInASlashIsAUsageError() throws {
+        let folder = try TemporaryFolder()
+        let missingFolderPath = folder.path(of: "missing") + "/"
+        #expect(exitCodeOfParsing(["screenshot", missingFolderPath]) == .validationFailure)
+        #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot", missingFolderPath]) == .validationFailure)
+    }
+
     @Test("durations longer than a day are usage errors, not crashes", arguments: [
         ["long-press", "1", "2", "--duration", "1e21"],
         ["swipe", "1", "2", "3", "4", "--duration", "1e21"],

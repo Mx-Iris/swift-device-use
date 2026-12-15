@@ -125,7 +125,7 @@ struct ScreenshotRequest: Equatable {
 /// Where a screenshot is written, checked before the session starts.
 struct ScreenshotDestination: Equatable {
     var path: String
-    init(validating path: String) throws    // ValidationError when the folder is missing
+    init(validating path: String) throws    // ValidationError when the folder is missing or the path names a folder
     func capture(from session: InputSession) async throws -> ScreenshotRecord
 }
 
@@ -204,7 +204,7 @@ extension CommandEnvelope.Failure {
    - 验收：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`line 1:` 开头，没有连接设备；真机、不发输入：`printf 'orientation --screenshot /tmp/a.png\norientation --screenshot /tmp/b.png --screenshot-delay 0\n' | device-use run --device <udid> --json` → 退出码 0，两步各带 `screenshot`
    - 证据：`printf 'orientation --screenshot /nonexistent/a.png\n' | device-use run --device <udid>` → 退出码 64，`Error: line 1: The folder for /nonexistent/a.png does not exist.`（0.04 秒，没有连接）；两行 `orientation --screenshot` 的脚本加 `--json` → 退出码 0，两步各带 828 × 1792 的 `screenshot`；全部测试退出码 0。
 
-3. **文档、skill 与版本**（已完成） —— 第 10–14 行
+3. **文档、skill 与版本**（已完成） —— 第 11–15 行
    - 依赖：步骤 2
    - 行为：
      - 使用指南、README、skill 写明两个选项与失败语义
@@ -249,3 +249,4 @@ C1. **检查点：真机上带输入的一次完整循环**（已完成） —�
 | 2026-12-15 | 脚本里截图失败的那一步不计入 `completedSteps`，但 JSON 带 `inputDelivered: true` | 与“遇到第一个失败的步骤就停”一致；调用方据 `inputDelivered` 知道这一步的输入已送达、不要重做 |
 | 2026-12-15 | 脚本步骤的截图不带横屏提示与 `landscape` | 与脚本里的 `screenshot` 步骤一致；脚本不读输出做判断 |
 | 2026-12-15 | 自审第 1 轮：所有命令行秒数上限一天（86400），截图路径是已有文件夹时报用法错误；修正 `InputStep` 文档链接与改动地图 | `--screenshot-delay 1e21` 会在输入送达后让进程崩溃；横向排查发现 `--duration`、`--hold`、`wait`、关键帧时长、`--settle-duration` 同类（崩在发输入之前，基线已有），一并修；回归测试 `screenshotDelayLongerThanADayIsAUsageError`、`durationsLongerThanADayAreUsageErrors`、`waitLongerThanADayIsASyntaxError`、`screenshotPathThatIsAFolderIsAUsageError` |
+| 2026-12-15 | 自审第 2 轮：以斜杠结尾的截图路径报用法错误；修正步骤 3 的行号与详细设计的注释 | `--screenshot /tmp/不存在的名字/` 原本能通过检查、到输入送达后才失败；回归测试 `screenshotPathEndingInASlashIsAUsageError` |
