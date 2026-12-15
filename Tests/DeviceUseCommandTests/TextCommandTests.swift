@@ -604,6 +604,234 @@ struct TapTextCommandTests {
     }
 }
 
+@Suite("wait-for-text")
+struct WaitForTextCommandTests {
+    private static let settingsLabel = RecognizedText(
+        string: "设置", confidence: 0.5, frame: CGRect(x: 100, y: 1103, width: 52, height: 28))
+
+    private func waitForText(_ arguments: [String]) throws -> WaitForTextCommand {
+        try #require(try DeviceUseCommandLine.parseAsRoot(["wait-for-text"] + arguments) as? WaitForTextCommand)
+    }
+
+    /// Runs `wait-for-text` with `arguments` as a command on its own, on a session whose screen reads as
+    /// `recognizer` answers, timed by `clock`. Returns the error it threw, if any.
+    @discardableResult
+    private func runWaitForText(
+        _ arguments: [String],
+        recognizer: RecordingTextRecognizer,
+        clock: ImmediateClock = ImmediateClock(),
+        recorded: RecordedStreams
+    ) async throws -> (any Error)? {
+        let command = try waitForText(arguments)
+        let transport = RecordingInputTransport(clock: clock)
+        defer { #expect(transport.takeEvents().isEmpty, "wait-for-text sends no input") }
+        do {
+            try await performInput(command, to: recorded.streams, clock: clock) {
+                InputSession.recording(
+                    transport: transport, clock: clock, devicectl: .capturingScreenshots(), textRecognizer: recognizer)
+            }
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// The `data` (`key` "data") or `error` (`key` "error") object of a JSON result.
+    private func decodedObject(_ key: String, in line: String) throws -> [String: Any] {
+        let envelope = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        return try #require(envelope[key] as? [String: Any])
+    }
+
+    // MARK: - Appearing
+
+    @Test("once the text appears, wait-for-text says where it is and how long it took")
+    func waitForTextReportsHowLongItTook() async throws {
+        let clock = ImmediateClock()
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+
+        let error = try await runWaitForText(
+            ["设置"], recognizer: RecordingTextRecognizer(results: [[], [], [Self.settingsLabel]]), clock: clock, recorded: recorded)
+        try await runWaitForText(
+            ["设置", "--json"], recognizer: RecordingTextRecognizer(results: [[], [Self.settingsLabel]]), recorded: jsonRecorded)
+
+        #expect(error == nil)
+        #expect(clock.elapsed == .milliseconds(500), "two pauses of 250 ms between three readings")
+        #expect(recorded.standardOutput == ["Found \"设置\" at pixel (126.0, 1117.0) after 0.5 seconds on Test iPhone."])
+        #expect(recorded.standardError.isEmpty)
+        let data = try decodedObject("data", in: try #require(jsonRecorded.standardOutput.first))
+        #expect(data["action"] as? String == "wait-for-text")
+        #expect(data["detail"] as? String == "Found \"设置\" at pixel (126.0, 1117.0) after 0.25 seconds")
+    }
+
+    @Test("text already on the screen is found on the first reading")
+    func waitForTextFindsTextThatIsAlreadyThere() async throws {
+        let clock = ImmediateClock()
+        let recognizer = RecordingTextRecognizer(lines: [Self.settingsLabel])
+        let recorded = RecordedStreams()
+
+        try await runWaitForText(["设置", "--language", "zh-Hans"], recognizer: recognizer, clock: clock, recorded: recorded)
+
+        #expect(clock.elapsed == .zero)
+        #expect(recognizer.requestedLanguages == [[Locale.Language(identifier: "zh-Hans")]])
+        #expect(recorded.standardOutput == ["Found \"设置\" at pixel (126.0, 1117.0) after 0.0 seconds on Test iPhone."])
+    }
+
+    @Test("text that does not appear within --timeout fails with textNotFound once the whole timeout has passed")
+    func waitForTextTimesOutWithTextNotFound() async throws {
+        let clock = ImmediateClock()
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+
+        let error = try await runWaitForText(
+            ["不存在的文字", "--timeout", "3"], recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]), clock: clock, recorded: recorded)
+        try await runWaitForText(
+            ["不存在的文字", "--timeout", "3", "--json"], recognizer: RecordingTextRecognizer(lines: []), recorded: jsonRecorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(clock.elapsed == .seconds(3))
+        #expect(recorded.standardOutput.isEmpty)
+        #expect(recorded.standardError == ["Error: \"不存在的文字\" did not appear on the screen of Test iPhone within 3.0 seconds."])
+        let failure = try decodedObject("error", in: try #require(jsonRecorded.standardOutput.first))
+        #expect(failure["code"] as? String == "textNotFound")
+    }
+
+    @Test("without --timeout, wait-for-text waits 10 seconds")
+    func waitForTextWaitsTenSecondsByDefault() async throws {
+        let clock = ImmediateClock()
+
+        let error = try await runWaitForText(["设置"], recognizer: RecordingTextRecognizer(lines: []), clock: clock, recorded: RecordedStreams())
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(clock.elapsed == .seconds(10))
+    }
+
+    @Test("text that several lines read fails with multipleTextsMatched at once")
+    func waitForTextWithSeveralMatchesFails() async throws {
+        let clock = ImmediateClock()
+        let recorded = RecordedStreams()
+        let settingsCaption = RecognizedText(
+            string: "设置", confidence: 1, frame: CGRect(x: 40, y: 1500, width: 52, height: 28))
+
+        try await runWaitForText(
+            ["设置", "--json"],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel, settingsCaption]),
+            clock: clock,
+            recorded: recorded)
+
+        #expect(clock.elapsed == .zero)
+        let failure = try decodedObject("error", in: try #require(recorded.standardOutput.first))
+        #expect(failure["code"] as? String == "multipleTextsMatched")
+    }
+
+    // MARK: - --gone
+
+    @Test("with --gone, wait-for-text waits until no line reads the text and says how long it took")
+    func goneWaitsForTheTextToDisappear() async throws {
+        let clock = ImmediateClock()
+        let recorded = RecordedStreams()
+
+        let error = try await runWaitForText(
+            ["设置", "--gone"],
+            recognizer: RecordingTextRecognizer(results: [[Self.settingsLabel], [Self.settingsLabel], []]),
+            clock: clock,
+            recorded: recorded)
+
+        #expect(error == nil)
+        #expect(clock.elapsed == .milliseconds(500))
+        #expect(recorded.standardOutput == ["\"设置\" is gone after 0.5 seconds on Test iPhone."])
+    }
+
+    @Test("with --gone, text still on the screen after --timeout fails with textNotFound saying it is still there")
+    func goneTimesOutWhileTheTextStays() async throws {
+        let clock = ImmediateClock()
+        let recorded = RecordedStreams()
+
+        let error = try await runWaitForText(
+            ["设置", "--gone", "--timeout", "2"],
+            recognizer: RecordingTextRecognizer(lines: [Self.settingsLabel]),
+            clock: clock,
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(clock.elapsed == .seconds(2))
+        #expect(recorded.standardError == ["Error: \"设置\" is still on the screen of Test iPhone after 2.0 seconds."])
+    }
+
+    // MARK: - Options
+
+    @Test("--timeout takes zero or a positive number of seconds, at most a day")
+    func timeoutIsCheckedBeforeConnecting() throws {
+        #expect(try waitForText(["设置"]).timeout == 10)
+        #expect(try waitForText(["设置", "--timeout", "0"]).timeout == 0)
+        #expect(try waitForText(["设置", "--timeout", "2.5"]).timeout == 2.5)
+        for rejectedTimeout in ["-1", "86401", "nan", "inf"] {
+            #expect(throws: (any Error).self, "--timeout \(rejectedTimeout)") {
+                try DeviceUseCommandLine.parseAsRoot(["wait-for-text", "设置", "--timeout", rejectedTimeout])
+            }
+        }
+    }
+
+    @Test("--timeout 0 reads the screen exactly once")
+    func zeroTimeoutReadsOnce() async throws {
+        let clock = ImmediateClock()
+        let recognizer = RecordingTextRecognizer(results: [[], [Self.settingsLabel]])
+
+        let error = try await runWaitForText(["设置", "--timeout", "0"], recognizer: recognizer, clock: clock, recorded: RecordedStreams())
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(recognizer.requestedLanguages.count == 1)
+    }
+
+    @Test("the text is required and cannot be blank")
+    func textIsRequired() {
+        for arguments in [["wait-for-text"], ["wait-for-text", " "], ["wait-for-text", "--gone"]] {
+            #expect(throws: (any Error).self, "\(arguments)") {
+                try DeviceUseCommandLine.parseAsRoot(arguments)
+            }
+        }
+    }
+
+    @Test("wait-for-text sends no input, so it takes neither --screenshot nor --screenshot-delay")
+    func waitForTextTakesNoScreenshotOptions() throws {
+        let help = DeviceUseCommandLine.helpMessage(for: WaitForTextCommand.self)
+        #expect(!help.contains("--screenshot"))
+        #expect(try waitForText(["设置"]).screenshotAfterInput == nil)
+        #expect(throws: (any Error).self) {
+            try DeviceUseCommandLine.parseAsRoot(["wait-for-text", "设置", "--screenshot-delay", "1"])
+        }
+    }
+
+    // MARK: - Scripts
+
+    @Test("wait-for-text is a script step with the same options as the command")
+    func waitForTextIsAScriptStep() async throws {
+        let script = try InputScript(parsing: """
+            wait-for-text "设置" --timeout 5
+            wait-for-text 通用 --gone --timeout 1
+            """)
+        guard case .input(let waitStep) = try #require(script.steps.first).action,
+              case .input(let goneStep) = try #require(script.steps.last).action
+        else {
+            Issue.record("wait-for-text did not parse as an input step")
+            return
+        }
+        let clock = ImmediateClock()
+        let session = InputSession.recording(
+            transport: RecordingInputTransport(clock: clock),
+            clock: clock,
+            devicectl: .capturingScreenshots(),
+            textRecognizer: RecordingTextRecognizer(results: [[], [Self.settingsLabel]]))
+
+        let detail = try await waitStep.perform(on: session)
+        let goneDetail = try await goneStep.perform(on: session)
+
+        #expect(type(of: waitStep).actionName == "wait-for-text")
+        #expect(detail == "Found \"设置\" at pixel (126.0, 1117.0) after 0.25 seconds")
+        #expect(goneDetail == "\"通用\" is gone after 0.0 seconds")
+    }
+}
+
 private extension Array {
     /// The single element, or `nil` when there are none or several.
     var only: Element? {

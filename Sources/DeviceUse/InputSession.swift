@@ -355,9 +355,7 @@ public actor InputSession {
         timeout: Duration,
         _ attempt: () async throws -> Found?
     ) async throws -> Found? {
-        // Passed through a local constant: the compiler does not open the existential stored property itself.
-        let sessionClock = clock
-        let elapsedTime = Self.stopwatch(startingOn: sessionClock)
+        let elapsedTime = startStopwatch()
         while true {
             if let found = try await attempt() {
                 return found
@@ -368,6 +366,15 @@ public actor InputSession {
             }
             try await clock.sleep(for: min(Self.textPollingInterval, timeout - elapsed))
         }
+    }
+
+    /// A function that tells how much time has passed on the session's clock since this call.
+    ///
+    /// For callers that report how long a wait on the session took, timed the way the session times it.
+    package nonisolated func startStopwatch() -> () -> Duration {
+        // Passed through a local constant: the compiler does not open the existential stored property itself.
+        let sessionClock = clock
+        return Self.stopwatch(startingOn: sessionClock)
     }
 
     /// A function that tells how much time has passed on `stopwatchClock` since this call.

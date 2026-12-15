@@ -58,6 +58,7 @@ device-use terminate <bundle-id>
 device-use uninstall <bundle-id>
 device-use open-url <url>
 device-use find-text [<text>] [--orientation <orientation>] [--language <code> ...] [--screenshot <path>]
+device-use wait-for-text <text> [--timeout <seconds>] [--gone] [--language <code> ...]
 device-use run [<script> | -] [--device <id>] [--json]
 ```
 

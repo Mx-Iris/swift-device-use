@@ -339,7 +339,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
    - 验收：`device-use tap 1 2 --text x` → 退出码 64；单元测试覆盖点击位置（真机见 C1）
    - 证据：`device-use tap 1 2 --text x` → 退出码 64，`Give either <x> <y> or --text, not both.`；`TapTextCommandTests` 覆盖点击行中心、横屏换算、横屏未写方向与横竖不一致被拒、零处与多处命中都不发输入、脚本行；全部测试退出码 0。
 
-5. **`wait-for-text`** —— 第 11、14、15 行
+5. **`wait-for-text`**（已完成） —— 第 11、14、15 行
    - 依赖：步骤 2
    - 行为：
      - `waitForTextReportsHowLongItTook`
@@ -347,7 +347,7 @@ release note 写一句：第一次文字识别可能要约一分钟（系统加�
      - `goneWaitsForTheTextToDisappear`
      - `waitForTextIsAScriptStep`
    - 验收：真机、不发输入（主屏幕）：`device-use wait-for-text 设置 --timeout 5 --device <udid>` → 退出码 0；`device-use wait-for-text 不存在的文字 --timeout 3 --device <udid>` → 退出码 1、`textNotFound`，耗时不少于 3 秒
-   - 证据：
+   - 证据：主屏幕上 `wait-for-text 设置 --timeout 5` → 退出码 0，`Found "设置" … after 1.56 seconds`（2.45 秒）；`wait-for-text 不存在的文字 --timeout 3` → 退出码 1，`textNotFound`，墙钟 4.01 秒；全部测试退出码 0。第一次跑时设备熄屏、截图全黑，按 Home 唤醒后补跑。
 
 C1. **检查点：真机上按文字点击与等待** —— 依赖：步骤 3–5。**要往真机发输入，实现时先征得用户同意。**
    - 验收：`device-use run --device <udid>` 跑 `button home` / `tap --text 设置` / `wait-for-text 通用 --timeout 5` / `button home` 四行 → 退出码 0，第三步给出“通用”的位置
@@ -414,3 +414,5 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复** —— 依赖�
 | 2026-12-15 | `find-text` 的 `--orientation` 与截图横竖不一致时报 `locationOutOfBounds`；不写方向而截图是横屏时照截图像素列出并附横屏提示；给了文字而命中多行时全部列出、退出码 0 | 不一致时换算会悄悄算错；只有点击与等待需要唯一命中 |
 | 2026-12-15 | 新命令随实现写进 skill 与 README 的命令清单，完整说明仍在第 8 步 | 项目规定命令变化与 skill 同一个提交；`AgentPluginTests` 检查清单完整 |
 | 2026-12-15 | 点击命令的输出写识别到的那一行原文（如 `Tapped "设置" at pixel (126.0, 1117.0)`）；先查方向再匹配；`--language` 要配 `--text`，`--text` 不能配非像素的 `--space` | 只靠包含命中时看得出点的是哪一行；横竖不一致时不论文字在不在都先报出 |
+| 2026-12-15 | `wait-for-text` 不带 `--orientation`，报截图像素；`--timeout` 可为 0（只读一次）；用会话时钟计时 | 它只报告不点击；时钟可注入，测试能精确断言用时 |
+| 2026-12-15 | `RecognizedText.location(orientation:)` 取整到整数像素 | 真机输出出现 `pixel (125.92499983982142, …)`；点按用不上亚像素精度；回归测试 `locationIsRoundedToWholePixels` |

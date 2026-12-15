@@ -35,6 +35,7 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             PasteCommand.self,
             ScreenshotCommand.self,
             FindTextCommand.self,
+            WaitForTextCommand.self,
             InstallCommand.self,
             LaunchCommand.self,
             TerminateCommand.self,

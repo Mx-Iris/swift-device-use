@@ -150,6 +150,14 @@ struct TextRecognitionTests {
         #expect(text.location(orientation: .landscapeRight) == .pixels(x: 126, y: 1114, orientation: .landscapeRight))
     }
 
+    @Test("the location of a line is its middle rounded to whole pixels, so outputs read cleanly")
+    func locationIsRoundedToWholePixels() {
+        let text = RecognizedText(
+            string: "设置", confidence: 0.5, frame: CGRect(x: 100.1749, y: 1102.7769, width: 51.5, height: 27.5538))
+        #expect(text.location() == .pixels(x: 126, y: 1117))
+        #expect(text.location().description == "pixel (126.0, 1117.0)")
+    }
+
     @Test("data that is not an image fails with textRecognitionFailed")
     func unreadableImageThrowsTextRecognitionFailed() async {
         let screenshot = Screenshot(pngRepresentation: Data("not a PNG".utf8), pixelWidth: 828, pixelHeight: 1792)

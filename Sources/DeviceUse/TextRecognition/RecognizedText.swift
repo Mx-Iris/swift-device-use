@@ -28,7 +28,8 @@ public struct RecognizedText: Hashable, Sendable {
     /// The frame is measured on the screenshot as the user sees it, so a line read off a landscape screenshot
     /// needs the orientation the device was in; see ``ScreenLocation/pixels(x:y:orientation:)``.
     public func location(orientation: ScreenOrientation = .portrait) -> ScreenLocation {
-        .pixels(x: frame.midX, y: frame.midY, orientation: orientation)
+        // Sub-pixel precision does not matter to a touch, and whole pixels read cleanly in every output.
+        .pixels(x: frame.midX.rounded(), y: frame.midY.rounded(), orientation: orientation)
     }
 
     public static func == (lhs: RecognizedText, rhs: RecognizedText) -> Bool {

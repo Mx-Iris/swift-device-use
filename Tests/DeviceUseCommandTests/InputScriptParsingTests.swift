@@ -191,7 +191,7 @@ struct InputScriptParsingTests {
     func unknownStepNamesTheAvailableSteps(firstWord: String) throws {
         let error = try #require(syntaxError("\(firstWord) 1 2"))
 
-        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, find-text, install, launch, terminate, uninstall, open-url, orientation, wait"#)
+        #expect(error.message == #"unknown step "\#(firstWord)"; steps are tap, double-tap, long-press, swipe, drag, pinch, rotate, touch, button, type, key, paste, screenshot, find-text, wait-for-text, install, launch, terminate, uninstall, open-url, orientation, wait"#)
     }
 
     @Test("--device, --json and --settle-duration belong to the whole script, not a step", arguments: [

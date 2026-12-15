@@ -128,6 +128,66 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
     }
 }
 
+struct WaitForTextCommand: AsyncParsableCommand, InputStep {
+    static let configuration = CommandConfiguration(
+        commandName: "wait-for-text",
+        abstract: "Wait until text appears on the device's screen, or with --gone until it goes away.",
+        discussion: """
+            Takes a screenshot and recognizes its text with Vision, again every quarter of a second, until \
+            one line reads the text (or with --gone, until none does), and says how long that took and where \
+            the line is. Lines are matched as find-text matches them. When the text has not appeared (or \
+            gone away) within --timeout, it fails with textNotFound; when several lines read it, with \
+            multipleTextsMatched at once. The screen is always read at least once, however short the \
+            timeout. It sends no input.
+
+            The first recognition after the Mac starts can take about a minute while the system loads the \
+            recognition model; later ones take about half a second.
+            """)
+
+    @Argument(help: "The text to wait for.")
+    var text: String
+
+    @Option(help: ArgumentHelp(
+        "How long to keep looking, in seconds; 0 reads the screen once.",
+        valueName: "seconds"))
+    var timeout: Double = 10
+
+    @Flag(help: "Wait until no line on the screen reads the text.")
+    var gone = false
+
+    @OptionGroup var recognition: TextRecognitionOptions
+    @OptionGroup var options: SessionOptions
+
+    func validate() throws {
+        if text.allSatisfy(\.isWhitespace) {
+            throw ValidationError("The text to wait for is empty.")
+        }
+        _ = try secondsDuration(timeout, optionName: "--timeout", allowingZero: true)
+    }
+
+    /// Says how long the wait took, and for text that appeared where its line is, such as
+    /// `Found "设置" at pixel (126.0, 1117.0) after 0.5 seconds`.
+    func perform(on session: InputSession) async throws -> String {
+        let timeoutDuration = try secondsDuration(timeout, optionName: "--timeout", allowingZero: true)
+        let elapsedTime = session.startStopwatch()
+        if gone {
+            try await session.waitForTextToDisappear(text, timeout: timeoutDuration, languages: recognition.languages)
+            return "\"\(text)\" is gone after \(Self.hundredthsOfASecond(elapsedTime()))"
+        }
+        let line = try await session.waitForText(text, timeout: timeoutDuration, languages: recognition.languages)
+        return "Found \(line) after \(Self.hundredthsOfASecond(elapsedTime()))"
+    }
+
+    func run() async throws {
+        try await performInput(self)
+    }
+
+    /// `duration` rounded to hundredths of a second, so the time a wait took reads as `2.35 seconds`.
+    private static func hundredthsOfASecond(_ duration: Duration) -> Duration {
+        .milliseconds(Int((duration / .milliseconds(10)).rounded()) * 10)
+    }
+}
+
 /// One line of text `find-text` reports, in results and JSON. Its numbers are kept to hundredths: Vision's
 /// fractions of the image and the round trip through fractions of the screen leave noise in the digits
 /// beyond.
