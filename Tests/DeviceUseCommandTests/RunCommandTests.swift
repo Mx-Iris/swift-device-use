@@ -19,13 +19,14 @@ struct RunCommandTests {
         try #require(try DeviceUseCommandLine.parseAsRoot(["run"] + arguments) as? RunCommand)
     }
 
-    /// Runs `scriptText` on a recording session and returns the error `execute` threw, if any.
+    /// Runs `scriptText` on a recording session and returns the error `execute` threw, if any. By default
+    /// `devicectl` reports a portrait interface to the steps that read coordinates with `--orientation auto`.
     private func execute(
         _ scriptText: String,
         arguments: [String] = [],
         transport: RecordingInputTransport,
         clock: ImmediateClock,
-        devicectl: DevicectlClient = .unimplemented,
+        devicectl: DevicectlClient = .reportingDisplay(),
         recorded: RecordedStreams
     ) async throws -> (any Error)? {
         let command = try runCommand(arguments)
@@ -276,8 +277,12 @@ struct RunCommandTests {
     @Test("a script step whose screenshot fails stops the run and says its input was delivered")
     func scriptScreenshotFailureSaysTheInputWasDelivered() async throws {
         let folder = try TemporaryFolder()
-        let failingScreenshots = DevicectlClient { _, _ in
-            throw DeviceUseError(.devicectlFailed, "devicectl could not capture the screen.")
+        // The tap reads the display before it acts; only the screenshot after it fails.
+        let failingScreenshots = DevicectlClient { arguments, _ in
+            guard arguments.starts(with: DevicectlClient.displaysCommand) else {
+                throw DeviceUseError(.devicectlFailed, "devicectl could not capture the screen.")
+            }
+            return DevicectlFixtures.displayListDocument()
         }
         let script = "key return\ntap 414 896 --screenshot '\(folder.pngPath)'\nkey return"
         let clock = ImmediateClock()

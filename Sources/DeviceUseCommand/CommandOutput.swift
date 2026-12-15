@@ -10,6 +10,9 @@ struct ActionResult: Encodable, Equatable {
     /// Whether a screenshot came out landscape on a portrait screen; set by `screenshot`, by `find-text` and
     /// by a step run with `--screenshot`. `nil` leaves the key out.
     var landscape: Bool? = nil
+    /// The orientation the interface was in when `screenshot` took its screenshot, such as `landscape-left`;
+    /// only `screenshot` sets it. `nil` leaves the key out.
+    var orientation: String? = nil
     /// The screenshot `--screenshot` saved: after the input, or for `find-text` the one it read. `nil`
     /// leaves the key out.
     var screenshot: ScreenshotRecord? = nil

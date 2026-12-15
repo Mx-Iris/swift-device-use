@@ -30,6 +30,10 @@ struct ScriptFailure: Error {
 /// Every input step returns once the device has the input (``InputSession`` ends each call with a barrier),
 /// so the next step starts after the previous one was delivered. A failed touch or key is released by the
 /// session before the error reaches here.
+///
+/// Each step runs with ``InputStepContext/readsScreenOrientationFreshly`` set, so a step that reads
+/// coordinates with `--orientation auto` reads the interface's orientation just before it acts (about
+/// 0.3 seconds) instead of using the one the session started with.
 struct ScriptRunner {
     var session: InputSession
     /// The clock `wait` steps and `--screenshot-delay` sleep on.
@@ -54,7 +58,11 @@ struct ScriptRunner {
     private func perform(_ step: InputScript.Step) async throws -> StepResult {
         switch step.action {
         case .input(let inputStep):
-            let detail = try await inputStep.perform(on: session)
+            // The interface may have turned since the session started, as after launching a landscape app, so
+            // a step reading coordinates with `--orientation auto` reads the orientation afresh.
+            let detail = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
+                try await inputStep.perform(on: session)
+            }
             var result = StepResult(line: step.lineNumber, action: type(of: inputStep).actionName, detail: detail)
             if let screenshotRequest = inputStep.screenshotAfterInput?.request {
                 result.screenshot = try await screenshotRequest.capture(

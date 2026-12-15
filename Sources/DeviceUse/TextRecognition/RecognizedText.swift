@@ -64,6 +64,19 @@ package struct TextOnScreen: Sendable {
     }
 }
 
+/// A reading of the screen and the orientation the interface was in when its screenshot was taken, so the
+/// lines' frames can be converted to the native portrait orientation.
+package struct OrientedTextOnScreen: Sendable {
+    package var textOnScreen: TextOnScreen
+    /// How the interface was turned; the screenshot's shape agrees with it.
+    package var orientation: ScreenOrientation
+
+    package init(textOnScreen: TextOnScreen, orientation: ScreenOrientation) {
+        self.textOnScreen = textOnScreen
+        self.orientation = orientation
+    }
+}
+
 /// The languages text recognition tries, in order.
 public enum TextRecognitionLanguages {
     /// Simplified Chinese, Traditional Chinese, Japanese, Korean, then English.

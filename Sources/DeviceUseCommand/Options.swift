@@ -197,11 +197,18 @@ struct ScreenOrientationOption: ParsableArguments {
         }
     }
 
-    /// The orientation to read the text on a new screenshot in: the one `--orientation` names, and portrait
-    /// with `auto`, so a landscape screenshot read without a named orientation is reported as before.
-    var textReadingOrientation: ScreenOrientation {
-        get throws {
-            try coordinateOrientation.resolved(interfaceOrientation: .portrait)
+    /// Takes a screenshot and recognizes its text, with the orientation to convert the lines in: the one
+    /// `--orientation` names, or with `auto` the interface's, read from the device after the screenshot
+    /// whether or not ``InputStepContext/readsScreenOrientationFreshly`` is set.
+    ///
+    /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` with `auto` when the screenshot's shape still
+    ///   disagrees with the interface's orientation a second later, as while the interface turns.
+    func readTextOnScreen(on session: InputSession, languages: [Locale.Language]) async throws -> OrientedTextOnScreen {
+        switch try coordinateOrientation {
+        case .automatic:
+            return try await session.readTextOnScreenInInterfaceOrientation(languages: languages)
+        case .fixed(let orientation):
+            return OrientedTextOnScreen(textOnScreen: try await session.readTextOnScreen(languages: languages), orientation: orientation)
         }
     }
 }
@@ -294,12 +301,12 @@ struct TargetArguments: ParsableArguments {
 
     /// Where to touch on `session`'s device: the point `<x> <y>` name, read in the orientation `--orientation`
     /// resolves to, or the middle of the one line that reads `--text` on a new screenshot, converted with
-    /// `--orientation`.
+    /// the orientation `--orientation` names or, with `auto`, the one the interface was in.
     ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads the text,
     ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
-    ///   ``DeviceUseError/Code/locationOutOfBounds`` when `--orientation` disagrees with the screenshot's
-    ///   shape, including a landscape screenshot without a named `--orientation`.
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when a named `--orientation` disagrees with the
+    ///   screenshot's shape, or with `auto` when the interface is still turning a second later.
     func touchTarget(on session: InputSession) async throws -> TouchTarget {
         if x != nil, y != nil {
             let orientation = try await coordinateFrame.screenOrientation(on: session)
@@ -310,11 +317,10 @@ struct TargetArguments: ParsableArguments {
         guard let text else {
             throw ValidationError(Self.missingTargetMessage)
         }
-        let orientation = try coordinateFrame.screenOrientationOption.textReadingOrientation
-        let textOnScreen = try await session.readTextOnScreen(languages: recognition.languages)
-        try textOnScreen.screenshot.checkOrientation(orientation, allowingPortraitForLandscape: false)
-        let line = try session.onlyLine(reading: text, in: textOnScreen)
-        return TouchTarget(location: line.location(orientation: orientation), line: line)
+        let reading = try await coordinateFrame.screenOrientationOption.readTextOnScreen(on: session, languages: recognition.languages)
+        try reading.textOnScreen.screenshot.checkOrientation(reading.orientation, allowingPortraitForLandscape: false)
+        let line = try session.onlyLine(reading: text, in: reading.textOnScreen)
+        return TouchTarget(location: line.location(orientation: reading.orientation), line: line)
     }
 }
 

@@ -100,9 +100,10 @@ struct InputSessionPastePromptTests {
         .barrier(at: .milliseconds(30)),
     ]
 
-    /// A devicectl that accepts every pasteboard write and captures `width` × `height` screenshots.
-    private static func pastingAndCapturing(width: Int = 828, height: Int = 1792) -> DevicectlClient {
-        let screenshots = DevicectlClient.capturingScreenshots(width: width, height: height)
+    /// A devicectl that accepts every pasteboard write, captures `width` × `height` screenshots and reports
+    /// the display turned `currentOrientation`.
+    private static func pastingAndCapturing(width: Int = 828, height: Int = 1792, currentOrientation: String = "rot0") -> DevicectlClient {
+        let screenshots = DevicectlClient.capturingScreenshots(width: width, height: height, currentOrientation: currentOrientation)
         return DevicectlClient { arguments, standardInput in
             if arguments.starts(with: ["device", "pasteboard", "copy"]) {
                 return Data(#"{"info": {"outcome": "success"}, "result": {}}"#.utf8)
@@ -275,14 +276,38 @@ struct InputSessionPastePromptTests {
         #expect(transport.takeEvents() == Self.commandVEvents)
     }
 
-    @Test("a prompt on a landscape screenshot fails with locationOutOfBounds saying the text was sent, and nothing is tapped")
-    func promptOnALandscapeScreenshotIsNotTapped() async throws {
+    @Test("a prompt on a landscape screenshot is allowed where Allow is in the orientation the display reports")
+    func landscapePastePromptIsAllowed() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        // On a landscape-left screenshot, Allow is centered at pixel (896, 414).
+        let landscapeAllowButton = RecognizedText(
+            string: "允许粘贴", confidence: 1, frame: CGRect(x: 832, y: 396, width: 128, height: 36))
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: Self.pastingAndCapturing(width: 1792, height: 828, currentOrientation: "rot270"),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.promptTitle, landscapeAllowButton]))
+
+        let outcome = try await session.paste("你好", options: .allowingPrompt)
+
+        #expect(outcome == PasteOutcome(promptAppeared: true, promptAllowed: true))
+        let allowCenter = try ScreenGeometry.iPhone11.normalizedPoint(for: .pixels(x: 896, y: 414, orientation: .landscapeLeft))
+        #expect(transport.takeEvents() == Self.commandVEvents + [
+            .touch(TouchContacts(primary: allowCenter), .start, at: .milliseconds(630)),
+            .touch(TouchContacts(primary: allowCenter), .end, at: .milliseconds(710)),
+            .barrier(at: .milliseconds(710)),
+        ])
+    }
+
+    @Test("a prompt on a landscape screenshot while the display still reports portrait a second later fails with locationOutOfBounds, and nothing is tapped")
+    func landscapePromptWhileTheInterfaceTurnsIsNotTapped() async throws {
         let clock = ImmediateClock()
         let transport = RecordingInputTransport(clock: clock)
         let session = InputSession.recording(
             transport: transport,
             clock: clock,
-            devicectl: Self.pastingAndCapturing(width: 1792, height: 828),
+            devicectl: Self.pastingAndCapturing(width: 1792, height: 828, currentOrientation: "rot0"),
             textRecognizer: RecordingTextRecognizer(lines: [Self.promptTitle, Self.allowButton]))
 
         let error = try await #require(throws: DeviceUseError.self) {
@@ -290,7 +315,7 @@ struct InputSessionPastePromptTests {
         }
 
         #expect(error.code == .locationOutOfBounds)
-        #expect(error.description.contains("landscape"))
+        #expect(error.description.contains("turning"))
         #expect(error.description.contains("Command-V was sent"))
         #expect(transport.takeEvents() == Self.commandVEvents)
     }

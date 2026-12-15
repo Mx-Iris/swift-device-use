@@ -64,7 +64,7 @@ extension Screenshot {
 
     /// Throws `.locationOutOfBounds` when `orientation`, the `--orientation` a command was given, disagrees
     /// with the screenshot's shape: a turned orientation whose shape is not the screenshot's, such as
-    /// landscape-left for a portrait screenshot, or portrait (the default) for a landscape screenshot unless
+    /// landscape-left for a portrait screenshot, or portrait for a landscape screenshot unless
     /// `allowingPortraitForLandscape`. Locations on the screenshot converted with a disagreeing orientation
     /// would be wrong.
     func checkOrientation(_ orientation: ScreenOrientation, allowingPortraitForLandscape: Bool) throws {
@@ -112,9 +112,11 @@ struct ScreenshotRecord: Encodable, Equatable {
         landscape ? Self.landscapeHint : nil
     }
 
-    /// The sentence that follows the result when the screenshot is landscape.
+    /// The sentence that follows the result when the screenshot is landscape: coordinates read off it are
+    /// converted with the orientation the interface is in, so `--orientation` is needed only once the
+    /// interface has turned away from the screenshot.
     static let landscapeHint =
-        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
+        "The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since."
 }
 
 extension ScreenshotRequest {

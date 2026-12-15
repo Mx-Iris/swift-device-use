@@ -342,6 +342,84 @@ public actor InputSession {
         #log(.info, "Text disappeared")
     }
 
+    /// Takes a screenshot, reads the orientation the interface is in and recognizes the lines of text on the
+    /// screenshot, so their frames can be converted to the native portrait orientation.
+    ///
+    /// For about a second after the interface turns, the display reports the new orientation while the
+    /// screenshot still shows the old one. When the screenshot's shape disagrees with the orientation, the
+    /// session waits ``interfaceTurnRetryDelay`` and takes both again; text is recognized only on a screenshot
+    /// that agrees.
+    ///
+    /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` when they still disagree, and
+    ///   ``DeviceUseError/Code/devicectlFailed`` when the display reports an angle that is not a quarter turn.
+    package func readTextOnScreenInInterfaceOrientation(
+        languages: [Locale.Language] = TextRecognitionLanguages.standard
+    ) async throws -> OrientedTextOnScreen {
+        do {
+            return try await orient(try await screenshot(), recognizedLines: nil, languages: languages)
+        } catch let turning as InterfaceTurning {
+            throw DeviceUseError(.locationOutOfBounds, "The interface is turning (\(turning.detail)); try again.")
+        }
+    }
+
+    /// How long to wait before taking the screenshot again when its shape disagrees with the orientation the
+    /// display reports. The screenshot catches up with the display within about a second of a turn.
+    private static let interfaceTurnRetryDelay: Duration = .seconds(1)
+
+    /// A screenshot whose shape still disagrees with the orientation the display reports after the retry.
+    private struct InterfaceTurning: Error {
+        var screenshot: Screenshot
+        var orientation: ScreenOrientation
+
+        /// Such as "the screenshot is 828 × 1792 but the display reports landscape-left".
+        var detail: String {
+            "the screenshot is \(screenshot.pixelWidth) × \(screenshot.pixelHeight) but the display reports \(orientation)"
+        }
+    }
+
+    /// `screenshot`, its lines and the orientation the interface is in, read now. When the screenshot's shape
+    /// disagrees with the orientation, waits ``interfaceTurnRetryDelay`` and takes a new screenshot and reads
+    /// the orientation again. The lines are recognized unless `recognizedLines` already holds the lines of
+    /// `screenshot` and it was kept.
+    ///
+    /// - Throws: ``InterfaceTurning`` when the retried screenshot and orientation still disagree.
+    private func orient(
+        _ screenshot: Screenshot,
+        recognizedLines: [RecognizedText]?,
+        languages: [Locale.Language]
+    ) async throws -> OrientedTextOnScreen {
+        var screenshot = screenshot
+        var recognizedLines = recognizedLines
+        var orientation = try await screenOrientation
+        if !shapeOf(screenshot, agreesWith: orientation) {
+            #log(.info, "Screenshot \(screenshot.pixelWidth) × \(screenshot.pixelHeight) disagrees with \(orientation.description, privacy: .public); retrying")
+            try await clock.sleep(for: Self.interfaceTurnRetryDelay)
+            screenshot = try await self.screenshot()
+            recognizedLines = nil
+            orientation = try await screenOrientation
+            guard shapeOf(screenshot, agreesWith: orientation) else {
+                throw InterfaceTurning(screenshot: screenshot, orientation: orientation)
+            }
+        }
+        let lines: [RecognizedText]
+        if let recognizedLines {
+            lines = recognizedLines
+        } else {
+            lines = try await textRecognizer.recognizeText(in: screenshot, languages: languages)
+        }
+        return OrientedTextOnScreen(textOnScreen: TextOnScreen(screenshot: screenshot, lines: lines), orientation: orientation)
+    }
+
+    /// Whether `screenshot` is turned a quarter from the native screen exactly when `orientation` is.
+    private nonisolated func shapeOf(_ screenshot: Screenshot, agreesWith orientation: ScreenOrientation) -> Bool {
+        isTurnedAQuarter(screenshot) == orientation.isLandscape
+    }
+
+    /// Whether `screenshot`'s width and height are swapped from the native screen's.
+    private nonisolated func isTurnedAQuarter(_ screenshot: Screenshot) -> Bool {
+        (screenshot.pixelWidth > screenshot.pixelHeight) != (screen.pixelWidth > screen.pixelHeight)
+    }
+
     /// Takes a screenshot and recognizes the lines of text on it, returning both.
     ///
     /// For callers that need the screenshot the text was read from as well as the text: to save it, or to
@@ -574,7 +652,9 @@ public actor InputSession {
     ///
     /// The first time an app pastes what device-use wrote, iOS may ask whether to allow it, and the text
     /// appears only once someone taps Allow. With ``PasteOptions/allowingPrompt``, the session reads the
-    /// screen half a second after Command-V and taps Allow when the prompt is there.
+    /// screen half a second after Command-V and taps Allow when the prompt is there. When the prompt is on a
+    /// landscape screenshot, the session reads the orientation the interface is in to tell where Allow is,
+    /// as ``readTextOnScreenInInterfaceOrientation(languages:)`` does.
     ///
     /// With ``PasteOptions/restoringPasteboard``, the session first saves the device pasteboard, every item
     /// and type, to a Mac pasteboard of its own (never the Mac's general pasteboard), reads the screen for
@@ -590,10 +670,10 @@ public actor InputSession {
     /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
     ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
     ///   Allow label, ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
-    ///   ``DeviceUseError/Code/locationOutOfBounds`` when the screenshot is landscape, so where Allow is
-    ///   cannot be told. Nothing is tapped then; each message says the text was sent. With
-    ///   ``PasteOptions/restoringPasteboard``, every failure keeps its code, and its message says whether
-    ///   anything was pasted and whether the pasteboard was restored.
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when the prompt is on a landscape screenshot and the
+    ///   interface is still turning a second later, so where Allow is cannot be told. Nothing is tapped then;
+    ///   each message says the text was sent. With ``PasteOptions/restoringPasteboard``, every failure keeps
+    ///   its code, and its message says whether anything was pasted and whether the pasteboard was restored.
     @discardableResult
     public func paste(_ text: String, options: PasteOptions = []) async throws -> PasteOutcome {
         let deviceIdentifier = device.coreDeviceIdentifier.uuidString
@@ -691,7 +771,8 @@ public actor InputSession {
     private static let pastePromptAllowLabels = ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可", "붙여넣기 허용"]
 
     /// Waits ``pastePromptDelay`` and reads the screen for the paste prompt. When it is there and
-    /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting.
+    /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting. A prompt on a landscape screenshot is
+    /// tapped in the orientation the interface is in, read after the screenshot.
     ///
     /// With `readingTwice`, a first reading without the prompt is followed by a second one
     /// ``pastePromptSecondReadingDelay`` later, and the prompt is taken to be absent only when neither
@@ -709,6 +790,19 @@ public actor InputSession {
         guard tappingAllow else {
             return PasteOutcome(promptAppeared: true)
         }
+        var orientation = ScreenOrientation.portrait
+        if isTurnedAQuarter(textOnScreen.screenshot) {
+            do {
+                let orientedTextOnScreen = try await orient(
+                    textOnScreen.screenshot, recognizedLines: textOnScreen.lines, languages: TextRecognitionLanguages.standard)
+                textOnScreen = orientedTextOnScreen.textOnScreen
+                orientation = orientedTextOnScreen.orientation
+            } catch let turning as InterfaceTurning {
+                throw DeviceUseError(
+                    .locationOutOfBounds,
+                    "the interface was turning when the screen was read for the paste prompt (\(turning.detail)), so where its Allow button is cannot be told. Tap Allow yourself.")
+            }
+        }
         let allowLines = textOnScreen.lines.matchingExactly(anyOf: Self.pastePromptAllowLabels)
         let labelList = Self.pastePromptAllowLabels.joined(separator: ", ")
         guard let allowLine = allowLines.first else {
@@ -722,13 +816,7 @@ public actor InputSession {
                 .multipleTextsMatched,
                 "\(allowLines.count) lines on the screen of \(device.name) read an Allow label of the paste prompt: \(lineList). Tap Allow yourself.")
         }
-        let screenshot = textOnScreen.screenshot
-        guard (screenshot.pixelWidth > screenshot.pixelHeight) == (screen.pixelWidth > screen.pixelHeight) else {
-            throw DeviceUseError(
-                .locationOutOfBounds,
-                "the paste prompt is on a landscape screenshot (\(screenshot.pixelWidth) × \(screenshot.pixelHeight)), so where its Allow button is cannot be told without the orientation. Tap Allow yourself; on the screenshot it is \(allowLine.description).")
-        }
-        try await tap(at: allowLine.location())
+        try await tap(at: allowLine.location(orientation: orientation))
         return PasteOutcome(promptAppeared: true, promptAllowed: true)
     }
 

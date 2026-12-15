@@ -21,11 +21,17 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
         try await report(on: session).detail
     }
 
-    /// Saves the screenshot, and tells a caller who got a landscape picture of a portrait screen that
-    /// coordinates read off it need `--orientation`.
+    /// Saves the screenshot and reports the orientation the interface was in, and tells a caller who got a
+    /// landscape picture of a portrait screen that coordinates read off it are converted on their own.
+    ///
+    /// The orientation is the one the session started in, or in a script, where the interface may have
+    /// turned since, read afresh after the screenshot.
     func report(on session: InputSession) async throws -> InputReport {
         let record = try await ScreenshotDestination(path: path).capture(from: session)
-        return InputReport(detail: record.detail, note: record.landscapeNote, landscape: record.landscape)
+        let orientation = InputStepContext.readsScreenOrientationFreshly
+            ? try await session.screenOrientation
+            : session.screenOrientationAtStart
+        return InputReport(detail: record.detail, note: record.landscapeNote, landscape: record.landscape, orientation: orientation)
     }
 
     func run() async throws {

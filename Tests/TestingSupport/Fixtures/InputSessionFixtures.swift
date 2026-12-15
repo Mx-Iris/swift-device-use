@@ -31,14 +31,33 @@ extension DevicectlClient {
     /// The first eight bytes of every PNG file, enough for tests that only pass the data along.
     package static let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
+    /// The arguments of `device info displays`, which the session reads the interface's orientation with.
+    package static let displaysCommand = ["device", "info", "displays"]
+
+    /// A client that answers `device info displays` with an iPhone 11 display turned `currentOrientation`,
+    /// such as `rot270`. Every other command fails the test.
+    package static func reportingDisplay(currentOrientation: String = "rot0") -> DevicectlClient {
+        DevicectlClient { arguments, _ in
+            guard arguments.starts(with: displaysCommand) else {
+                throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+            }
+            return DevicectlFixtures.displayListDocument(currentOrientation: currentOrientation)
+        }
+    }
+
     /// A client that answers `device capture screenshot` the way devicectl does: it writes `pngData` to the
-    /// `--destination` path and reports the size. Every other command fails the test.
+    /// `--destination` path and reports the size, and answers `device info displays` with an iPhone 11
+    /// display turned `currentOrientation`. Every other command fails the test.
     package static func capturingScreenshots(
         _ pngData: Data = pngSignature,
         width: Int = 828,
-        height: Int = 1792
+        height: Int = 1792,
+        currentOrientation: String = "rot0"
     ) -> DevicectlClient {
         DevicectlClient { arguments, _ in
+            if arguments.starts(with: displaysCommand) {
+                return DevicectlFixtures.displayListDocument(currentOrientation: currentOrientation)
+            }
             guard arguments.starts(with: ["device", "capture", "screenshot"]),
                   let destinationIndex = arguments.firstIndex(of: "--destination"),
                   arguments.indices.contains(destinationIndex + 1)

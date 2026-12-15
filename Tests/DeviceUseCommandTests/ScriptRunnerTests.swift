@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 import DeviceUse
 import TestingSupport
@@ -8,12 +9,16 @@ struct ScriptRunnerTests {
     private let center = NormalizedPoint(horizontal: 0.5, vertical: 0.5)
 
     /// Runs `script` on a recording session and returns what the runner reported along the way.
+    ///
+    /// Steps that read coordinates with `--orientation auto` read the display from `devicectl`, which by
+    /// default reports a portrait interface.
     private func run(
         _ script: String,
         transport: RecordingInputTransport,
-        clock: ImmediateClock
+        clock: ImmediateClock,
+        devicectl: DevicectlClient = .reportingDisplay()
     ) async throws(ScriptFailure) -> (results: [StepResult], reported: [StepResult]) {
-        let session = InputSession.recording(transport: transport, clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl)
         var reported: [StepResult] = []
         let runner = ScriptRunner(session: session, clock: clock, stepFinished: { reported.append($0) })
         let parsedScript: InputScript
@@ -120,5 +125,58 @@ struct ScriptRunnerTests {
             return
         }
         #expect(liftedContacts == start)
+    }
+
+    // MARK: - Reading the orientation
+
+    @Test("every step that reads coordinates with --orientation auto reads the interface's orientation before it acts")
+    func scriptReadsTheOrientationBeforeEachAutoCoordinateStep() async throws {
+        let devicectl = RecordingDevicectl { _ in DevicectlFixtures.displayListDocument(currentOrientation: "rot0") }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+
+        _ = try await run("tap 414 896\nkey return\nwait 1\nswipe 414 1500 414 600", transport: transport, clock: clock, devicectl: devicectl.client)
+
+        // The key and the wait read nothing; each of the two coordinate steps reads the display once.
+        let displaysCommand = DevicectlClient.displaysCommand + ["--device", DeviceDescription.fixture().coreDeviceIdentifier.uuidString]
+        #expect(devicectl.commands == [displaysCommand, displaysCommand])
+        _ = transport.takeEvents()
+    }
+
+    @Test("a step that names its orientation reads nothing from the device")
+    func scriptStepWithAFixedOrientationReadsNothing() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+
+        // The unimplemented devicectl fails the step if it reads the display.
+        let (results, _) = try await run(
+            "tap 414 896 --orientation portrait\ntap 896 66 --orientation landscape-left",
+            transport: transport,
+            clock: clock,
+            devicectl: .unimplemented)
+
+        #expect(results.map(\.detail) == ["Tapped pixel (414.0, 896.0)", "Tapped pixel (896.0, 66.0) in landscape-left"])
+        _ = transport.takeEvents()
+    }
+
+    @Test("a script follows the interface when it turns between two steps")
+    func scriptFollowsARotationBetweenSteps() async throws {
+        let reportedRotations = Mutex(["rot0", "rot270"])
+        let devicectl = RecordingDevicectl { _ in
+            let rotation = reportedRotations.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] }
+            return DevicectlFixtures.displayListDocument(currentOrientation: rotation)
+        }
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+
+        let (results, _) = try await run("tap 414 896\ntap 896 66", transport: transport, clock: clock, devicectl: devicectl.client)
+
+        #expect(results.map(\.detail) == ["Tapped pixel (414.0, 896.0)", "Tapped pixel (896.0, 66.0) in landscape-left"])
+        // Landscape-left pixel (896, 66) is portrait pixel (828 − 66, 896) = (762, 896).
+        let landscapePoint = NormalizedPoint(horizontal: 762.0 / 828, vertical: 896.0 / 1792)
+        let touchStarts = transport.takeEvents().compactMap { event -> TouchContacts? in
+            if case .touch(let contacts, .start, _) = event { contacts } else { nil }
+        }
+        #expect(touchStarts == [TouchContacts(primary: center), TouchContacts(primary: landscapePoint)])
     }
 }

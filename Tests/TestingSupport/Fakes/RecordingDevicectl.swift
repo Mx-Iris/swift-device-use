@@ -28,3 +28,39 @@ package final class RecordingDevicectl: Sendable {
         recordedCommands.withLock { $0 }
     }
 }
+
+extension RecordingDevicectl {
+    /// A devicectl on an interface that may be turning: the n-th `device capture screenshot` writes a PNG
+    /// signature and reports `screenshotSizes[n]`, and the n-th `device info displays` reports an iPhone 11
+    /// display turned `currentOrientations[n]`, such as `rot270`. Each list's last value repeats once it
+    /// runs out. Every other command fails the test.
+    package static func turningInterface(
+        screenshotSizes: [(width: Int, height: Int)],
+        currentOrientations: [String]
+    ) -> RecordingDevicectl {
+        precondition(!screenshotSizes.isEmpty && !currentOrientations.isEmpty, "A turning interface needs a screenshot size and an orientation.")
+        let remainingScreenshotSizes = Mutex(screenshotSizes)
+        let remainingOrientations = Mutex(currentOrientations)
+        return RecordingDevicectl { arguments in
+            if arguments.starts(with: DevicectlClient.displaysCommand) {
+                let currentOrientation = remainingOrientations.withLock { values in values.count > 1 ? values.removeFirst() : values[0] }
+                return DevicectlFixtures.displayListDocument(currentOrientation: currentOrientation)
+            }
+            guard arguments.starts(with: ["device", "capture", "screenshot"]),
+                  let destinationIndex = arguments.firstIndex(of: "--destination"),
+                  arguments.indices.contains(destinationIndex + 1)
+            else {
+                throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+            }
+            let size = remainingScreenshotSizes.withLock { values in values.count > 1 ? values.removeFirst() : values[0] }
+            try DevicectlClient.pngSignature.write(to: URL(filePath: arguments[destinationIndex + 1]))
+            let result: [String: Any] = ["width": size.width, "height": size.height, "imageFormat": "png"]
+            return try JSONSerialization.data(withJSONObject: ["info": ["outcome": "success"], "result": result])
+        }
+    }
+
+    /// How many of the commands so far start with `prefix`, such as ``DevicectlClient/displaysCommand``.
+    package func commandCount(startingWith prefix: [String]) -> Int {
+        commands.filter { arguments in arguments.starts(with: prefix) }.count
+    }
+}

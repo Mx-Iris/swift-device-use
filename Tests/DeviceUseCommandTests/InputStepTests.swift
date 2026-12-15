@@ -394,7 +394,7 @@ struct InputStepTests {
 
         #expect(humanReadable.standardOutput == [
             "Tapped pixel (414.0, 896.0) on Test iPhone. Saved the screenshot (1792 × 828 pixels) to \(folder.pngPath). "
-                + "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.",
+                + "The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.",
         ])
         #expect(try decodedData(try #require(json.standardOutput.first))["landscape"] as? Bool == true)
         _ = transport.takeEvents()

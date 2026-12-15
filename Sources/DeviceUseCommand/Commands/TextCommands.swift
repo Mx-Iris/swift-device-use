@@ -11,8 +11,9 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
             line; with text it lists the lines that read it, and fails with textNotFound when none does. \
             Lines equal to the text win over lines that only contain it; whitespace, letter case and \
             character width are ignored. Each line comes with the pixel at its middle and its size on the \
-            screenshot, and how sure the recognition is; with --orientation, also the pixel in the native \
-            portrait orientation. It sends no input.
+            screenshot, and how sure the recognition is; when the screenshot is not portrait, also the pixel \
+            in the native portrait orientation. Without --orientation, the orientation is the one the \
+            interface is in. It sends no input.
 
             Recognition takes about half a second, but up to about a minute when the system has to load its \
             recognition model: the first time after the Mac starts, and again after a while without \
@@ -59,10 +60,8 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
     /// Lists the lines found one per row, before the summary, and in JSON as `texts`.
     func report(on session: InputSession) async throws -> InputReport {
         let reading = try await read(on: session)
-        let note = reading.landscape && reading.orientation == .portrait ? ScreenshotRecord.landscapeHint : nil
         return InputReport(
             detail: reading.summary,
-            note: note,
             landscape: reading.landscape,
             screenshot: reading.screenshotRecord,
             texts: try reading.lines.map { line in
@@ -91,15 +90,17 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
     /// report.
     ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when ``text`` is given and no line reads it, and
-    ///   ``DeviceUseError/Code/locationOutOfBounds`` when `--orientation` disagrees with the screenshot's
-    ///   shape. The screenshot is saved either way.
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when a named `--orientation` disagrees with the
+    ///   screenshot's shape, which is saved then, or with `auto` when the interface is still turning a second
+    ///   later.
     private func read(on session: InputSession) async throws -> Reading {
-        let orientation = try screenOrientationOption.textReadingOrientation
-        let textOnScreen = try await session.readTextOnScreen(languages: recognition.languages)
+        let orientedTextOnScreen = try await screenOrientationOption.readTextOnScreen(on: session, languages: recognition.languages)
+        let textOnScreen = orientedTextOnScreen.textOnScreen
+        let orientation = orientedTextOnScreen.orientation
         let screenshotRecord = try screenshot.map { path in
             try ScreenshotDestination(path: path).save(textOnScreen.screenshot, of: session.screen)
         }
-        // A landscape screenshot read without --orientation is listed in its own pixels, with the hint to pass it.
+        // A landscape screenshot read with --orientation portrait is listed in its own pixels, as asked.
         try textOnScreen.screenshot.checkOrientation(orientation, allowingPortraitForLandscape: true)
 
         let lines = text.map { text in textOnScreen.lines.matching(text) } ?? textOnScreen.lines
@@ -203,8 +204,8 @@ struct RecognizedTextRecord: Encodable, Equatable {
     /// The line's size in the screenshot's pixels.
     var width: Double
     var height: Double
-    /// The middle of the line in the pixels of the native portrait screen, converted with `--orientation`;
-    /// `nil` (leaving the keys out) when `--orientation` is `portrait`, the default.
+    /// The middle of the line in the pixels of the native portrait screen, converted with the orientation
+    /// `--orientation` names or the interface was in; `nil` (leaving the keys out) when that is `portrait`.
     var portraitCenterX: Double?
     var portraitCenterY: Double?
 

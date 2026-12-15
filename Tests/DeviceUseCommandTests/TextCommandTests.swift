@@ -17,9 +17,6 @@ struct TextCommandTests {
     private static let landscapeSettingsLabel = RecognizedText(
         string: "设置", confidence: 1, frame: CGRect(x: 1639, y: 112, width: 52, height: 28))
 
-    private static let landscapeHint =
-        "The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it."
-
     private func findText(_ arguments: [String]) throws -> FindTextCommand {
         try #require(try DeviceUseCommandLine.parseAsRoot(["find-text"] + arguments) as? FindTextCommand)
     }
@@ -189,7 +186,9 @@ struct TextCommandTests {
         let capturing = DevicectlClient.capturingScreenshots(pngData)
         let captureCount = Mutex(0)
         let countingDevicectl = DevicectlClient { arguments, standardInput in
-            captureCount.withLock { $0 += 1 }
+            if arguments.starts(with: ["device", "capture", "screenshot"]) {
+                captureCount.withLock { $0 += 1 }
+            }
             return try await capturing.runJSONCommand(arguments, standardInput)
         }
 
@@ -284,22 +283,48 @@ struct TextCommandTests {
         #expect(settings["portraitCenterY"] as? Double == 1665)
     }
 
-    @Test("a landscape screenshot without --orientation is listed in its own pixels, with the hint to pass it")
-    func landscapeScreenshotWithoutOrientationEndsWithHint() async throws {
+    @Test("without --orientation, the lines on a landscape screen are converted to portrait in the orientation the display reports")
+    func findTextOnALandscapeScreenListsPortraitCoordinates() async throws {
         let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let recognizer = RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel])
+        let landscapeLeftScreen = DevicectlClient.capturingScreenshots(width: 1792, height: 828, currentOrientation: "rot270")
+
+        try await runFindText([], recognizer: recognizer, devicectl: landscapeLeftScreen, recorded: recorded)
+        try await runFindText(["--json"], recognizer: recognizer, devicectl: landscapeLeftScreen, recorded: jsonRecorded)
+
+        // No hint follows: nothing is left for the caller to convert.
+        #expect(recorded.standardOutput == [
+            """
+            "设置"  pixel (1665, 126)  52 × 28  confidence 1.00  portrait pixel (702, 1665)
+            Found 1 line of text on Test iPhone.
+            """,
+        ])
+        let data = try decodedData(try #require(jsonRecorded.standardOutput.first))
+        #expect(data["landscape"] as? Bool == true)
+        let settings = try #require((data["texts"] as? [[String: Any]])?.first)
+        #expect(settings["portraitCenterX"] as? Double == 702)
+        #expect(settings["portraitCenterY"] as? Double == 1665)
+    }
+
+    @Test("with --orientation portrait, a landscape screenshot is listed in its own pixels without asking the display")
+    func findTextWithPortraitNamedListsALandscapeScreenshotInItsOwnPixels() async throws {
+        let recorded = RecordedStreams()
+        let devicectl = RecordingDevicectl.turningInterface(screenshotSizes: [(width: 1792, height: 828)], currentOrientations: ["rot270"])
 
         try await runFindText(
-            [],
+            ["--orientation", "portrait"],
             recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
-            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            devicectl: devicectl.client,
             recorded: recorded)
 
         #expect(recorded.standardOutput == [
             """
             "设置"  pixel (1665, 126)  52 × 28  confidence 1.00
-            Found 1 line of text on Test iPhone. \(Self.landscapeHint)
+            Found 1 line of text on Test iPhone.
             """,
         ])
+        #expect(devicectl.commandCount(startingWith: DevicectlClient.displaysCommand) == 0)
     }
 
     @Test("an --orientation that disagrees with the screenshot's shape fails with locationOutOfBounds")
@@ -473,18 +498,64 @@ struct TapTextCommandTests {
         #expect(recorded.standardOutput == ["Tapped \"设置\" at pixel (1665.0, 126.0) in landscape-left on Test iPhone."])
     }
 
-    @Test("a landscape screenshot without --orientation is refused with locationOutOfBounds, and nothing is touched")
-    func landscapeScreenshotWithoutOrientationIsRejected() async throws {
+    @Test("without --orientation, the line on a landscape screen is touched in the orientation the display reports")
+    func tapTextOnALandscapeScreenUsesTheReadOrientation() async throws {
         let clock = ImmediateClock()
         let transport = RecordingInputTransport(clock: clock)
         let recorded = RecordedStreams()
+        let devicectl = RecordingDevicectl.turningInterface(screenshotSizes: [(width: 1792, height: 828)], currentOrientations: ["rot270"])
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置"],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            transport: transport,
+            clock: clock,
+            devicectl: devicectl.client,
+            recorded: recorded)
+
+        #expect(error == nil)
+        #expect(firstTouchPoint(transport.takeEvents())
+            == (try touchPoint(.pixels(x: 1665, y: 126, orientation: .landscapeLeft))))
+        #expect(recorded.standardOutput == ["Tapped \"设置\" at pixel (1665.0, 126.0) in landscape-left on Test iPhone."])
+        // The display is read after the screenshot, whatever orientation the session started in.
+        #expect(devicectl.commands.map { Array($0.prefix(3)) } == [["device", "capture", "screenshot"], DevicectlClient.displaysCommand])
+    }
+
+    @Test("a screenshot whose shape disagrees with the display is taken again a second later, and the text read once they agree")
+    func shapeDisagreeingWithTheOrientationIsRetriedOnce() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+        let recognizer = RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel])
+        // The display already reports landscape-left; the first screenshot is still portrait.
+        let devicectl = RecordingDevicectl.turningInterface(
+            screenshotSizes: [(width: 828, height: 1792), (width: 1792, height: 828)], currentOrientations: ["rot270"])
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置"], recognizer: recognizer, transport: transport, clock: clock, devicectl: devicectl.client, recorded: recorded)
+
+        #expect(error == nil)
+        #expect(firstTouchPoint(transport.takeEvents())
+            == (try touchPoint(.pixels(x: 1665, y: 126, orientation: .landscapeLeft))))
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 2)
+        #expect(devicectl.commandCount(startingWith: DevicectlClient.displaysCommand) == 2)
+        #expect(recognizer.requestedLanguages.count == 1)
+        #expect(clock.elapsed >= .seconds(1))
+    }
+
+    @Test("a screenshot whose shape still disagrees with the display a second later fails with locationOutOfBounds, and nothing is touched")
+    func shapeStillDisagreeingFailsWithLocationOutOfBounds() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+        let devicectl = RecordingDevicectl.turningInterface(screenshotSizes: [(width: 1792, height: 828)], currentOrientations: ["rot0"])
 
         let error = try await runOnItsOwn(
             ["tap", "--text", "设置", "--json"],
             recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
             transport: transport,
             clock: clock,
-            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            devicectl: devicectl.client,
             recorded: recorded)
 
         #expect((error as? ExitCode) == .failure)
@@ -492,7 +563,9 @@ struct TapTextCommandTests {
         let failure = try decodedError(try #require(recorded.standardOutput.first))
         #expect(failure["code"] as? String == "locationOutOfBounds")
         #expect(failure["message"] as? String
-            == "The screenshot is landscape (1792 × 828 pixels); pass --orientation landscape-left or landscape-right.")
+            == "The interface is turning (the screenshot is 1792 × 828 but the display reports portrait); try again.")
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 2)
+        #expect(clock.elapsed == .seconds(1))
     }
 
     @Test("an --orientation that disagrees with the screenshot's shape is refused, and nothing is touched")

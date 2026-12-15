@@ -42,6 +42,8 @@ struct InputReport: Equatable {
     var note: String? = nil
     /// Whether a screenshot came out landscape on a portrait screen; only `screenshot` and `find-text` set it.
     var landscape: Bool? = nil
+    /// The orientation the interface was in when the step took its screenshot; only `screenshot` sets it.
+    var orientation: ScreenOrientation? = nil
     /// The screenshot the step itself saved, such as the one `find-text --screenshot` read. The step gives
     /// any hint about it in ``note``.
     var screenshot: ScreenshotRecord? = nil
@@ -106,6 +108,7 @@ func performInput(
             device: session.device.name,
             detail: report.detail,
             landscape: screenshotAfterInputRecord?.landscape ?? report.landscape,
+            orientation: report.orientation?.description,
             screenshot: screenshotRecord,
             texts: report.texts,
             pasteOutcome: report.pasteOutcome)

@@ -73,7 +73,7 @@
 | `Tests/DeviceUseCommandTests/CommandLineParsingTests.swift`、`InputStepTests.swift` | 修改 | 默认 `auto`、显式方向优先、横屏会话下的换算 | 回归保护 | 2 |
 | `Sources/DeviceUseCommand/Script/ScriptRunner.swift` · `ScriptRunner` | 修改 | 用 `auto` 的坐标步骤前读一次方向，交给这一步 | 脚本中途转屏不算错 | 3 |
 | `Tests/DeviceUseCommandTests/ScriptRunnerTests.swift` 或 `RunCommandTests.swift` | 修改 | 方向在两步之间变化、显式方向的行不读 | 回归保护 | 3 |
-| `Sources/DeviceUseCommand/ScreenshotDestination.swift` · `Screenshot.checkOrientation`、`ScreenshotRecord` | 修改 | 截图与方向对不上时等 1 秒重试一次；横屏提示改写；JSON 加 `orientation` | 自己截图的命令自动判断 | 4 |
+| `Sources/DeviceUseCommand/ScreenshotDestination.swift` · `ScreenshotRecord`；`Sources/DeviceUse/InputSession.swift` · `readTextOnScreenInInterfaceOrientation(languages:)`、`OrientedTextOnScreen` | 修改 / 新增 | 截图、读方向、对照横竖，对不上等 1 秒重做一次（库里，命令行与粘贴共用）；横屏提示改写；JSON 加 `orientation` | 自己截图的命令与粘贴确认框都要用，粘贴在库里用不到命令行模块 | 4 |
 | `Sources/DeviceUseCommand/Commands/TextCommands.swift`、`ScreenshotCommand.swift` | 修改 | `find-text`、`--text` 改用自动方向 | 同上 | 4 |
 | `Sources/DeviceUse/InputSession.swift` · `checkPastePrompt` | 修改 | 横屏确认框读方向后点“允许” | 去掉横屏下只能报错的限制 | 4 |
 | `Tests/DeviceUseCommandTests/TextCommandTests.swift`、`Tests/DeviceUseTests/InputSessionPasteTests.swift` | 修改 | 横屏自动换算、转屏中重试、横屏确认框被点掉 | 回归保护 | 4 |
@@ -203,16 +203,16 @@ struct ScreenOrientationOption: ParsableArguments {
    - 验收：单元测试（记录用的会话报告 `rot270` 时，`tap 896 66` 换成 `(762, 896)`）；`device-use tap 1 2 --orientation auto --device nonexistent` → 退出码 1、`deviceNotFound`（说明解析通过）
    - 证据：会话报 `rot270` 时 `tap 896 66` 落在 (762, 896) 且不调 devicectl（`autoUsesTheSessionOrientationAtStart`）；`device-use tap 1 2 --orientation auto --device nonexistent` → 退出码 1、`deviceNotFound`；全部测试退出码 0。
 
-3. **脚本里每个坐标步骤前重读方向** —— 第 8–9 行
+3. **脚本里每个坐标步骤前重读方向**（已完成） —— 第 8–9 行
    - 依赖：步骤 2
    - 行为：
      - `scriptReadsTheOrientationBeforeEachAutoCoordinateStep`
      - `scriptStepWithAFixedOrientationReadsNothing`
      - `scriptFollowsARotationBetweenSteps`
    - 验收：单元测试（devicectl 替身在两步之间把角度从 0 改成 270，第二步按横屏换算）
-   - 证据：
+   - 证据：`scriptFollowsARotationBetweenSteps`：替身在两步之间把角度从 0 改成 270，第二步落在 (762, 896)；写了具体方向的行、`key`、`wait` 不读；全部测试退出码 0。
 
-4. **自己截图的命令与粘贴确认框** —— 第 10–13 行
+4. **自己截图的命令与粘贴确认框**（已完成） —— 第 10–13 行
    - 依赖：步骤 2
    - 行为：
      - `tapTextOnALandscapeScreenUsesTheReadOrientation`
@@ -222,7 +222,7 @@ struct ScreenOrientationOption: ParsableArguments {
      - `landscapePastePromptIsAllowed`
      - `screenshotHintSaysCoordinatesAreConverted`
    - 验收：单元测试（识别器与 devicectl 替身给出横屏截图与角度）
-   - 证据：
+   - 证据：`TextCommandTests`、`InputSessionPasteTests`、`ScreenshotCommandTests` 覆盖横屏下 `tap --text`、`find-text` 自动换算、横竖不一致等 1 秒重试一次再报错、横屏确认框读方向后被点掉、新横屏提示与 JSON 的 `orientation`；全部测试退出码 0。
 
 C1. **检查点：真机上不写方向也点得准** —— 依赖：步骤 2–4。**要往真机发输入，实现时先征得用户同意。**
    - 验收：Safari 在 `landscape-left`：`screenshot` 后不带 `--orientation` 点地址栏 → 进入编辑；`landscape-right` 同样；一份脚本里 `orientation landscape-left` / `tap <横屏坐标>` / `orientation portrait` / `tap <竖屏坐标>` 都点中；`tap --text` 在横屏下不带方向点中；最后 `orientation portrait`、`button home`。
@@ -258,3 +258,5 @@ C1. **检查点：真机上不写方向也点得准** —— 依赖：步骤 2�
 | 2026-12-15 | 用户批准，开始实现 | 状态改为 Accepted；可选工序（实现）：每步交给 subagent，照提案跑验收；检查点 C1 的真机输入已获授权 |
 | 2026-12-15 | “现读方向”用 `@TaskLocal` 的 `InputStepContext.readsScreenOrientationFreshly` 传给步骤，不改 `perform(on:)`；`--orientation` 内部存 `.automatic` 或具体名字，平放方向仍在 `validate()` 里拒绝 | 二十来个步骤与测试不用改签名；保留原有报错文字 |
 | 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都小 |
+| 2026-12-15 | 截图与方向的对照与重试放进库（`readTextOnScreenInInterfaceOrientation`），先对照横竖再识别文字；粘贴只在截图横着时才读方向 | 粘贴在库里用不到命令行模块；重试不白做一次识别；竖屏截图不多花 0.3 秒 |
+| 2026-12-15 | 自己截图的命令在 `auto` 下一律现读方向；`find-text` 不再给横屏提示 | 截图本身是现截的，方向也应是现在的；不写方向时已自动换算 |
