@@ -32,7 +32,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.8.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.9.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -40,7 +40,7 @@ Up to 0.3.0 the package was `swift-device-input` and the command `device-input`.
 
 ```text
 device-use devices [--json]
-device-use tap (<x> <y> | --text <text>) [--space pixels|points|normalized] [--orientation portrait|portrait-upside-down|landscape-left|landscape-right]
+device-use tap (<x> <y> | --text <text>) [--space pixels|points|normalized] [--orientation auto|portrait|portrait-upside-down|landscape-left|landscape-right]
 device-use double-tap (<x> <y> | --text <text>)
 device-use long-press (<x> <y> | --text <text>) [--duration <seconds>]
 device-use swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
@@ -66,10 +66,10 @@ device-use run [<script> | -] [--device <id>] [--json]
 
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`. Every one except `devices`, `screenshot` and `run` also takes `--screenshot <path> [--screenshot-delay <seconds>]`.
 
-- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the screen as the screenshot shows it. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too: pass the orientation the device was in, such as `--orientation landscape-left`, and the coordinates are converted to the native portrait orientation. `screenshot` says so when it saves a landscape picture. Every command that takes coordinates, and each such line in a `run` script, takes `--orientation`.
+- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the screen as the screenshot shows it. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too, and coordinates read off it are passed as they are: by default (`--orientation auto`) they are converted to the native portrait orientation in the orientation the device's display reports for the interface. In a `run` script, each coordinate step reads that orientation again just before it acts (about 0.3 seconds), so a script that turns the interface midway stays right. Name an orientation, such as `--orientation landscape-left`, only for coordinates read off an older screenshot taken before the interface turned. Since 0.9.0, coordinates without `--orientation` follow a landscape interface; pass `--orientation portrait` to keep giving native portrait coordinates.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
 - **`touch` moves one or two fingers through keyframes**: `x,y` or `x,y+x,y`, each followed by the seconds until the next keyframe, or for the last one until the fingers lift. `touch 300,900+528,900 0.5 380,900+448,900 0` pinches two fingers in over half a second. Every keyframe places the same number of fingers.
-- **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. It does not change how coordinates are read; `--orientation` on the coordinate commands does.
+- **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. Coordinates follow the interface, not this setting: once the foreground app has turned, they are read in landscape; on the iPhone home screen, which does not turn, they stay portrait.
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running. **`uninstall`** removes an installed app together with its data, without asking for confirmation.
 - **`open-url`** opens a URL with the app registered for its scheme and brings that app to the foreground: a web page, a custom-scheme deep link such as `myapp://orders/42`, or a universal link. Write the URL with its scheme; `open-url apple.com` is a usage error. A deep link reaches a screen inside an app in one command instead of a tap per level.
 - **Text on the screen** is read off a new screenshot with the Mac's Vision framework (Chinese, Japanese, Korean and English by default; `--language` changes the list). `find-text` lists each line with the pixel at its middle and sends no input; `tap --text "Settings"` (also `double-tap`, `long-press`) touches the middle of the one line that reads it; `wait-for-text` waits until a text appears, or with `--gone` until it goes away, 10 seconds by default. Whitespace, letter case and character width are ignored, and a line equal to the text wins over lines that only contain it. No match fails with `textNotFound`, several with `multipleTextsMatched`, and nothing is touched. A reading takes about half a second, but up to about a minute when macOS loads its recognition model: after the Mac starts, and again after a while without recognition. App names under home screen icons do not respond to taps; use `launch` there.
@@ -107,6 +107,10 @@ try await session.doubleTap(at: .pixels(x: 414, y: 896))
 try await session.press(at: .pixels(x: 700, y: 600), forDuration: .milliseconds(500), thenDragTo: .pixels(x: 700, y: 1200))
 try await session.typeKey(.return)
 let screenshot = try await session.screenshot()   // screenshot.pngRepresentation is the PNG
+
+// Locations default to portrait; for a landscape screenshot, give the orientation the interface is in
+let orientation = try await session.screenOrientation   // read from the device's display
+try await session.tap(at: .pixels(x: 896, y: 66, orientation: orientation))
 
 let general = try await session.waitForText("General", timeout: .seconds(5))
 try await session.tap(at: general.location())

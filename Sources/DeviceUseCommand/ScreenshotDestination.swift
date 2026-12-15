@@ -67,23 +67,19 @@ extension Screenshot {
     /// landscape-left for a portrait screenshot, or portrait for a landscape screenshot unless
     /// `allowingPortraitForLandscape`. Locations on the screenshot converted with a disagreeing orientation
     /// would be wrong.
+    ///
+    /// Only a named `--orientation` can disagree: `auto` reads the orientation the screenshot was taken in.
+    /// The message therefore suggests leaving the option out.
     func checkOrientation(_ orientation: ScreenOrientation, allowingPortraitForLandscape: Bool) throws {
         let screenshotIsLandscape = pixelWidth > pixelHeight
-        guard orientation != .portrait else {
-            if screenshotIsLandscape, !allowingPortraitForLandscape {
-                throw DeviceUseError(
-                    .locationOutOfBounds,
-                    "The screenshot is landscape (\(pixelWidth) × \(pixelHeight) pixels); pass --orientation landscape-left or landscape-right.")
-            }
-            return
-        }
         let orientationIsLandscape = orientation == .landscapeLeft || orientation == .landscapeRight
         guard orientationIsLandscape != screenshotIsLandscape else { return }
+        if orientation == .portrait, allowingPortraitForLandscape { return }
         let screenshotShape = screenshotIsLandscape ? "landscape" : "portrait"
         let orientationShape = orientationIsLandscape ? "landscape" : "portrait"
         throw DeviceUseError(
             .locationOutOfBounds,
-            "The screenshot is \(screenshotShape) (\(pixelWidth) × \(pixelHeight) pixels), but --orientation \(orientation) is a \(orientationShape) orientation; pass the orientation the device is in.")
+            "The screenshot is \(screenshotShape) (\(pixelWidth) × \(pixelHeight) pixels), but --orientation \(orientation) is a \(orientationShape) orientation; leave --orientation out, or pass the orientation the interface is in.")
     }
 }
 

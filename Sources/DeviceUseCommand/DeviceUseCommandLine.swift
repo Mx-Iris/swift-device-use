@@ -12,13 +12,14 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
 
             Coordinates are pixels of a full-resolution screenshot (from `device-use screenshot`) \
             unless --space says otherwise, measured from the top-left corner of the screen as the \
-            screenshot shows it. For a screenshot taken in landscape, pass --orientation with the \
-            orientation it was taken in; coordinates are portrait otherwise.
+            screenshot shows it. Coordinates read off a landscape screenshot are converted with the \
+            orientation the device's display reports for the interface; pass --orientation only for a \
+            screenshot taken before the interface turned.
 
             Each command connects to the device on its own, which takes about a second. To send several \
             steps over one connection, put them in a script for `run`.
             """,
-        version: "0.8.0",
+        version: "0.9.0",
         subcommands: [
             DevicesCommand.self,
             TapCommand.self,

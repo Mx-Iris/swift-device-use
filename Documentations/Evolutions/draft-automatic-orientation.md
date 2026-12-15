@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [横屏截图上读的坐标由 device-use 自己换算](draft-landscape-coordinates.md)（本提案把它的显式参数改为默认自动，“自动判断方向”是它的后续项）；[截图找字](draft-screen-text-recognition.md)（`tap --text`、`find-text`、`paste --allow-prompt` 的横屏处理随之改变）
 - **实现分支 / PR**: `feature/automatic-orientation`
-- **配套文档**: 待定 —— 落地时登记实现说明 / 使用指南的链接
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”一节的横屏部分与 `run` 一节、[实现说明](../Internal/CoreDeviceBinding.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -228,18 +228,28 @@ C1. **检查点：真机上不写方向也点得准**（已完成） —— 依�
    - 验收：Safari 在 `landscape-left`：`screenshot` 后不带 `--orientation` 点地址栏 → 进入编辑；`landscape-right` 同样；一份脚本里 `orientation landscape-left` / `tap <横屏坐标>` / `orientation portrait` / `tap <竖屏坐标>` 都点中；`tap --text` 在横屏下不带方向点中；最后 `orientation portrait`、`button home`。
    - 证据：iPhone 11、Safari：`landscape-left` 下不写方向 `tap 896 68` → `Tapped pixel (896.0, 68.0) in landscape-left`，地址栏进入编辑；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中（三张截图都出现完整网址），共 19.7 秒；最后竖屏、回主屏幕。退出地址栏编辑要结束 Safari，Esc 不起作用。
 
-5. **文档、skill 与版本** —— 第 14–19 行
+5. **文档、skill 与版本**（已完成） —— 第 14–19 行
    - 依赖：C1
    - 行为：
      - 使用指南、实现说明、README、skill 写明默认自动与何时写具体方向
      - 两份 `plugin.json` 的 `version` 相同且都升了
      - skill 的 preflight 版本等于 `device-use --version`
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 的命令对照 `--help` 核对过；全部测试退出码 0
-   - 证据：
+   - 证据：`claude-isolated plugin validate` 两条 → 退出码 0；`device-use --version` → 0.9.0，两份 `plugin.json` 都是 0.9.0；`--orientation` 帮助写 `(default: auto)`；写了具体方向却与截图横竖不符时的报错统一为“leave --orientation out, or pass the orientation the interface is in”（断言先改、失败 4 处后转绿）；全部测试退出码 0。
 
 ## 实测结果
 
-实现后填写。
+- 最终验证：`queued-build swift test` → 退出码 0；`claude-isolated plugin validate` 两条都通过。
+- 真机（iPhone 11，iOS 27.2.1，Safari）：横屏左、横屏右、竖屏下不写方向都点中地址栏，脚本中途转屏也跟上，见 C1。
+
+| 操作 | 耗时（秒） |
+|---|---|
+| 读一次显示器方向 | 约 0.3 |
+| 方向字段在转屏命令返回后跟上 | 约 0.6 内 |
+| 截图跟上转屏 | 最长约 1 |
+| C1 的 16 步脚本（含 3 次结束、启动 Safari） | 19.7 |
+
+- 没做的验证：iPad 上的 `rot180`。
 
 ## 后续项
 
@@ -260,3 +270,4 @@ C1. **检查点：真机上不写方向也点得准**（已完成） —— 依�
 | 2026-12-15 | 第 1、2 步交给同一个实现者 | 两步都小 |
 | 2026-12-15 | 截图与方向的对照与重试放进库（`readTextOnScreenInInterfaceOrientation`），先对照横竖再识别文字；粘贴只在截图横着时才读方向 | 粘贴在库里用不到命令行模块；重试不白做一次识别；竖屏截图不多花 0.3 秒 |
 | 2026-12-15 | 自己截图的命令在 `auto` 下一律现读方向；`find-text` 不再给横屏提示 | 截图本身是现截的，方向也应是现在的；不写方向时已自动换算 |
+| 2026-12-15 | 根命令与 `orientation` 子命令的帮助、`checkOrientation` 的报错一并改为“不写方向或写界面当前的方向” | 原文还要求横屏时带 `--orientation`，与默认自动矛盾 |

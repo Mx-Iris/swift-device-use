@@ -1,6 +1,6 @@
 # DeviceUse：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)；文字识别、粘贴确认框与恢复剪贴板见[截图找字](../Evolutions/draft-screen-text-recognition.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)；文字识别、粘贴确认框与恢复剪贴板见[截图找字](../Evolutions/draft-screen-text-recognition.md)；命令行按界面方向自动换算坐标见[自动判断界面方向](../Evolutions/draft-automatic-orientation.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -72,6 +72,12 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 **方向走 `devicectl device orientation`。**
 同一次探针里，CoreDeviceService 列出真机的开发者磁盘映像提供 `com.apple.coredevice.feature.remote.devicecontrol.orientation`。逆向时以为它只在模拟器插件里，实测 `orientation set` 在 iPhone 11 上 0.29 秒生效，`get` 读回设置的值（读到的是设置的方向，不是传感器的方向）。所以 `DeviceOrientation` 的原始值直接用 `devicectl` 的方向名。
 
+**换算坐标用的界面方向取显示器的 `currentOrientation`，不取设备方向。**
+`devicectl device info displays` 的主显示器有 `currentOrientation`（`rot0`、`rot90`、`rot180`、`rot270`），会话建立时 `ScreenGeometry.init?(_:)` 已经把它解析成 `rotationFromNativeOrientation`。它跟着界面转：横屏坐标的真机核实里，Safari 在 `landscape-left` 时为 `rot270`、`landscape-right` 时为 `rot90`，设回竖屏为 `rot0`；主屏幕上设 `landscape-left` 仍是 `rot0`、截图也是竖的。同一份输出里的设备方向字段（`currentDeviceOrientation`、`currentDeviceNonFlatOrientation`）跟着设备转，App 不转时与界面不一致，平放时是 `faceUp`，不能用。`ScreenOrientation.init?(rotationFromNativeOrientation:)` 做对应：0 → `portrait`、90 → `landscapeRight`、270 → `landscapeLeft`（真机核实），180 → `portraitUpsideDown`（按几何推得，没有 iPad 核实），其他角度为 `nil`。`InputSession.screenOrientationAtStart` 用会话建立时的值（不认识的角度退回 `.portrait`），`screenOrientation` 每次重读（约 0.3 秒，不认识的角度抛 `devicectlFailed`）。`ScreenLocation` 仍是显式方向、默认 `.portrait`：它是纯值，构造时没有会话，自动判断只在命令行做。
+
+**字段比截图先跟上转屏，所以自己截图的命令要对照横竖。**
+提案前期的小实验（iPhone 11，iOS 27.2.1，前台 Safari）：`devicectl device orientation set` 返回后约 0.6 秒的第一次读取，`currentOrientation` 已是目标值且此后稳定；截图要慢一些，切回竖屏后立刻截的图仍是 1792 × 828，约 1 秒时截的都已跟上。因此 `InputSession.readTextOnScreenInInterfaceOrientation(languages:)`（`package` 级，`tap --text`、`find-text` 与粘贴确认框共用）先截图、再读方向，横竖对不上就在会话时钟上等 1 秒（`interfaceTurnRetryDelay`）重截、重读一次，仍对不上抛 `locationOutOfBounds`（“The interface is turning …”）；先对照再识别，重试不白做一次识别。坐标命令不截图，单条命令直接用 `screenOrientationAtStart`；`run` 经 `@TaskLocal` 的 `InputStepContext.readsScreenOrientationFreshly` 让每个 `auto` 坐标步骤在执行前读 `screenOrientation`，`perform(on:)` 的签名不变。
+
 **文字识别用 Vision 的 `RecognizeTextRequest`，`.accurate`，中文在前。**
 `VisionTextRecognizer` 是识别的唯一实现，默认语言顺序 `zh-Hans, zh-Hant, ja-JP, ko-KR, en-US`（`TextRecognitionLanguages.standard`）。提案阶段拿真机截图做的小实验定下这几条：英文排在前面时中文几乎认不出；开自动语言检测会把中英混排认错；`.fast` 级别几乎认不出界面上的字。Vision 给的框是图片的比例，用原图尺寸换算回像素（`toImageCoordinates(_:origin: .upperLeft)`），所以放大与否不影响坐标。结果按阅读顺序排（`sortedInReadingOrder()`）：两行中心的垂直距离小于较矮那行高度的一半就算同一行、按 x 排，否则按 y 排。
 
@@ -85,7 +91,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 `TextRecognizing` 是包内协议，`InputSession` 的包内初始化器收下它，默认 `VisionTextRecognizer()`；测试用 `RecordingTextRecognizer` 按调用次序返回预设的行。Vision 本身只在 `TextRecognitionTests` 里用 CoreText 现画的中英文图片测，不提交真机截图。`InputSession.readTextOnScreen(languages:)` 是 `package` 级的“截图加识别结果”：`find-text` 与 `tap --text` 都要同时拿到截图（保存、判断横屏、换算）和识别结果，公开 API 因此不必扩大。
 
 **粘贴确认框靠 `dtpasteboardd` 认，按钮按整行匹配。**
-确认框的标题在各种语言里都含写入方的名字 `dtpasteboardd`，所以有一行含它就认为框在；允许按钮按已知的五种写法（英、简中、繁中、日、韩）整行匹配，因为每种语言的“不允许粘贴”都包含“允许粘贴”。截图是横屏、或多行都是按钮文字时报错且什么都不点：库拿不到界面方向，按竖屏换算会点错。看到确认框之后的失败说明都以 “The text was written to the pasteboard and Command-V was sent” 开头，防止调用方重复粘贴。
+确认框的标题在各种语言里都含写入方的名字 `dtpasteboardd`，所以有一行含它就认为框在；允许按钮按已知的五种写法（英、简中、繁中、日、韩）整行匹配，因为每种语言的“不允许粘贴”都包含“允许粘贴”。截图是横屏时照上文的对照与重试读界面方向，按它换算“允许”的位置再点；竖屏截图不读方向，不多花 0.3 秒。多行都是按钮文字、或转屏中 1 秒后仍对不上时报错且什么都不点。看到确认框之后的失败说明都以 “The text was written to the pasteboard and Command-V was sent” 开头，防止调用方重复粘贴。
 
 **恢复剪贴板走 `devicectl device pasteboard transfer`，不加私有接口。**
 提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错与 Task 取消时都会释放；命令行进程被 Ctrl-C 直接杀掉时 `defer` 不执行，那个专用剪贴板会留在 Mac 的剪贴板服务里直到注销，设备剪贴板里留着粘贴的文字。粘贴的文字本身含 `dtpasteboardd` 时，它也会出现在屏幕上，这时还要看到“允许”按钮那一行才算有确认框。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容；同样的原因，恢复时第一次读屏没看到框，就再等 0.5 秒读第二次，两次都没有才写回（只带 `.allowingPrompt` 时仍只读一次）。写入剪贴板或发 Command-V 失败时文字没有粘出去，先用存档写回再抛出原错误码，说明写明剪贴板是否已恢复。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
@@ -126,12 +132,12 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 核心算法与数据流
 
-`InputSession` 把每个动作交给纯计算的规划器（`GesturePlanner`、`KeystrokePlanner`）得到带偏移时间的事件表，再按偏移依次 sleep 和发送，最后 barrier 加等待。时钟可注入，测试用 `ImmediateClock` 让 sleep 立即返回并记录时间。触摸坐标统一为原生竖屏方向的 0–1 比例，与 CoreDevice / `dtuhidd` 的约定一致。`ScreenLocation` 带着读坐标的截图方向（`ScreenOrientation`），`ScreenGeometry.normalizedPoint(for:)` 是换算的唯一位置：先按那个方向的截图尺寸（横屏时宽高互换）归一化并检查越界，再转成原生竖屏比例，`landscapeLeft` 为 (1 − v, u)、`landscapeRight` 为 (v, 1 − u)、`portraitUpsideDown` 为 (1 − u, 1 − v)。命令行的 `--orientation` 在 `CoordinateFrameOptions` 里转成 `ScreenOrientation`，`face-up` / `face-down` 在连接设备之前报用法错误。旋转按屏幕宽高比换算纵向偏移，让两指在像素空间里走圆周。
+`InputSession` 把每个动作交给纯计算的规划器（`GesturePlanner`、`KeystrokePlanner`）得到带偏移时间的事件表，再按偏移依次 sleep 和发送，最后 barrier 加等待。时钟可注入，测试用 `ImmediateClock` 让 sleep 立即返回并记录时间。触摸坐标统一为原生竖屏方向的 0–1 比例，与 CoreDevice / `dtuhidd` 的约定一致。`ScreenLocation` 带着读坐标的截图方向（`ScreenOrientation`），`ScreenGeometry.normalizedPoint(for:)` 是换算的唯一位置：先按那个方向的截图尺寸（横屏时宽高互换）归一化并检查越界，再转成原生竖屏比例，`landscapeLeft` 为 (1 − v, u)、`landscapeRight` 为 (v, 1 − u)、`portraitUpsideDown` 为 (1 − u, 1 − v)。命令行的 `--orientation` 先解析成 `CoordinateOrientation`（`.automatic` 或 `.fixed(ScreenOrientation)`，默认 `auto`），在 `perform(on:)` 里才按会话定下 `ScreenOrientation`（`ScreenOrientationOption.resolved(on:freshly:)`）；`face-up` / `face-down` 在 `validate()` 里、连接设备之前报用法错误。旋转按屏幕宽高比换算纵向偏移，让两指在像素空间里走圆周。
 
 ## 与提案的差异
 
 - `InputTransport`、`CoreDeviceInputTransport`、`DeviceUseError` 提前到第 1 步落地：骨架需要一个真正引用 CoreDevice 的文件来验证编译、链接与运行时加载。
-- `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）。横屏坐标提案后来另加了 `ScreenOrientation`，表示调用方读坐标的截图方向；`rotationFromNativeOrientation` 仍不参与换算（见后续工作的“自动判断方向”）。
+- `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）。横屏坐标提案后来另加了 `ScreenOrientation`，表示调用方读坐标的截图方向；自动判断界面方向的提案起，`ScreenGeometry.screenOrientation` 由 `rotationFromNativeOrientation` 得到，命令行用它作 `--orientation auto` 的方向（见上文“换算坐标用的界面方向取显示器的 `currentOrientation`”）。
 - `KeyModifierFlags` 去掉了 `capsLock`：它是切换键，不是按住生效的修饰键。
 - 核对脚本读独立的符号清单 `Frameworks/CoreDeviceRequiredSymbols.txt`，而不是接口里逐条注释。
 - 命令行入口文件叫 `DeviceUseCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
@@ -150,10 +156,12 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 横屏坐标（2026-12-15）：全部 163 个单元测试通过，新增四个方向、三种单位的换算与越界，`--orientation` 的解析、拒收平放与脚本行，横屏截图的提示与 JSON 的 `landscape`，以及插件两份清单与文档里最低版本号的一致性。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari 核实 `landscape-left`、`landscape-right`：截图 1792 × 828 并打印横屏提示，从截图读的坐标带 `--orientation` 点中地址栏。`portrait-upside-down` 没有可用的 iPad，未核实。
 
 - 截图找字（2026-12-15）：`swift test` 全部通过，新增识别（现画的中英文图片、坐标、放大、排序、匹配）、会话里的找字与等待、`find-text`、`tap --text`、`wait-for-text`、粘贴确认框与恢复剪贴板的测试，以及 skill 错误表覆盖每个错误码的检查。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在，“设置”在 (126, 1117)；设置 App 里 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 的脚本 6.9 秒跑完。Safari 地址栏里 `paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框，之后剪贴板读回原来的标记文字、类型不变；只写 `--restore-pasteboard` 时确认框还在、不恢复。
+- 自动判断界面方向（2026-12-15）：`swift test` 全部通过，新增角度与方向的对应、两种读取方向的方式、`--orientation auto` 的解析与默认、脚本在两步之间转屏、自己截图的命令横竖对照与重试、横屏确认框被点掉、新横屏提示与 `screenshot --json` 的 `orientation`。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari：`landscape-left` 下不写方向的 `tap 896 68` 点中地址栏；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中，整份 19.7 秒。
 
 ## 已知降级
 
-- 横屏：方向要调用方用 `--orientation` / `orientation:` 给出；不给就按竖屏解释，给错一侧会点到关于屏幕中心对称的位置，都不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向，不改变坐标怎么解释。
+- 横屏：命令行不写 `--orientation` 时按显示器报告的界面方向换算；坐标来自界面转向之前的旧截图时仍要调用方写那张图的方向，写错一侧会点到关于屏幕中心对称的位置，不报错。库的 `orientation:` 不自动判断、默认 `.portrait`。`portrait-upside-down` 的换算与 `rot180` 的对应没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向；跟着转的 App 转过去后，坐标才按新方向换算。
+- 方向每读一次约 0.3 秒：`run` 里每个 `auto` 坐标步骤、`tap --text` 与 `find-text`（`auto` 时）各多这么多；转屏后约 1 秒内截图可能还没跟上字段，自己截图的命令等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`。坐标命令不对照截图：界面刚转完就用旧截图上的坐标，会按新方向换算。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
 - 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后 0.5 秒读一次屏，更晚弹出的框会被当作没有；带 `.restoringPasteboard` 时没看到框会再隔 0.5 秒读第二次，晚于第二次读屏才弹出的框仍会漏判，这时剪贴板已写回，点“允许”会粘进原来的内容。
 - 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
@@ -163,7 +171,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 后续工作
 
-- 自动判断方向（`--orientation auto`，或改成默认）：横屏核实时测到 `devicectl device info displays` 的显示器 `currentOrientation` 跟着界面转——Safari 在 `landscape-left` 时为 `rot270`、`landscape-right` 时为 `rot90`，设回竖屏为 `rot0`；主屏幕上设 `landscape-left` 仍是 `rot0`、截图也是竖的。设备方向字段（`currentDeviceOrientation`、`currentDeviceNonFlatOrientation`）跟着设备转，App 不转时与界面不一致，平放时是 `faceUp`，不能用。会话建立时已经读了 `currentOrientation`（存进 `rotationFromNativeOrientation`），据此判断不增加耗时；另写提案。
+- 在 iPad 上核实 `rot180` 与 `portrait-upside-down` 的换算：手边有 iPad 时补做。
 - 读界面：XCTest 远程自动化走不通（见上文），可行的路是设备上的 UI 测试 runner App（由 `xcodebuild test-without-building` 启动），或核实无障碍审计通道对非 Xcode 进程开放到什么程度；各写一份提案。
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。

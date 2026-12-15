@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)、[截图找字](../Evolutions/draft-screen-text-recognition.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/draft-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/draft-open-url-and-uninstall.md)、[截图找字](../Evolutions/draft-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/draft-automatic-orientation.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -29,8 +29,11 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 ## 调用方必须遵守的契约
 
-**坐标按截图上看到的方向量，横屏要说明方向。**
-`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在截图的左上角。竖屏截图上读的坐标直接用；横屏截图上读的坐标要带上截图时设备的方向（命令行 `--orientation landscape-left`，库里 `orientation: .landscapeLeft`），由 device-use 换算成原生竖屏再发。方向不会自动判断：不带就按竖屏解释，会点错位置而不报错，见下文“横屏截图上的坐标带 `--orientation`”。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
+**坐标按截图上看到的方向量；命令行按界面当前的方向换算，库要调用方给出方向。**
+`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在截图的左上角。截图上怎么看到就怎么读，由 device-use 换算成原生竖屏再发。命令行不写 `--orientation` 时（默认值 `auto`）按设备显示器报告的界面方向换算，横屏截图上读的坐标照原样传即可；只有坐标来自界面转向之前截的旧图时，才写那张图的方向（如 `--orientation landscape-left`）。库里的 `ScreenLocation` 不自动判断，默认 `.portrait`，横屏要写 `orientation: .landscapeLeft`，或先读 `session.screenOrientation` 再传进去。写了与实际不符的方向会点错位置而不报错，见下文“横屏截图上的坐标自动换算”。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
+
+**0.9.0 起，横屏时不写方向的坐标按横屏截图解释。**
+以前不写 `--orientation` 一律按竖屏解释；现在界面横屏时按横屏解释，竖屏界面下行为不变。照旧传竖屏坐标的脚本（比如照 0.4.0 及以前的说明自己换算过的）要写 `--orientation portrait`。
 
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
@@ -38,7 +41,9 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **粘贴可能先弹出系统的粘贴确认框，带 `--allow-prompt` 就自动点掉。**
 `paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在（粘贴的文字本身含这个词时，还要看到“允许粘贴”那一行；屏幕上碰巧另有这个词时会被当成确认框，带恢复时就不恢复剪贴板），再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
 
-确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，截图是横屏报 `locationOutOfBounds`（库拿不到界面方向，按竖屏换算会点错）。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
+横屏下也能点掉：截图是横的时，先读一次显示器报告的界面方向（约 0.3 秒），按它换算“允许粘贴”的位置；截图与方向横竖对不上（界面正在转）就等 1 秒重截、重读一次。
+
+确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，界面转向中、1 秒后截图仍与方向对不上报 `locationOutOfBounds`。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
 
 **要保住设备剪贴板就带 `--restore-pasteboard`。**
 写入之前先用 `devicectl device pasteboard transfer from --data-policy all-resolved` 把设备剪贴板的全部项目与类型存到 Mac 上一个专用名字的剪贴板（`com.mxiris.device-use.saved-pasteboard.<UUID>`，不碰 Mac 自己的剪贴板）；粘贴后照 `--allow-prompt` 的办法认确认框，第一次没看到就再等 0.5 秒读第二次（框晚一点弹出时，写回的旧内容会在点“允许”后被粘进去），两次都没有才算没有框：没有框，或框已经被点掉，就等 0.3 秒（让 App 先读到粘贴的文字）再 `transfer to` 写回，输出加上 `and restored the pasteboard`、`pasteOutcome` 多一个 `pasteboardRestored`；最后不论成败都释放那个 Mac 剪贴板。**框还在（没写 `--allow-prompt`）就不恢复**：App 还没读剪贴板，这时写回会让它粘进旧内容。输出是 `Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard`，设备剪贴板里留着粘贴的文字。两个选项一起用最省事：`paste "你好" --allow-prompt --restore-pasteboard`。写入剪贴板或发 Command-V 失败时文字没有粘出去，会先把存档写回再报错（错误码不变，说明写“Nothing was pasted, and the device pasteboard was restored”；写回也失败时说明剪贴板里可能是要粘贴的文字）。存档、读屏、写回任何一步失败，说明里都写明粘贴做到哪一步、剪贴板此刻是什么。
@@ -73,24 +78,30 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
 
-**横屏截图上的坐标带 `--orientation`。**
-前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键）。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。从这张图上照原样读坐标，再带上设备当时的方向：
+**横屏截图上的坐标自动换算。**
+前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。从这张图上照原样读坐标、照原样传：不写 `--orientation` 时（默认 `auto`），device-use 按设备显示器报告的界面方向把它换算成原生竖屏。
 
 ```sh
 device-use orientation landscape-left                  # 前台 App 转成横屏
 device-use screenshot /tmp/screen.png                  # 1792 × 828，带横屏提示
-device-use tap 896 66 --orientation landscape-left     # Tapped pixel (896.0, 66.0) in landscape-left
+device-use tap 896 66                                  # Tapped pixel (896.0, 66.0) in landscape-left
 ```
 
 ```swift
-try await session.tap(at: .pixels(x: 896, y: 66, orientation: .landscapeLeft))
+let orientation = try await session.screenOrientation  // .landscapeLeft
+try await session.tap(at: .pixels(x: 896, y: 66, orientation: orientation))
 ```
 
-- 带坐标的八个命令（`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`）都有 `--orientation`，`run` 脚本里的这些行也能写。取值是 `portrait`（默认）、`portrait-upside-down`、`landscape-left`、`landscape-right`，与 `orientation` 子命令的名字相同，`landscape-left` 是顶边朝左。库里是 `ScreenLocation` 三个工厂方法的 `orientation:` 参数，类型 `ScreenOrientation`，默认 `.portrait`。
-- `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出。设备平放时 `orientation` 读到的是 `face up`；需要横屏时自己设一个方向，就知道该传哪个。
-- 以截图为准，不以设的方向为准：不随设备转的 App 与 iPhone 桌面，设了 `landscape-left` 截图照样是竖的，这时不带 `--orientation`。唯一的例外是 iPad 倒置（`portrait-upside-down`）且 App 跟着转：截图看起来是竖的，坐标却转了半圈，要带 `--orientation portrait-upside-down`。
+屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键），另有 `orientation`，是截图时界面的方向（`portrait`、`landscape-left` 这类名字，只有 `screenshot` 命令给出）。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。
+
+- 方向从哪来：`devicectl device info displays` 里主显示器的 `currentOrientation`（`rot0`、`rot90`、`rot180`、`rot270`），它跟着界面转，而不是跟着设备转：不随设备转的 App 与 iPhone 桌面在设备横放时仍是 `rot0`，截图也是竖的，坐标照竖屏解释，不用管设的是什么方向。iPad 倒置且 App 跟着转时截图看起来是竖的、坐标却转了半圈，`rot180` 也会照 `portrait-upside-down` 换算（按几何推得，没有在 iPad 上核实）。
+- 单条命令用会话建立时读到的方向，不多花时间。`run` 脚本里每个用自动方向的坐标步骤执行前都重读一次（约 0.3 秒），脚本中途转屏（启动横屏 App、播放视频）也按当时的方向换算，见下文 `run`。
+- **什么时候写具体方向**：坐标来自界面转向之前截的旧图（比如截完图后界面又转回竖屏），写那张图的方向：`portrait`、`portrait-upside-down`、`landscape-left`（顶边朝左）、`landscape-right`（顶边朝右），与 `orientation` 子命令的名字相同；写了就以写的为准、不读显示器。要传原生竖屏坐标时写 `--orientation portrait`。带坐标的八个命令（`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`）都有这个选项，`run` 脚本里的这些行也能写。
+- `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出。
+- 库里是 `ScreenLocation` 三个工厂方法的 `orientation:` 参数，类型 `ScreenOrientation`，默认 `.portrait`，不自动判断（它是纯值，构造时没有会话）。要按界面方向换算时读 `session.screenOrientation`（每次都问设备，约 0.3 秒）或 `session.screenOrientationAtStart`（会话建立时的值，不耗时）再传进去。
 - 越界按截图那个方向的尺寸判断，横屏时 iPhone 11 上 x 到 1792、y 到 828，错误里写明方向：`pixel (2000.0, 100.0) in landscape-left is outside the 1792 × 828 pixel screen as turned in landscape-left.` `--space points` 时 point 也在转过的屏幕里量；`--space normalized` 时取横屏截图上的比例。
-- 传错一侧（`landscape-left` 与 `landscape-right` 互换）会点到关于屏幕中心对称的位置，不报错。
+- 输出在非竖屏时带上方向，方向来自自动判断时也一样：`Tapped pixel (896.0, 66.0) in landscape-left`。
+- 写了具体方向却写错一侧（`landscape-left` 与 `landscape-right` 互换）会点到关于屏幕中心对称的位置，不报错。
 
 换算的原理：设竖屏尺寸为 W × H（iPhone 11 是 828 × 1792），横屏截图上的点 (X, Y) 对应的原生竖屏坐标是
 
@@ -100,7 +111,9 @@ try await session.tap(at: .pixels(x: 896, y: 66, orientation: .landscapeLeft))
 | `landscape-right`（顶边在右、底边在左） | (Y, H − X) | 已核实 |
 | `portrait-upside-down`（iPad） | (W − X, H − Y) | 未核实：没有可用的 iPad |
 
-这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 逐个方向核实：设 `landscape-left` 后截图为 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 下同样点中地址栏。
+这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 逐个方向核实：设 `landscape-left` 后截图为 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 下同样点中地址栏。改成默认自动之后，不写方向的 `tap 896 68` 在 `landscape-left` 下同样点中地址栏，见文末“如何验证的”。
+
+显示器方向与设备方向的对应：`rot0` → `portrait`，`rot90` → `landscape-right`，`rot270` → `landscape-left`（真机核实），`rot180` → `portrait-upside-down`（推测）。
 
 ## 发完输入顺手截图：`--screenshot`
 
@@ -120,7 +133,7 @@ device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 每个动作返回时输入已经送达，但 App 的反应未必完成（见上文契约）。0.5 秒按 UIKit 导航推入、键盘弹出这类动画的时长定；启动 App、搜索、网页加载这类要等网络或磁盘的，加大 `--screenshot-delay`，或者截出来还是旧画面时再单独 `screenshot` 一次。不会等界面“静止”再截。
 
 **输出在原来那句后面接一句。**
-人读输出见上面的例子；截到横屏图时同样追加横屏提示（见上文“横屏截图上的坐标带 `--orientation`”）。`--json` 的 `data` 多一个 `screenshot: {path, pixelHeight, pixelWidth}` 和顶层的 `landscape`；没要截图时这两个键都不出现，输出与以前一字不差。
+人读输出见上面的例子；截到横屏图时同样追加横屏提示（见上文“横屏截图上的坐标自动换算”）。`--json` 的 `data` 多一个 `screenshot: {path, pixelHeight, pixelWidth}` 和顶层的 `landscape`；没要截图时这两个键都不出现，输出与以前一字不差。
 
 **动作成功、截图失败时，明说输入已经送达。**
 退出码 1，标准错误上先说动作做了什么：`Error: Tapped pixel (509.0, 818.0), but the screenshot failed: <原因>`；`--json` 的错误对象多一个 `inputDelivered: true`，`code` 取截图那一步的错误码（通常是 `devicectlFailed`）。调用方据此**不要重做这个动作**，单独 `screenshot` 一次再接着走。动作本身失败时不截图，输出与不带 `--screenshot` 时相同，没有 `inputDelivered`。
@@ -168,8 +181,10 @@ let lines = try await session.screenshot().recognizedText()   // [RecognizedText
 **`wait-for-text <text>` 等文字出现，`--gone` 等它消失。**
 每隔 0.25 秒“截图 → 识别”一次，默认最多 10 秒（`--timeout <seconds>`，0 表示只读一次）。等到时输出用了多久，出现时还给出位置；超时报 `textNotFound`（`--gone` 时说明文字仍在）。出现时命中多行立刻报 `multipleTextsMatched`，再等也不会变成唯一；`--gone` 时多行命中算作仍在。**不论超时多短都至少完整读一次**，所以识别模型的冷启动不会让它还没读就超时。它是脚本步骤，`run` 里用它代替猜 `wait` 的秒数。
 
-**横屏：`tap --text`、`find-text` 带 `--orientation`。**
-文字的位置是截图上的像素，横屏截图要说明方向才能换算。`tap --text` 截到横屏图却没写 `--orientation` 时报 `locationOutOfBounds`、什么都不点，说明里提示补上；写了就照“横屏截图上的坐标带 `--orientation`”的规则换算。`find-text` 不写方向时照截图像素列出、附横屏提示，写了则每行多一个原生竖屏的像素（`--json` 里是 `portraitCenterX`、`portraitCenterY`）。两者在 `--orientation` 与截图横竖不一致时都报 `locationOutOfBounds`。`wait-for-text` 只报告不点击，没有 `--orientation`，位置是截图像素。
+**横屏：`tap --text`、`find-text` 自动换算。**
+文字的位置是截图上的像素，按界面方向换算成原生竖屏。这两个命令自己截图，不写 `--orientation` 时（单条命令和脚本里都一样）截图之后读一次显示器报告的方向（约 0.3 秒），与截图的横竖对照：对得上就按它换算；对不上（界面正在转，截图比方向字段晚约 1 秒跟上）就等 1 秒重新截图、重读一次，仍对不上报 `locationOutOfBounds`：`The interface is turning (the screenshot is 1792 × 828 but the display reports portrait); try again.`，什么都不点，稍后重试即可。`find-text` 在截图不是竖屏时每行多一个原生竖屏的像素（人读输出里是 `portrait pixel (702, 1665)`，`--json` 里是 `portraitCenterX`、`portraitCenterY`），不再附横屏提示。
+
+写了具体方向就以写的为准、不读显示器；方向与截图横竖不一致时两者都报 `locationOutOfBounds`：`The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-left is a landscape orientation; leave --orientation out, or pass the orientation the interface is in.`。例外是 `find-text --orientation portrait` 配横屏截图：照截图像素列出、不报错。`wait-for-text` 只报告不点击，没有 `--orientation`，位置是截图像素。
 
 **主屏幕上的 App 名字点了没反应。**
 主屏幕图标下面的名字只是标签，不是可点的控件：`tap --text 设置` 点中了“设置”二字，设置却没有打开。主屏幕上用 `launch <bundle-id>` 打开 App，或用 `find-text` 读出名字的位置后点它上方的图标。App 里的按钮、列表行、标签页、链接上的文字都能点。
@@ -197,7 +212,7 @@ try await session.setOrientation(.landscapeLeft)
 ```
 
 **设置的是设备报告的方向，不是坐标系。**
-`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。设备报告什么方向都不改变坐标怎么解释：横屏截图上读的坐标靠坐标命令的 `--orientation` 说明方向，见上文“横屏截图上的坐标带 `--orientation`”。
+`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。坐标怎么换算看的是界面的方向（显示器报告的 `currentOrientation`），不是这里设置的设备方向：App 跟着转了，坐标就按横屏换算；桌面这类不转的界面仍按竖屏，见上文“横屏截图上的坐标自动换算”。
 
 **取值用连字符**：`portrait`、`portrait-upside-down`、`landscape-left`、`landscape-right`、`face-up`、`face-down`；库里是 `DeviceOrientation` 的同名 case（`landscapeLeft` 等），与 `devicectl` 的写法相同。不带参数时只读不改。
 
@@ -346,6 +361,18 @@ EOF
 **每一步返回时输入已经送达，但界面未必已经变好。**
 和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己等，有文字可等时用 `wait-for-text`，否则写 `wait`。脚本没有条件判断：`wait-for-text`、`tap --text` 能等界面、点屏幕上有的字，但某一步失败整份脚本就停。要看结果才能决定下一步时（可能弹也可能不弹的对话框、事先不知道内容的列表），把脚本分成几段，每段最后一行带 `--screenshot`。脚本里的 `paste` 带上 `--allow-prompt`；不带时放在最后一行。
 
+**脚本中途转屏，坐标按当时的方向换算。**
+整份脚本共用一个会话，界面可能在两步之间转向（`orientation landscape-left`、启动横屏 App、播放视频）。所以每个不写 `--orientation` 的坐标步骤执行前都重读一次显示器的方向，每步多约 0.3 秒；写了具体方向的行、不带坐标的步骤（`key`、`wait`、`launch` 等）不读。`tap --text`、`find-text` 与单条命令一样在截图后读方向。要省这 0.3 秒，就在确定方向的行上写具体方向。
+
+```sh
+device-use run --device "Lab iPhone" <<'EOF'
+orientation landscape-left
+tap 896 68                  # landscape-left, read before this line
+orientation portrait
+tap 411 1680                # portrait again
+EOF
+```
+
 **`--json` 在结束时输出一个信封。**
 成功：`{"data": {"device": …, "steps": [{"action", "detail", "line"}, …]}, "ok": true}`，带了 `--screenshot` 的步骤多一个 `screenshot: {path, pixelHeight, pixelWidth}`，人读输出那一行也接上 `Saved the screenshot …`（脚本里不加横屏提示，也没有 `landscape`）。某一步失败：`{"error": {"code", "completedSteps", "line", "message"}, "ok": false}`，`line` 是失败的那一行，`completedSteps` 是之前完成的步数。连接失败时没有这两个键，与单条命令相同。
 
@@ -363,6 +390,7 @@ EOF
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
+- 读界面方向的耗时：每次 `devicectl device info displays` 约 0.3 秒。单条坐标命令用会话建立时读到的值，不多花；`run` 里每个自动方向的坐标步骤、`tap --text` 与 `find-text`（不写方向时）各读一次，转屏中重试时再加 1 秒等待和一次截图、一次读取；`paste --allow-prompt` 只在截图是横的时才读。
 - 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 多读一次屏，带 `--restore-pasteboard` 时没看到确认框还要隔 0.5 秒再读一次；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
 - 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
@@ -370,7 +398,8 @@ EOF
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
-- 坐标的方向要调用方用 `--orientation` 给出，不自动判断界面方向；传错不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。
+- 命令行按显示器报告的界面方向换算坐标；坐标来自界面转向之前的旧截图时，要调用方自己写那张图的方向，写错不报错。库的 `ScreenLocation` 不自动判断。`portrait-upside-down` 的换算与 `rot180` 的对应都没有在 iPad 上核实。
+- 转屏后约 1 秒内，截图可能还没跟上显示器的方向：`tap --text`、`find-text`、`paste --allow-prompt` 会等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`；坐标命令不截图、不对照，界面刚转完就用旧截图上的坐标会按新方向换算。
 - `install` 还没有在真机上装过 App 来核实；`uninstall` 也还没有在真机上卸载过 App，删除这一步是按 `devicectl` 的帮助写的（没装时报 `applicationNotFound` 已在真机上核实）；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 截图找字只认文字，找不到图标；主屏幕图标下的 App 名字点了没反应，要用 `launch` 或点图标。多处命中时没有按序号挑选的选项，改用更长的文字或坐标。
@@ -389,6 +418,9 @@ EOF
 - 真机测试 `Tests/DeviceUseTests/OnDeviceTests.swift`：设置 `DEVICE_USE_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
 - 横屏坐标在 iPhone 11 的 Safari 里核实了 `landscape-left` 与 `landscape-right`：从横屏截图读的坐标带 `--orientation` 点中地址栏（见上文换算的原理）。
+- 自动判断界面方向：`ScreenLocationTests`、`InputSessionScreenTests` 核对四个角度与方向的对应、其他角度没有方向、会话建立时的值不调 `devicectl`、每次读取都问 `devicectl`；`CommandLineParsingTests`、`InputStepTests` 核对 `--orientation` 默认 `auto`、具体方向优先、平放仍是用法错误，会话报 `rot270` 时 `tap 896 66` 落在原生竖屏 (762, 896)；`ScriptRunnerTests` 核对脚本在两步之间把角度从 0 改成 270 时第二步按横屏换算，写了具体方向的行与 `key`、`wait` 不读；`TextCommandTests`、`InputSessionPasteTests`、`ScreenshotCommandTests` 核对横屏下 `tap --text`、`find-text` 自动换算，横竖对不上时等 1 秒重试一次再报错，横屏确认框读方向后被点掉，新横屏提示与 JSON 的 `orientation`。
+- 2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 核实自动方向：`landscape-left` 下不写方向的 `tap 896 68` 输出 `Tapped pixel (896.0, 68.0) in landscape-left`，地址栏进入编辑；一份 16 步的脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中（三张截图里都出现完整网址），整份脚本 19.7 秒；最后设回竖屏、回到主屏幕。地址栏进入编辑后按 Esc 退不出来，要结束 Safari。
+- 提案前期的小实验（同一台 iPhone 11）：`devicectl device orientation set` 返回后约 0.6 秒的第一次读取，显示器的 `currentOrientation` 已是目标值（`landscapeLeft` → `rot270`、`landscapeRight` → `rot90`、`portrait` → `rot0`）；截图比它慢，切回竖屏后立刻截的图仍是 1792 × 828，约 1 秒时截的都已跟上。每读一次约 0.3 秒。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
 - `open-url` 在 iOS 27.2.1 的 iPhone 11 上核实：`open-url https://www.apple.com/cn/` 带 `--screenshot --screenshot-delay 2`，截图里 Safari 打开了 apple.com.cn；`open-url maps://` 把地图带到前台；`open-url nosuchscheme://x` 退出码 1、报 `devicectlFailed` 并带上 devicectl 的原文。`uninstall com.example.not-installed` 退出码 1、报 `applicationNotFound`。单元测试覆盖两者传给 `devicectl` 的参数、没装、失败透传、URL 的 scheme 校验与脚本步骤。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
@@ -401,7 +433,8 @@ EOF
 
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
 - [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
-- [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：为什么方向由调用方显式给出、不自动判断
+- [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：换算怎么定的，以及当初为什么先让调用方显式给出方向
+- [自动判断界面方向的提案](../Evolutions/draft-automatic-orientation.md)：为什么方向取显示器的 `currentOrientation` 而不是设备方向、脚本里为什么每步重读、转屏中为什么等 1 秒重试、库为什么仍要显式方向
 - [顺手截图的提案](../Evolutions/draft-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
 - [打开 URL 与卸载的提案](../Evolutions/draft-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
 - [截图找字的提案](../Evolutions/draft-screen-text-recognition.md)：为什么用 Vision、默认语言顺序与放大怎么定的、多处命中为什么报错、恢复剪贴板为什么走 `devicectl` 而不是私有接口

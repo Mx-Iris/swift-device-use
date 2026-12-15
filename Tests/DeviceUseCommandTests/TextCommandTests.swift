@@ -345,9 +345,9 @@ struct TextCommandTests {
         let failure = try decodedError(try #require(landscapeOnPortrait.standardOutput.first))
         #expect(failure["code"] as? String == "locationOutOfBounds")
         #expect(failure["message"] as? String
-            == "The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-left is a landscape orientation; pass the orientation the device is in.")
+            == "The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-left is a landscape orientation; leave --orientation out, or pass the orientation the interface is in.")
         #expect(upsideDownOnLandscape.standardError == [
-            "Error: The screenshot is landscape (1792 × 828 pixels), but --orientation portrait-upside-down is a portrait orientation; pass the orientation the device is in.",
+            "Error: The screenshot is landscape (1792 × 828 pixels), but --orientation portrait-upside-down is a portrait orientation; leave --orientation out, or pass the orientation the interface is in.",
         ])
     }
 
@@ -584,7 +584,28 @@ struct TapTextCommandTests {
         #expect((error as? ExitCode) == .failure)
         #expect(transport.takeEvents().isEmpty)
         #expect(recorded.standardError == [
-            "Error: The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-right is a landscape orientation; pass the orientation the device is in.",
+            "Error: The screenshot is portrait (828 × 1792 pixels), but --orientation landscape-right is a landscape orientation; leave --orientation out, or pass the orientation the interface is in.",
+        ])
+    }
+
+    @Test("--orientation portrait on a landscape screenshot is refused like any other disagreement, and nothing is touched")
+    func portraitOrientationOnALandscapeScreenshotIsRejected() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let recorded = RecordedStreams()
+
+        let error = try await runOnItsOwn(
+            ["tap", "--text", "设置", "--orientation", "portrait"],
+            recognizer: RecordingTextRecognizer(lines: [Self.landscapeSettingsLabel]),
+            transport: transport,
+            clock: clock,
+            devicectl: .capturingScreenshots(width: 1792, height: 828),
+            recorded: recorded)
+
+        #expect((error as? ExitCode) == .failure)
+        #expect(transport.takeEvents().isEmpty)
+        #expect(recorded.standardError == [
+            "Error: The screenshot is landscape (1792 × 828 pixels), but --orientation portrait is a portrait orientation; leave --orientation out, or pass the orientation the interface is in.",
         ])
     }
 

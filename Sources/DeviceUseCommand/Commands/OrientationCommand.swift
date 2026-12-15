@@ -45,8 +45,8 @@ struct OrientationCommand: AsyncParsableCommand, InputStep {
         discussion: """
             Without an argument it prints the current orientation. With one, the device reports that \
             orientation as if it were turned, so apps that follow it rotate; it keeps reporting it until \
-            set again. It does not change how coordinates are read: give coordinates read off a \
-            landscape screenshot with --orientation on the command that takes them.
+            set again. Coordinates follow the interface, not this setting: once an app has turned, \
+            coordinates read off its landscape screenshot are converted without --orientation.
             """)
 
     @Argument(help: ArgumentHelp("The orientation to set: \(OrientationName.allCases.map(\.rawValue).joined(separator: ", ")).", valueName: "orientation"))
