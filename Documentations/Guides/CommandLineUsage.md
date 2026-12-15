@@ -390,7 +390,7 @@ EOF
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
-- 读界面方向的耗时：每次 `devicectl device info displays` 约 0.3 秒。单条坐标命令用会话建立时读到的值，不多花；`run` 里每个自动方向的坐标步骤、`tap --text` 与 `find-text`（不写方向时）各读一次，转屏中重试时再加 1 秒等待和一次截图、一次读取；`paste --allow-prompt` 只在截图是横的时才读。
+- 读界面方向的耗时：每次 `devicectl device info displays` 约 0.3 秒。单条坐标命令用会话建立时读到的值，不多花；`run` 里每个自动方向的坐标步骤、`tap --text` 与 `find-text`（不写方向时）各读一次，转屏中重试时再加 1 秒等待和一次截图、一次读取；`paste --allow-prompt` 只在看到确认框、要点“允许”时读一次（竖的截图也读，这样 iPad 倒置也能点对），没有确认框时不读。
 - 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 多读一次屏，带 `--restore-pasteboard` 时没看到确认框还要隔 0.5 秒再读一次；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
 - 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
