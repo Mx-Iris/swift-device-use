@@ -1,6 +1,6 @@
 # DeviceUse：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -81,7 +81,8 @@ Frameworks/
 Scripts/GenerateCoreDeviceStub.sh        # verify：核对符号；generate：重新生成 .tbd 后核对
 Sources/DeviceUse/
 ├── InputSession.swift                   # 公开入口 actor：手势、按键、键盘、粘贴，送达与失败时的收尾
-├── ScreenLocation.swift                 # 三种坐标与换算成 0–1 比例
+├── ScreenLocation.swift                 # 三种坐标、坐标所在的截图方向，换算成原生竖屏的 0–1 比例
+├── ScreenOrientation.swift              # 能说明屏幕朝向的四个方向（不含平放）
 ├── ScreenGeometry.swift / DeviceDescription.swift / HardwareButton.swift / KeyboardKey.swift / DeviceUseError.swift
 ├── Screenshot.swift / DeviceOrientation.swift  # screenshot() 与 orientation 的公开值类型
 ├── ApplicationBundle.swift              # 从 .app 的 Info.plist 读 bundle ID
@@ -94,7 +95,7 @@ Sources/DeviceUseCommand/                # device-use 命令行
 ├── DeviceUseCommandLine.swift           # 根命令与子命令列表
 ├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
 ├── CommandOutput.swift                  # --json 信封、ScriptResult、OutputStreams
-├── Options.swift                        # --device / --json / --space 等共用选项
+├── Options.swift                        # --device / --json / --space / --orientation 等共用选项
 ├── Commands/                            # 各子命令；RunCommand 读脚本、解析、建一个会话执行
 └── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
 Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、RecordingDevicectl、devicectl 样本
@@ -102,12 +103,12 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 核心算法与数据流
 
-`InputSession` 把每个动作交给纯计算的规划器（`GesturePlanner`、`KeystrokePlanner`）得到带偏移时间的事件表，再按偏移依次 sleep 和发送，最后 barrier 加等待。时钟可注入，测试用 `ImmediateClock` 让 sleep 立即返回并记录时间。触摸坐标统一为原生竖屏方向的 0–1 比例，与 CoreDevice / `dtuhidd` 的约定一致；旋转按屏幕宽高比换算纵向偏移，让两指在像素空间里走圆周。
+`InputSession` 把每个动作交给纯计算的规划器（`GesturePlanner`、`KeystrokePlanner`）得到带偏移时间的事件表，再按偏移依次 sleep 和发送，最后 barrier 加等待。时钟可注入，测试用 `ImmediateClock` 让 sleep 立即返回并记录时间。触摸坐标统一为原生竖屏方向的 0–1 比例，与 CoreDevice / `dtuhidd` 的约定一致。`ScreenLocation` 带着读坐标的截图方向（`ScreenOrientation`），`ScreenGeometry.normalizedPoint(for:)` 是换算的唯一位置：先按那个方向的截图尺寸（横屏时宽高互换）归一化并检查越界，再转成原生竖屏比例，`landscapeLeft` 为 (1 − v, u)、`landscapeRight` 为 (v, 1 − u)、`portraitUpsideDown` 为 (1 − u, 1 − v)。命令行的 `--orientation` 在 `CoordinateFrameOptions` 里转成 `ScreenOrientation`，`face-up` / `face-down` 在连接设备之前报用法错误。旋转按屏幕宽高比换算纵向偏移，让两指在像素空间里走圆周。
 
 ## 与提案的差异
 
 - `InputTransport`、`CoreDeviceInputTransport`、`DeviceUseError` 提前到第 1 步落地：骨架需要一个真正引用 CoreDevice 的文件来验证编译、链接与运行时加载。
-- `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）：角度与界面方向的对应尚未在真机上核实。
+- `ScreenGeometry` 没有 `ScreenOrientation` 类型，改为 `rotationFromNativeOrientation`（度数）。横屏坐标提案后来另加了 `ScreenOrientation`，表示调用方读坐标的截图方向；`rotationFromNativeOrientation` 仍不参与换算（见后续工作的“自动判断方向”）。
 - `KeyModifierFlags` 去掉了 `capsLock`：它是切换键，不是按住生效的修饰键。
 - 核对脚本读独立的符号清单 `Frameworks/CoreDeviceRequiredSymbols.txt`，而不是接口里逐条注释。
 - 命令行入口文件叫 `DeviceUseCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
@@ -123,10 +124,11 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - `device-use run`（2026-11-26）：命令行测试增至 48 个，全部 92 个测试通过；用编出的二进制确认脚本有错、没有步骤、文件读不到都以退出码 64 结束且不连设备。真机（iPhone 11，有线）上只用触摸的五步脚本全部生效，耗时 3.0 秒，分成五条命令 5.6 秒。加上后取能力的等待之后，Home→滑动、Esc→滑动、滑动→Home→滑动、Home→等 30 秒→滑动逐项截图确认全部送达；单条命令仍约 1.0 秒。
 
 - 截图、方向、App 控制与新手势（2026-11-26）：全部 136 个单元测试通过。真机只读测试在 iPhone 11 上通过：截图尺寸等于屏幕尺寸（828 × 1792），读方向返回六个名字之一。经用户同意，在真机上用 `devicectl` 设横屏再改回竖屏，读回的值与设置的一致。之后经用户同意，在地图 App 里逐步截图确认了 `launch`（返回 pid，`result.process.processIdentifier` 与假设一致）、`double-tap`、两指 `touch`、`drag`（0.2 秒按住，以免地图落下标记点）与 `terminate`（含“没在运行”与“没装”两种情况）。`install` 没有可装的 App，没有验证。
+- 横屏坐标（2026-12-15）：全部 163 个单元测试通过，新增四个方向、三种单位的换算与越界，`--orientation` 的解析、拒收平放与脚本行，横屏截图的提示与 JSON 的 `landscape`，以及插件两份清单与文档里最低版本号的一致性。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari 核实 `landscape-left`、`landscape-right`：截图 1792 × 828 并打印横屏提示，从截图读的坐标带 `--orientation` 点中地址栏。`portrait-upside-down` 没有可用的 iPad，未核实。
 
 ## 已知降级
 
-- 横屏：坐标按原生竖屏解释，不做旋转换算，横屏截图坐标会点错，不报错。`orientation` 只改变设备报告的方向，不改变坐标系。
+- 横屏：方向要调用方用 `--orientation` / `orientation:` 给出；不给就按竖屏解释，给错一侧会点到关于屏幕中心对称的位置，都不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向，不改变坐标怎么解释。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
 - 粘贴可能被系统的粘贴确认框拦住，库不会自动点允许（见使用指南）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
@@ -134,7 +136,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 ## 后续工作
 
-- 横屏坐标换算（需先核实 `rot90` / `rot270` 与触摸坐标的关系）；现在可以用 `orientation` 让一个会转横屏的 App 转过去再核实。
+- 自动判断方向（`--orientation auto`，或改成默认）：横屏核实时测到 `devicectl device info displays` 的显示器 `currentOrientation` 跟着界面转——Safari 在 `landscape-left` 时为 `rot270`、`landscape-right` 时为 `rot90`，设回竖屏为 `rot0`；主屏幕上设 `landscape-left` 仍是 `rot0`、截图也是竖的。设备方向字段（`currentDeviceOrientation`、`currentDeviceNonFlatOrientation`）跟着设备转，App 不转时与界面不一致，平放时是 `faceUp`，不能用。会话建立时已经读了 `currentOrientation`（存进 `rotationFromNativeOrientation`），据此判断不增加耗时；另写提案。
 - 读界面：XCTest 远程自动化走不通（见上文），可行的路是设备上的 UI 测试 runner App（由 `xcodebuild test-without-building` 启动），或核实无障碍审计通道对非 Xcode 进程开放到什么程度；各写一份提案。
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。

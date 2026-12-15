@@ -30,7 +30,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.4.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.5.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -38,7 +38,7 @@ Up to 0.3.0 the package was `swift-device-input` and the command `device-input`.
 
 ```text
 device-use devices [--json]
-device-use tap <x> <y> [--space pixels|points|normalized]
+device-use tap <x> <y> [--space pixels|points|normalized] [--orientation portrait|portrait-upside-down|landscape-left|landscape-right]
 device-use double-tap <x> <y>
 device-use long-press <x> <y> [--duration <seconds>]
 device-use swipe <from-x> <from-y> <to-x> <to-y> [--duration <seconds>]
@@ -60,10 +60,10 @@ device-use run [<script> | -] [--device <id>] [--json]
 
 Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`.
 
-- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the portrait screen. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too, and a point on it must be converted to portrait first; the usage guide lists the conversion for each orientation.
+- **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the screen as the screenshot shows it. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too: pass the orientation the device was in, such as `--orientation landscape-left`, and the coordinates are converted to the native portrait orientation. `screenshot` says so when it saves a landscape picture. Every command that takes coordinates, and each such line in a `run` script, takes `--orientation`.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
 - **`touch` moves one or two fingers through keyframes**: `x,y` or `x,y+x,y`, each followed by the seconds until the next keyframe, or for the last one until the fingers lift. `touch 300,900+528,900 0.5 380,900+448,900 0` pinches two fingers in over half a second. Every keyframe places the same number of fingers.
-- **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. Coordinates stay in the native portrait orientation.
+- **`orientation <value>`** makes the device report that orientation, so apps that follow it rotate; without a value it prints the current one. Set it back to `portrait` when done. It does not change how coordinates are read; `--orientation` on the coordinate commands does.
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running.
 - **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate).

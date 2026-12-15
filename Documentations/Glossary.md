@@ -32,7 +32,7 @@ CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F
 
 ### normalized coordinates（归一化坐标）
 
-屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。
+屏幕上的位置写成宽、高的 0–1 比例，原点在设备原生竖屏方向的左上角。CoreDevice 的 digitizer 只收这种坐标；`pixels` 与 `points` 都先换算成它。调用方传的位置按截图方向量（`--orientation` / `ScreenOrientation`），横屏时先转成原生竖屏再交给 digitizer，所以 `--space normalized` 在横屏下是横屏截图上的比例，不等于这里的值。
 
 - **主要出现在**：`Sources/DeviceUse/ScreenLocation.swift`
 

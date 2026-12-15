@@ -6,9 +6,9 @@ Symptoms seen while driving real devices, with what causes them. Verified on iOS
 
 The tool is not installed under this name. Up to 0.3.0 it was called `device-input`, so an older installation leaves only `~/.local/bin/device-input` behind. Ask the user to install `device-use` from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`); the old `device-input` link can then be deleted.
 
-## A subcommand from the skill is rejected
+## A subcommand or option from the skill is rejected
 
-`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`: the `device-use` on the PATH is older than the skill and does not have that subcommand. `device-use --version` shows which one it is; the skill needs 0.4.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`.
+`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.5.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`.
 
 ## The command says no device is connected, but the iPhone is plugged in
 
@@ -31,7 +31,9 @@ The device's active keyboard is a Chinese or Japanese input method, and `type` p
 ## A tap landed in the wrong place
 
 - The coordinates came from a downscaled image. Re-read them on the full-resolution screenshot, cropping the region with `sips -c <height> <width> --cropOffset <top> <left>`.
-- The interface is in landscape: the screenshot is landscape (1792 × 828 on iPhone 11), but coordinates are interpreted in the native portrait orientation. Convert with the table under Landscape in the skill; with the device in `landscape-left`, a landscape point (X, Y) is (W − Y, X) in portrait, W being the portrait width.
+- The screenshot was landscape (1792 × 828 on iPhone 11) and the coordinates went without `--orientation`, so they were read as portrait. Pass `--orientation` with the orientation the device was in when the screenshot was taken, as under Landscape in the skill.
+- `--orientation` named the other landscape side: `landscape-left` and `landscape-right` mirror each other. Pass the orientation you set with `device-use orientation`; with the device lying flat it reports `face up`, so set the orientation yourself first.
+- `--orientation` was given for a portrait screenshot: an app that does not rotate, and the iPhone home screen, stay portrait after `orientation landscape-left`. Go by the screenshot's size.
 - `--space` does not match the numbers: points are pixels divided by the screen scale (2 or 3).
 
 ## A shortcut did nothing

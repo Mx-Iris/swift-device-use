@@ -81,6 +81,8 @@
 | `README.md` | 修改 | 命令概览的坐标说明加 `--orientation` | 同上 | 4 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md`、`references/troubleshooting.md` | 修改 | Landscape 一节改为带 `--orientation`，去掉“先试探点击”；preflight 的最低版本提到新版本 | agent 用法改变 | 4 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | 两份 `version` 同时升 | skill 改了 | 4 |
+| `Documentations/Glossary.md` | 修改 | “normalized coordinates”注明横屏下 `--space normalized` 是横屏截图上的比例 | 不改会写错 | 4 |
+| `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 新增 | 两份 `plugin.json` 版本相同；各文档写的最低版本一致且不新于命令行 | 防止以后升版本时漏改一处 | 4 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` | 修改 | 根帮助里的坐标说明改为“按截图所见的方向量、横屏带 `--orientation`”（步骤 2）；`version` 升一个次版本（落地时以 `main` 上的版本为准，步骤 4） | 原说明与新选项矛盾；skill 要用新选项 | 2、4 |
 | `Sources/DeviceUseCommand/Commands/OrientationCommand.swift` · `OrientationCommand` | 修改 | 帮助里“Coordinates stay in the native portrait orientation either way.”改为指向 `--orientation` | 原句会让人以为坐标永远按竖屏算 | 4 |
 
@@ -243,14 +245,14 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
    - 验收：在测试 iPhone 上，对 `landscape-left`、`landscape-right` 各做一遍：`device-use orientation <方向>` → `launch` 一个会转横屏的 App（如 Safari）→ `screenshot` 看到横屏提示 → 从截图读一个无害位置（空白处）的坐标，`tap … --orientation <方向>` → 再截图，触摸位置与读的位置一致；同时记下 `devicectl device info displays` 的 `currentOrientation` 与 `currentDeviceNonFlatOrientation`。最后 `orientation portrait`。`portrait-upside-down` 只在 iPad 上有意义，没有可用的 iPad 时写明未核实。
    - 证据：iPhone 11、iOS 27.2.1、Safari：`orientation landscape-left` 后 `screenshot` 得 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 同样点中。`currentOrientation`：Safari 在 landscape-left 时 `rot270`、landscape-right 时 `rot90`，设回竖屏 `rot0`；主屏幕上设 landscape-left 时仍是 `rot0`、截图竖屏。`portrait-upside-down` 没有可用的 iPad，未核实。
 
-4. **文档、skill 与版本** —— 第 13–19 行
+4. **文档、skill 与版本**（已完成） —— 第 13–21 行
    - 依赖：C1（文档要写核实结果）
    - 行为：
      - 使用指南、实现说明、README、skill 不再要求手算换算表
      - 两份 `plugin.json` 的 `version` 相同且都升了
      - skill 的 preflight 版本等于 `device-use --version`
    - 验收：`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 都通过；skill 里每条用到的命令对照 `device-use <subcommand> --help` 核对过
-   - 证据：
+   - 证据：`claude-isolated plugin validate AgentPlugins/device-use` 与 `… .claude-plugin/marketplace.json --strict` → 退出码 0，`✔ Validation passed`；`device-use --version` → 0.5.0，两份 `plugin.json` 都是 0.5.0；新增的 `AgentPluginTests` 检查两份版本相同、各文档写的最低版本一致且不新于命令行，全部测试退出码 0。
 
 ## 实测结果
 
@@ -276,3 +278,4 @@ C1. **检查点：真机上逐个方向核实换算**（已完成） —— 依�
 | 2026-12-15 | 根帮助的坐标说明随步骤 2 一起改 | 原文“从竖屏左上角量起”与 `--orientation` 矛盾 |
 | 2026-12-15 | 竖屏截图的 JSON 也带 `landscape: false`；`run` 里的 `screenshot` 行不提示 | 截图结果的字段总是齐的；脚本不读输出做判断，提示只对单条命令有用 |
 | 2026-12-15 | C1 发现显示器的 `currentOrientation` 跟着界面转 | 推翻了写提案时“自动判断会算错”的顾虑：设备方向字段会错，显示器字段不会；仍按用户决定只做显式参数，自动判断列进后续项，在汇报里请用户定 |
+| 2026-12-15 | 新增 `AgentPluginTests`，只检查长期成立的版本约束 | 两份清单相同、文档里的最低版本一致且不新于命令行；不要求 skill 版本等于命令行版本，因为命令行只发修复版时 skill 可以不动 |

@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/draft-landscape-coordinates.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -29,8 +29,8 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 
 ## 调用方必须遵守的契约
 
-**坐标按设备的原生竖屏方向计算。**
-`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在竖屏左上角。界面横屏时不自动换算：横屏截图里的坐标直接传进来会点错位置，要先按下文“横屏截图的坐标换算”换成竖屏坐标。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
+**坐标按截图上看到的方向量，横屏要说明方向。**
+`pixels` 是全分辨率截图（828 × 1792 这类）的像素，`points` 是 UIKit 的 point，`normalized` 是 0–1 的比例，原点都在截图的左上角。竖屏截图上读的坐标直接用；横屏截图上读的坐标要带上截图时设备的方向（命令行 `--orientation landscape-left`，库里 `orientation: .landscapeLeft`），由 device-use 换算成原生竖屏再发。方向不会自动判断：不带就按竖屏解释，会点错位置而不报错，见下文“横屏截图上的坐标带 `--orientation`”。超出屏幕的坐标会抛 `locationOutOfBounds`，不发任何事件。
 
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
@@ -68,18 +68,34 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
 
-**横屏截图的坐标换算。**
-前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正），输入命令却仍按原生竖屏取坐标，所以要先换算。设竖屏尺寸为 W × H（iPhone 11 是 828 × 1792），横屏截图上的点 (X, Y) 对应：
+**横屏截图上的坐标带 `--orientation`。**
+前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: pass --orientation landscape-left or landscape-right with coordinates read off it.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`，其他命令没有这个键）；`run` 脚本里的 `screenshot` 行不加这句。从这张图上照原样读坐标，再带上设备当时的方向：
 
-| 设备方向 | 传给命令的竖屏坐标 |
-|---|---|
-| `landscape-left`（顶边在左、底边在右） | (W − Y, X) |
-| `landscape-right`（顶边在右、底边在左） | (Y, H − X) |
-| `portrait-upside-down`（iPad） | (W − X, H − Y) |
+```sh
+device-use orientation landscape-left                  # 前台 App 转成横屏
+device-use screenshot /tmp/screen.png                  # 1792 × 828，带横屏提示
+device-use tap 896 66 --orientation landscape-left     # Tapped pixel (896.0, 66.0) in landscape-left
+```
 
-- 这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-11-30 有 agent 在 iOS 27.2.1 的 iPhone 11 上用一次试探点击确认了 (W − Y, X)，但没记下当时设备朝哪边，所以哪一行都还不算完整核实。agent 在横屏下第一次真正点击之前，应先点一个无害的位置，截图看落点。
-- 设备平放时 `orientation` 读到的是 `face up`，看不出界面转向哪边；需要横屏时自己设一个方向，就知道该用哪一行。
-- `--space points` 时 W × H 换成以 point 计的竖屏尺寸；`--space normalized` 时 X、Y 取横屏截图上的比例，W × H 取 1 × 1。
+```swift
+try await session.tap(at: .pixels(x: 896, y: 66, orientation: .landscapeLeft))
+```
+
+- 带坐标的八个命令（`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`）都有 `--orientation`，`run` 脚本里的这些行也能写。取值是 `portrait`（默认）、`portrait-upside-down`、`landscape-left`、`landscape-right`，与 `orientation` 子命令的名字相同，`landscape-left` 是顶边朝左。库里是 `ScreenLocation` 三个工厂方法的 `orientation:` 参数，类型 `ScreenOrientation`，默认 `.portrait`。
+- `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出。设备平放时 `orientation` 读到的是 `face up`；需要横屏时自己设一个方向，就知道该传哪个。
+- 以截图为准，不以设的方向为准：不随设备转的 App 与 iPhone 桌面，设了 `landscape-left` 截图照样是竖的，这时不带 `--orientation`。
+- 越界按截图那个方向的尺寸判断，横屏时 iPhone 11 上 x 到 1792、y 到 828，错误里写明方向：`pixel (2000.0, 100.0) in landscape-left is outside the 1792 × 828 pixel screen as turned in landscape-left.` `--space points` 时 point 也在转过的屏幕里量；`--space normalized` 时取横屏截图上的比例。
+- 传错一侧（`landscape-left` 与 `landscape-right` 互换）会点到关于屏幕中心对称的位置，不报错。
+
+换算的原理：设竖屏尺寸为 W × H（iPhone 11 是 828 × 1792），横屏截图上的点 (X, Y) 对应的原生竖屏坐标是
+
+| 设备方向 | 竖屏坐标 | 真机核实 |
+|---|---|---|
+| `landscape-left`（顶边在左、底边在右） | (W − Y, X) | 已核实 |
+| `landscape-right`（顶边在右、底边在左） | (Y, H − X) | 已核实 |
+| `portrait-upside-down`（iPad） | (W − X, H − Y) | 未核实：没有可用的 iPad |
+
+这张表由屏幕几何推出，与 XCTest 换算横屏坐标的方式一致（见 0004 提案的前期调研）。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 逐个方向核实：设 `landscape-left` 后截图为 1792 × 828 并打印横屏提示，`tap 896 66 --orientation landscape-left` 点中地址栏（进入编辑、弹出键盘）；`landscape-right` 下同样点中地址栏。
 
 ## 设备方向
 
@@ -95,7 +111,7 @@ try await session.setOrientation(.landscapeLeft)
 ```
 
 **设置的是设备报告的方向，不是坐标系。**
-`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。不管设备报告什么方向，坐标仍按原生竖屏计算，横屏截图上的点按上文“横屏截图的坐标换算”换过再传。
+`orientation <value>` 经 `devicectl device orientation set` 让设备报告这个方向，跟随设备方向的 App 会转过去；之后读到的都是设置的值，直到再次设置。iPhone 的桌面本身不转横屏，所以在桌面上设置横屏，屏幕和截图都不变。设备报告什么方向都不改变坐标怎么解释：横屏截图上读的坐标靠坐标命令的 `--orientation` 说明方向，见上文“横屏截图上的坐标带 `--orientation`”。
 
 **取值用连字符**：`portrait`、`portrait-upside-down`、`landscape-left`、`landscape-right`、`face-up`、`face-down`；库里是 `DeviceOrientation` 的同名 case（`landscapeLeft` 等），与 `devicectl` 的写法相同。不带参数时只读不改。
 
@@ -218,7 +234,7 @@ Ran 5 steps on Lab iPhone.
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
 - 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
-- 横屏坐标不自动换算，要调用方按“横屏截图的坐标换算”自己换；换算表还没有在真机上逐个方向核实。
+- 坐标的方向要调用方用 `--orientation` 给出，不自动判断界面方向；传错不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。
 - `install` 还没有在真机上装过 App 来核实；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。
 - 没有 iPad 指针（触控板）、Digital Crown、iPhone Duo 铰链这类输入。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
@@ -227,9 +243,10 @@ Ran 5 steps on Lab iPhone.
 
 ## 如何验证的
 
-- 单元测试在 `Tests/DeviceUseTests`、`Tests/DeviceUseCommandTests`：坐标换算、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
+- 单元测试在 `Tests/DeviceUseTests`、`Tests/DeviceUseCommandTests`：坐标换算（含四个方向、三种单位的横屏换算与越界）、`--orientation` 的解析与拒收平放、横屏截图的提示、设备匹配、手势（含双击、拖动、关键帧）与按键的事件序列和时间、`touch` 参数的解析与报错、粘贴顺序、命令行解析与输出，以及 `run` 的拆词、解析、按序执行、失败即停与两种输出。用 `RecordingInputTransport` 记录事件、`ImmediateClock` 让时间立即推进，不连设备。
 - 真机测试 `Tests/DeviceUseTests/OnDeviceTests.swift`：设置 `DEVICE_USE_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
+- 横屏坐标在 iPhone 11 的 Safari 里核实了 `landscape-left` 与 `landscape-right`：从横屏截图读的坐标带 `--orientation` 点中地址栏（见上文换算的原理）。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
@@ -238,5 +255,6 @@ Ran 5 steps on Lab iPhone.
 
 - [配套提案](../Evolutions/0001-physical-device-input.md)：为什么做、否掉了哪些方案
 - [`run` 的提案](../Evolutions/0003-run-script.md)：为什么先做批处理而不是常驻进程、脚本格式怎么定的
+- [横屏坐标的提案](../Evolutions/draft-landscape-coordinates.md)：为什么方向由调用方显式给出、不自动判断
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)
