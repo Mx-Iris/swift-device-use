@@ -63,7 +63,7 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 ```
 
 **路径必填，所在文件夹必须已经存在。**
-已有的文件会被覆盖；文件夹不存在是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（加上建会话约 1 秒）。
+已有的文件会被覆盖；文件夹不存在，或路径为空、本身是文件夹、以 `/` 结尾，都是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（加上建会话约 1 秒）。
 
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
@@ -109,7 +109,7 @@ device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 `tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
 
 **路径规则与 `screenshot <path>` 相同。**
-所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
+所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；路径为空、本身是文件夹或以 `/` 结尾，也是用法错误；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
 
 **默认等 0.5 秒，加载类页面要加大。**
 每个动作返回时输入已经送达，但 App 的反应未必完成（见上文契约）。0.5 秒按 UIKit 导航推入、键盘弹出这类动画的时长定；启动 App、搜索、网页加载这类要等网络或磁盘的，加大 `--screenshot-delay`，或者截出来还是旧画面时再单独 `screenshot` 一次。不会等界面“静止”再截。

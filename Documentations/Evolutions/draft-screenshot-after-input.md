@@ -56,7 +56,7 @@
 | `Sources/DeviceUseCommand/Options.swift` · `ScreenshotAfterInputOptions` | 新增 | `--screenshot`、`--screenshot-delay` 与校验 | 十六个命令共用 | 1 |
 | `Sources/DeviceUseCommand/InputStep.swift` · `InputStep`、`performInput(_:to:)` | 修改 | 协议加 `screenshotAfterInput`（默认 `nil`）；`performInput` 动作后按需等待、截图、合并输出 | 单条命令的入口 | 1 |
 | `Sources/DeviceUseCommand/CommandOutput.swift` · `ActionResult`、`CommandEnvelope.Failure`、`CommandOutput` | 修改 | `ActionResult.screenshot`、`Failure.inputDelivered`（`nil` 不输出）；渲染“动作成功、截图失败” | 输出契约 | 1、2 |
-| `Sources/DeviceUseCommand/Commands/*.swift`（除 `ScreenshotCommand`、`DevicesCommand`、`RunCommand`） | 修改 | 十六个命令各加 `@OptionGroup var screenshotAfterInput` | 选项出现在每个命令的 `--help` 里 | 1 |
+| `Sources/DeviceUseCommand/Commands/*.swift`（除 `ScreenshotCommand`、`DevicesCommand`、`RunCommand`） | 修改 | 十六个命令各加 `@OptionGroup var screenshotOptions` 与返回它的 `screenshotAfterInput` | 选项出现在每个命令的 `--help` 里 | 1 |
 | `Sources/DeviceUseCommand/Script/ScriptRunner.swift` · `ScriptRunner`、`StepResult` | 修改 | 步骤后按需截图；`StepResult.screenshot` | 脚本里同样可用 | 2 |
 | `Tests/DeviceUseCommandTests/InputStepTests.swift` · `TimedScreenshotDevicectl`；`Tests/DeviceUseCommandTests/TemporaryFolder.swift` | 新增 | 记录截图时刻、可注入失败的替身；测试共用的临时文件夹 | 测试等待与“截图失败”分支；现有 `RecordingDevicectl` 已能返回指定尺寸，没有改 | 1 |
 | `Tests/DeviceUseCommandTests/InputStepTests.swift`、`RunCommandTests.swift`、`CommandLineParsingTests.swift`、`InputScriptParsingTests.swift` | 修改 | 输出、失败、脚本、解析用例；超过一天的秒数与文件夹路径的用法错误 | 回归保护 | 1、2 |
@@ -76,7 +76,7 @@ DeviceUseCommand
 +   screenshotAfterInput: ScreenshotAfterInputOptions?      (default nil)
     perform(on:) -> String
 
-  performInput(_:to:)
+  performInput(_:to:clock:startSession:)
     InputSession(device:)
     step.perform(on: session)
 +   if let screenshotAfterInput:
@@ -134,6 +134,7 @@ struct ScreenshotRecord: Encodable, Equatable {
     var path: String
     var pixelWidth: Int
     var pixelHeight: Int
+    var landscape: Bool          // reported by the result, not encoded inside the screenshot object
 }
 
 protocol InputStep: ParsableCommand {
@@ -250,3 +251,5 @@ C1. **检查点：真机上带输入的一次完整循环**（已完成） —�
 | 2026-12-15 | 脚本步骤的截图不带横屏提示与 `landscape` | 与脚本里的 `screenshot` 步骤一致；脚本不读输出做判断 |
 | 2026-12-15 | 自审第 1 轮：所有命令行秒数上限一天（86400），截图路径是已有文件夹时报用法错误；修正 `InputStep` 文档链接与改动地图 | `--screenshot-delay 1e21` 会在输入送达后让进程崩溃；横向排查发现 `--duration`、`--hold`、`wait`、关键帧时长、`--settle-duration` 同类（崩在发输入之前，基线已有），一并修；回归测试 `screenshotDelayLongerThanADayIsAUsageError`、`durationsLongerThanADayAreUsageErrors`、`waitLongerThanADayIsASyntaxError`、`screenshotPathThatIsAFolderIsAUsageError` |
 | 2026-12-15 | 自审第 2 轮：以斜杠结尾的截图路径报用法错误；修正步骤 3 的行号与详细设计的注释 | `--screenshot /tmp/不存在的名字/` 原本能通过检查、到输入送达后才失败；回归测试 `screenshotPathEndingInASlashIsAUsageError` |
+| 2026-12-15 | 自审三轮，第 3 轮 clean；之后又补了空截图路径的用法错误，并把提案、指南里没跟上代码的几处改正 | 第 3 轮的两条建议：空路径会漏过检查（回归测试 `emptyScreenshotPathIsAUsageError`）、文档漂移；这两处修了但没复审 |
+| 2026-12-15 | 实现完成，待用户看过后收尾 | 文档判断：使用指南、README、skill 已随实现更新；没有新术语，实现说明不用改 |

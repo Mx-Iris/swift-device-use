@@ -31,6 +31,9 @@ extension ScreenshotDestination {
     /// is one, or it ends in a slash), so none of these turns up only after a step's input was sent.
     init(validating path: String) throws {
         let fileManager = FileManager.default
+        guard !path.isEmpty else {
+            throw ValidationError("The screenshot path is empty; give the path of the PNG file to write, such as /tmp/screen.png.")
+        }
         guard !path.hasSuffix("/") else {
             throw ValidationError("\(path) ends in a slash, which names a folder; give the path of the PNG file to write, such as \(path)screen.png.")
         }

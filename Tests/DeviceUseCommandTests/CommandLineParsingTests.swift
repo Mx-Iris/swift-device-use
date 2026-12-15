@@ -395,6 +395,12 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot", missingFolderPath]) == .validationFailure)
     }
 
+    @Test("an empty screenshot path is a usage error before anything connects")
+    func emptyScreenshotPathIsAUsageError() {
+        #expect(exitCodeOfParsing(["screenshot", ""]) == .validationFailure)
+        #expect(exitCodeOfParsing(["tap", "1", "2", "--screenshot", ""]) == .validationFailure)
+    }
+
     @Test("durations longer than a day are usage errors, not crashes", arguments: [
         ["long-press", "1", "2", "--duration", "1e21"],
         ["swipe", "1", "2", "3", "4", "--duration", "1e21"],
