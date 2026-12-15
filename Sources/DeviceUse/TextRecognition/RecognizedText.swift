@@ -32,8 +32,8 @@ public struct RecognizedText: Hashable, Sendable {
         .pixels(x: frame.midX.rounded(), y: frame.midY.rounded(), orientation: orientation)
     }
 
-    public static func == (lhs: RecognizedText, rhs: RecognizedText) -> Bool {
-        lhs.string == rhs.string && lhs.confidence == rhs.confidence && lhs.frame == rhs.frame
+    public static func == (left: RecognizedText, right: RecognizedText) -> Bool {
+        left.string == right.string && left.confidence == right.confidence && left.frame == right.frame
     }
 
     public func hash(into hasher: inout Hasher) {

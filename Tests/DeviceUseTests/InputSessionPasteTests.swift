@@ -310,6 +310,8 @@ struct InputSessionPasteboardRestoreTests {
     /// “允许粘贴”, centered at pixel (414, 918).
     private static let allowButton = RecognizedText(
         string: "允许粘贴", confidence: 1, frame: CGRect(x: 350, y: 900, width: 128, height: 36))
+    private static let noteTitle = RecognizedText(
+        string: "新备忘录", confidence: 1, frame: CGRect(x: 60, y: 200, width: 120, height: 36))
 
     private static let command: UInt16 = 0xE3
     /// Command-V as the transport receives it, followed by the barrier that ends it.
@@ -337,20 +339,20 @@ struct InputSessionPasteboardRestoreTests {
 
     /// A devicectl that saves the device pasteboard as the real one does, by writing it to the Mac pasteboard
     /// named with `--host-pasteboard`, accepts pasteboard writes and restores, captures iPhone 11 screenshots,
-    /// and fails the command that starts with `failingCommand`. It records every command it runs.
+    /// and fails the commands that start with one of `failingCommands`. It records every command it runs.
     private final class PasteboardDevicectl: Sendable {
         /// What the fake puts on the Mac pasteboard as the device's saved contents.
         static let savedDeviceContents = "what the device pasteboard held before the paste"
 
         private let transport: RecordingInputTransport
         private let clock: ImmediateClock
-        private let failingCommand: [String]?
+        private let failingCommands: [[String]]
         private let recordedCalls = Mutex<[DevicectlCall]>([])
 
-        init(transport: RecordingInputTransport, clock: ImmediateClock, failingCommand: [String]? = nil) {
+        init(transport: RecordingInputTransport, clock: ImmediateClock, failingCommands: [[String]] = []) {
             self.transport = transport
             self.clock = clock
-            self.failingCommand = failingCommand
+            self.failingCommands = failingCommands
         }
 
         /// The commands run so far, oldest first.
@@ -370,7 +372,7 @@ struct InputSessionPasteboardRestoreTests {
                     pasteboard.clearContents()
                     pasteboard.setString(Self.savedDeviceContents, forType: .string)
                 }
-                if let failingCommand, arguments.starts(with: failingCommand) {
+                if failingCommands.contains(where: { arguments.starts(with: $0) }) {
                     throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1.")
                 }
                 if arguments.starts(with: InputSessionPasteboardRestoreTests.screenshotCommand) {
@@ -423,15 +425,19 @@ struct InputSessionPasteboardRestoreTests {
         let name = try Self.savedPasteboardName(in: calls)
         #expect(name.hasPrefix(Self.savedPasteboardNamePrefix))
         #expect(name.count > Self.savedPasteboardNamePrefix.count)
-        // Saved before anything else; the screen is read 500 ms after Command-V settles at 130 ms, and the
-        // pasteboard is restored 300 ms after that.
+        // Saved before anything else; with no prompt on either reading of the screen, the pasteboard is
+        // restored after the second.
         #expect(calls.map { Array($0.arguments.prefix(4)) } == [
-            Self.saveCommand, Self.writeCommand + ["--device"], Self.screenshotCommand + ["--device"], Self.restoreCommand,
+            Self.saveCommand,
+            Self.writeCommand + ["--device"],
+            Self.screenshotCommand + ["--device"],
+            Self.screenshotCommand + ["--device"],
+            Self.restoreCommand,
         ])
         #expect(calls.first == DevicectlCall(arguments: Self.saveArguments(hostPasteboard: name), time: .zero, eventsSentBefore: 0))
         #expect(calls.last == DevicectlCall(
-            arguments: Self.restoreArguments(hostPasteboard: name), time: .milliseconds(930), eventsSentBefore: Self.commandVEvents.count))
-        #expect(recognizer.requestedLanguages.count == 1)
+            arguments: Self.restoreArguments(hostPasteboard: name), time: .milliseconds(1430), eventsSentBefore: Self.commandVEvents.count))
+        #expect(recognizer.requestedLanguages.count == 2)
         #expect(transport.takeEvents() == Self.commandVEvents)
         #expect(!Self.macPasteboardHoldsTheSavedContents(name))
     }
@@ -485,14 +491,13 @@ struct InputSessionPasteboardRestoreTests {
 
     @Test("the saved Mac pasteboard is released when a step fails, and the message says what became of the paste", arguments: [
         (saveCommand, "nothing was pasted", false),
-        (writeCommand, "devicectl exited with status 1.", false),
         (screenshotCommand, "was not restored", true),
         (restoreCommand, "could not be restored", true),
     ])
     func savedMacPasteboardIsReleasedEvenWhenAStepFails(failingCommand: [String], messageFragment: String, commandVSent: Bool) async throws {
         let clock = ImmediateClock()
         let transport = RecordingInputTransport(clock: clock)
-        let devicectl = PasteboardDevicectl(transport: transport, clock: clock, failingCommand: failingCommand)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock, failingCommands: [failingCommand])
         let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
 
         let error = try await #require(throws: DeviceUseError.self) {
@@ -505,6 +510,148 @@ struct InputSessionPasteboardRestoreTests {
         #expect(transport.takeEvents() == (commandVSent ? Self.commandVEvents : []))
         let calls = devicectl.calls
         #expect(calls.last?.arguments.starts(with: failingCommand) == true)
+        #expect(!Self.macPasteboardHoldsTheSavedContents(try Self.savedPasteboardName(in: calls)))
+    }
+
+    @Test("the second reading of the screen is half a second after the first, and restoring waits for it")
+    func pasteboardIsRestoredOnlyAfterTheSecondReading() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock)
+        let recognizer = RecordingTextRecognizer(lines: [Self.noteTitle])
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: recognizer)
+
+        let outcome = try await session.paste("你好", options: [.allowingPrompt, .restoringPasteboard])
+
+        #expect(outcome == PasteOutcome(promptAppeared: false, promptAllowed: false, pasteboardRestored: true))
+        let calls = devicectl.calls
+        let name = try Self.savedPasteboardName(in: calls)
+        // Command-V settles at 130 ms; the screen is read at 630 and 1130 ms, and restored 300 ms after that.
+        #expect(calls.filter { $0.arguments.starts(with: Self.screenshotCommand) }.map(\.time) == [
+            .milliseconds(630), .milliseconds(1130),
+        ])
+        #expect(calls.last == DevicectlCall(
+            arguments: Self.restoreArguments(hostPasteboard: name), time: .milliseconds(1430), eventsSentBefore: Self.commandVEvents.count))
+        #expect(recognizer.requestedLanguages.count == 2)
+        #expect(transport.takeEvents() == Self.commandVEvents)
+    }
+
+    @Test("a paste prompt that appears only on the second reading keeps the pasteboard from being restored")
+    func latePromptKeepsThePastedText() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock)
+        let recognizer = RecordingTextRecognizer(results: [[Self.noteTitle], [Self.promptTitle, Self.allowButton]])
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: recognizer)
+
+        let outcome = try await session.paste("你好", options: .restoringPasteboard)
+
+        #expect(outcome == PasteOutcome(promptAppeared: true, promptAllowed: false, pasteboardRestored: false))
+        let calls = devicectl.calls
+        #expect(!calls.contains { $0.arguments.starts(with: Self.restoreCommand) })
+        #expect(recognizer.requestedLanguages.count == 2)
+        #expect(transport.takeEvents() == Self.commandVEvents)
+        #expect(!Self.macPasteboardHoldsTheSavedContents(try Self.savedPasteboardName(in: calls)))
+    }
+
+    @Test("a paste prompt that appears only on the second reading is allowed, then the pasteboard is restored")
+    func latePromptIsAllowedThenThePasteboardIsRestored() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock)
+        let recognizer = RecordingTextRecognizer(results: [[Self.noteTitle], [Self.promptTitle, Self.allowButton]])
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: recognizer)
+
+        let outcome = try await session.paste("你好", options: [.allowingPrompt, .restoringPasteboard])
+
+        #expect(outcome == PasteOutcome(promptAppeared: true, promptAllowed: true, pasteboardRestored: true))
+        let calls = devicectl.calls
+        let name = try Self.savedPasteboardName(in: calls)
+        // The second reading is at 1130 ms; the tap on Allow lasts until 1210 ms and settles until 1310 ms.
+        #expect(calls.last == DevicectlCall(
+            arguments: Self.restoreArguments(hostPasteboard: name), time: .milliseconds(1610), eventsSentBefore: Self.commandVEvents.count + 3))
+        let allowCenter = try ScreenGeometry.iPhone11.normalizedPoint(for: .pixels(x: 414, y: 918))
+        #expect(transport.takeEvents() == Self.commandVEvents + [
+            .touch(TouchContacts(primary: allowCenter), .start, at: .milliseconds(1130)),
+            .touch(TouchContacts(primary: allowCenter), .end, at: .milliseconds(1210)),
+            .barrier(at: .milliseconds(1210)),
+        ])
+        #expect(!Self.macPasteboardHoldsTheSavedContents(name))
+    }
+
+    @Test("when the text cannot be written, the saved pasteboard is written back and the code is kept")
+    func failedWriteRestoresThePasteboard() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock, failingCommands: [Self.writeCommand])
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+
+        let error = try await #require(throws: DeviceUseError.self) {
+            try await session.paste("你好", options: .restoringPasteboard)
+        }
+
+        #expect(error.code == .devicectlFailed)
+        #expect(error.description.contains("Nothing was pasted, and the device pasteboard was restored"))
+        #expect(error.description.contains("devicectl exited with status 1."))
+        #expect(transport.takeEvents().isEmpty)
+        let calls = devicectl.calls
+        let name = try Self.savedPasteboardName(in: calls)
+        #expect(calls.map { Array($0.arguments.prefix(4)) } == [Self.saveCommand, Self.writeCommand + ["--device"], Self.restoreCommand])
+        #expect(calls.last?.arguments == Self.restoreArguments(hostPasteboard: name))
+        #expect(!Self.macPasteboardHoldsTheSavedContents(name))
+    }
+
+    @Test("when Command-V cannot be sent, the saved pasteboard is written back and the code is kept")
+    func failedCommandVRestoresThePasteboard() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock, failingKeyUsage: 0x19)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock)
+        let recognizer = RecordingTextRecognizer(lines: [])
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: recognizer)
+
+        let error = try await #require(throws: DeviceUseError.self) {
+            try await session.paste("你好", options: [.allowingPrompt, .restoringPasteboard])
+        }
+
+        #expect(error.code == .coreDeviceFailed)
+        #expect(error.description.contains("Nothing was pasted, and the device pasteboard was restored"))
+        #expect(error.description.contains("RecordingInputTransport was told to fail key usage 25."))
+        // Command went down, V failed, so Command is released before anything else happens.
+        #expect(transport.takeEvents() == [
+            .key(usage: Self.command, isDown: true, at: .zero),
+            .key(usage: Self.command, isDown: false, at: .zero),
+            .barrier(at: .zero),
+        ])
+        #expect(recognizer.requestedLanguages.isEmpty)
+        let calls = devicectl.calls
+        let name = try Self.savedPasteboardName(in: calls)
+        #expect(calls.map { Array($0.arguments.prefix(4)) } == [Self.saveCommand, Self.writeCommand + ["--device"], Self.restoreCommand])
+        #expect(calls.last?.arguments == Self.restoreArguments(hostPasteboard: name))
+        #expect(!Self.macPasteboardHoldsTheSavedContents(name))
+    }
+
+    @Test("when the text cannot be written and restoring fails too, the message says the pasteboard may hold the text")
+    func failedWriteAndFailedRestoreSaysThePasteboardMayHoldTheText() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(
+            transport: transport, clock: clock, failingCommands: [Self.writeCommand, Self.restoreCommand])
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+
+        let error = try await #require(throws: DeviceUseError.self) {
+            try await session.paste("你好", options: .restoringPasteboard)
+        }
+
+        #expect(error.code == .devicectlFailed)
+        #expect(error.description.contains("Nothing was pasted"))
+        #expect(error.description.contains("could not be restored and may hold the pasted text"))
+        #expect(transport.takeEvents().isEmpty)
+        let calls = devicectl.calls
+        #expect(calls.last?.arguments.starts(with: Self.restoreCommand) == true)
         #expect(!Self.macPasteboardHoldsTheSavedContents(try Self.savedPasteboardName(in: calls)))
     }
 }

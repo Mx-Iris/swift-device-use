@@ -244,11 +244,17 @@ public actor InputSession {
     /// How long a wait for text pauses between one reading of the screen and the next.
     private static let textPollingInterval: Duration = .milliseconds(250)
 
+    /// Why text to look for must not be empty: empty text matches no line, so it would never be found and
+    /// would always have disappeared.
+    private static let emptyTextMessage = "The text to look for cannot be empty or only whitespace."
+
     /// Takes a screenshot and returns the one line that reads `text`.
     ///
     /// Lines that equal `text` win over lines that only contain it; whitespace, letter case and character
     /// width are ignored (see ``Swift/Collection/matching(_:)``). The line's frame is in the screenshot's
     /// pixels: pass the orientation the screenshot was taken in to ``RecognizedText/location(orientation:)``.
+    ///
+    /// `text` must hold something other than whitespace.
     ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it,
     ///   ``DeviceUseError/Code/multipleTextsMatched`` when several do.
@@ -256,6 +262,7 @@ public actor InputSession {
         _ text: String,
         languages: [Locale.Language] = TextRecognitionLanguages.standard
     ) async throws -> RecognizedText {
+        precondition(text.contains { !$0.isWhitespace }, Self.emptyTextMessage)
         let line = try onlyLine(reading: text, in: try await readTextOnScreen(languages: languages))
         #log(.info, "Located text at \(line.frame.midX), \(line.frame.midY)")
         return line
@@ -266,6 +273,8 @@ public actor InputSession {
     /// The screen is always read once, however short the timeout, so a first recognition that is slow to
     /// start does not count against it.
     ///
+    /// `text` must hold something other than whitespace.
+    ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when no line reads it in time,
     ///   ``DeviceUseError/Code/multipleTextsMatched`` as soon as several do.
     public func waitForText(
@@ -273,6 +282,7 @@ public actor InputSession {
         timeout: Duration = .seconds(10),
         languages: [Locale.Language] = TextRecognitionLanguages.standard
     ) async throws -> RecognizedText {
+        precondition(text.contains { !$0.isWhitespace }, Self.emptyTextMessage)
         precondition(timeout >= .zero, "A timeout cannot be negative.")
         let foundLine = try await repeatUntilFound(timeout: timeout) {
             try onlyLine(of: try await linesOnScreen(reading: text, languages: languages), reading: text)
@@ -289,12 +299,15 @@ public actor InputSession {
     /// The screen is always read once, however short the timeout, so a first recognition that is slow to
     /// start does not count against it.
     ///
+    /// `text` must hold something other than whitespace.
+    ///
     /// - Throws: ``DeviceUseError/Code/textNotFound`` when a line still reads it after `timeout`.
     public func waitForTextToDisappear(
         _ text: String,
         timeout: Duration = .seconds(10),
         languages: [Locale.Language] = TextRecognitionLanguages.standard
     ) async throws {
+        precondition(text.contains { !$0.isWhitespace }, Self.emptyTextMessage)
         precondition(timeout >= .zero, "A timeout cannot be negative.")
         let disappeared = try await repeatUntilFound(timeout: timeout) { () async throws -> Bool? in
             try await linesOnScreen(reading: text, languages: languages).isEmpty ? true : nil
@@ -542,16 +555,21 @@ public actor InputSession {
     /// With ``PasteOptions/restoringPasteboard``, the session first saves the device pasteboard, every item
     /// and type, to a Mac pasteboard of its own (never the Mac's general pasteboard), reads the screen for
     /// the prompt after Command-V, and writes the saved pasteboard back 0.3 seconds after the paste went
-    /// through: when there was no prompt, or once Allow was tapped. While the prompt still waits for Allow,
-    /// the app has not read the pasteboard yet, so it is left holding the pasted text and
-    /// ``PasteOutcome/pasteboardRestored`` is `false`. The Mac pasteboard is removed in every case.
+    /// through: when there was no prompt, or once Allow was tapped. A prompt that comes up late would read
+    /// the restored pasteboard once allowed, so when the first reading finds none the screen is read again
+    /// half a second later, and only a second reading without the prompt counts as no prompt. While the
+    /// prompt still waits for Allow, the app has not read the pasteboard yet, so it is left holding the
+    /// pasted text and ``PasteOutcome/pasteboardRestored`` is `false`. When writing the text or sending
+    /// Command-V fails, nothing was pasted, so the saved pasteboard is written back before the error is
+    /// thrown. The Mac pasteboard is removed in every case.
     ///
     /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
     ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
     ///   Allow label, ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
     ///   ``DeviceUseError/Code/locationOutOfBounds`` when the screenshot is landscape, so where Allow is
     ///   cannot be told. Nothing is tapped then; each message says the text was sent. With
-    ///   ``PasteOptions/restoringPasteboard``, each message also says whether the pasteboard was restored.
+    ///   ``PasteOptions/restoringPasteboard``, every failure keeps its code, and its message says whether
+    ///   anything was pasted and whether the pasteboard was restored.
     @discardableResult
     public func paste(_ text: String, options: PasteOptions = []) async throws -> PasteOutcome {
         let deviceIdentifier = device.coreDeviceIdentifier.uuidString
@@ -565,12 +583,21 @@ public actor InputSession {
                 throw DeviceUseError(error.code, "Could not save the device pasteboard, so nothing was pasted: \(error.description)")
             }
         }
-        try await devicectl.copyToPasteboard(text, ofDevice: deviceIdentifier)
-        try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
+        do {
+            try await devicectl.copyToPasteboard(text, ofDevice: deviceIdentifier)
+            try await perform(KeystrokePlanner.keystroke(Self.pasteKeyUsage, modifiers: KeyModifierFlags.command.usages))
+        } catch {
+            guard let savedPasteboard else {
+                throw error
+            }
+            // Nothing was pasted, so the app cannot read the saved contents instead of the text: put them back.
+            throw await restoreAfterFailedPaste(savedPasteboard, failure: error, ofDevice: deviceIdentifier)
+        }
         var outcome = PasteOutcome()
         if options.contains(.allowingPrompt) || savedPasteboard != nil {
             do {
-                outcome = try await checkPastePrompt(tappingAllow: options.contains(.allowingPrompt))
+                outcome = try await checkPastePrompt(
+                    tappingAllow: options.contains(.allowingPrompt), readingTwice: savedPasteboard != nil)
             } catch let error as DeviceUseError {
                 let restoreNote = savedPasteboard == nil ? "" : " The device pasteboard was not restored and holds the pasted text."
                 throw DeviceUseError(
@@ -592,11 +619,40 @@ public actor InputSession {
         return outcome
     }
 
+    /// Writes `savedPasteboard` back after writing the text or sending Command-V failed with `failure`, and
+    /// returns the error to throw: `failure` with its code kept, saying what the pasteboard holds now.
+    private func restoreAfterFailedPaste(
+        _ savedPasteboard: SavedPasteboard,
+        failure: any Error,
+        ofDevice deviceIdentifier: String
+    ) async -> any Error {
+        guard let failure = failure as? DeviceUseError else {
+            // Cancellation and the like: put the pasteboard back as well as can be, and pass the error on.
+            try? await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+            return failure
+        }
+        do {
+            try await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+        } catch {
+            let restoreFailure = (error as? DeviceUseError)?.description ?? String(describing: error)
+            #log(.error, "Restoring the pasteboard after a failed paste failed too")
+            return DeviceUseError(
+                failure.code,
+                "Nothing was pasted, but the device pasteboard could not be restored and may hold the pasted text: \(failure.description) Restoring failed: \(restoreFailure)")
+        }
+        #log(.info, "Restored the pasteboard after a failed paste")
+        return DeviceUseError(failure.code, "Nothing was pasted, and the device pasteboard was restored: \(failure.description)")
+    }
+
     /// The V key, for Command-V.
     private static let pasteKeyUsage: UInt16 = 0x19
 
     /// How long after Command-V the screen is read for the paste prompt.
     private static let pastePromptDelay: Duration = .milliseconds(500)
+
+    /// How long after a first reading without the paste prompt the screen is read again, when restoring the
+    /// pasteboard depends on the prompt not being there.
+    private static let pastePromptSecondReadingDelay: Duration = .milliseconds(500)
 
     /// How long after the paste went through (no prompt, or Allow tapped) the saved pasteboard is written
     /// back, so the app has read the pasted text first. Nothing tells when an app reads the pasteboard.
@@ -612,10 +668,18 @@ public actor InputSession {
 
     /// Waits ``pastePromptDelay`` and reads the screen for the paste prompt. When it is there and
     /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting.
-    private func checkPastePrompt(tappingAllow: Bool) async throws -> PasteOutcome {
+    ///
+    /// With `readingTwice`, a first reading without the prompt is followed by a second one
+    /// ``pastePromptSecondReadingDelay`` later, and the prompt is taken to be absent only when neither
+    /// shows it.
+    private func checkPastePrompt(tappingAllow: Bool, readingTwice: Bool) async throws -> PasteOutcome {
         try await clock.sleep(for: Self.pastePromptDelay)
-        let textOnScreen = try await readTextOnScreen()
-        guard !textOnScreen.lines.matching(Self.pastePromptMarker).isEmpty else {
+        var textOnScreen = try await readTextOnScreen()
+        if readingTwice, !Self.showsPastePrompt(textOnScreen) {
+            try await clock.sleep(for: Self.pastePromptSecondReadingDelay)
+            textOnScreen = try await readTextOnScreen()
+        }
+        guard Self.showsPastePrompt(textOnScreen) else {
             return PasteOutcome()
         }
         guard tappingAllow else {
@@ -642,6 +706,11 @@ public actor InputSession {
         }
         try await tap(at: allowLine.location())
         return PasteOutcome(promptAppeared: true, promptAllowed: true)
+    }
+
+    /// Whether a line of `textOnScreen` names the service of the paste prompt's title.
+    private static func showsPastePrompt(_ textOnScreen: TextOnScreen) -> Bool {
+        !textOnScreen.lines.matching(pastePromptMarker).isEmpty
     }
 
     /// Presses one key while holding the modifiers, as for a keyboard shortcut.

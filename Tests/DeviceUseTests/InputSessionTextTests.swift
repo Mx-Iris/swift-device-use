@@ -174,4 +174,34 @@ struct InputSessionTextTests {
             try? await session.waitForTextToDisappear("设置", timeout: .seconds(-1))
         }
     }
+
+    @Test("locating empty text is a programming error")
+    func locatingEmptyTextStopsTheProcess() async {
+        await #expect(processExitsWith: .failure) {
+            let clock = ImmediateClock()
+            let session = InputSession.recording(
+                transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: .capturingScreenshots())
+            _ = try? await session.locateText("")
+        }
+    }
+
+    @Test("waiting for text that is only whitespace is a programming error")
+    func waitingForWhitespaceStopsTheProcess() async {
+        await #expect(processExitsWith: .failure) {
+            let clock = ImmediateClock()
+            let session = InputSession.recording(
+                transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: .capturingScreenshots())
+            _ = try? await session.waitForText(" \n ", timeout: .zero)
+        }
+    }
+
+    @Test("waiting for empty text to disappear is a programming error, not an instant success")
+    func waitingForEmptyTextToDisappearStopsTheProcess() async {
+        await #expect(processExitsWith: .failure) {
+            let clock = ImmediateClock()
+            let session = InputSession.recording(
+                transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: .capturingScreenshots())
+            try? await session.waitForTextToDisappear("")
+        }
+    }
 }

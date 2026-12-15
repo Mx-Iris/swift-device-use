@@ -16,13 +16,17 @@ package final class RecordingInputTransport: InputTransport {
 
     private let clock: ImmediateClock
     private let failingTouchPhase: TouchPhase?
+    private let failingKeyUsage: UInt16?
     private let recordedEvents = Mutex<[Event]>([])
 
-    /// - Parameter failingTouchPhase: Touches in this phase throw instead of being recorded, to test how a
-    ///   session recovers from a failed delivery.
-    package init(clock: ImmediateClock, failingTouchPhase: TouchPhase? = nil) {
+    /// - Parameters:
+    ///   - failingTouchPhase: Touches in this phase throw instead of being recorded, to test how a session
+    ///     recovers from a failed delivery.
+    ///   - failingKeyUsage: Key events with this usage throw instead of being recorded, likewise.
+    package init(clock: ImmediateClock, failingTouchPhase: TouchPhase? = nil, failingKeyUsage: UInt16? = nil) {
         self.clock = clock
         self.failingTouchPhase = failingTouchPhase
+        self.failingKeyUsage = failingKeyUsage
     }
 
     deinit {
@@ -54,6 +58,9 @@ package final class RecordingInputTransport: InputTransport {
     }
 
     package func sendKey(usage: UInt16, isDown: Bool) async throws {
+        if usage == failingKeyUsage {
+            throw DeviceUseError(.coreDeviceFailed, "RecordingInputTransport was told to fail key usage \(usage).")
+        }
         record(.key(usage: usage, isDown: isDown, at: clock.elapsed))
     }
 

@@ -88,7 +88,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 确认框的标题在各种语言里都含写入方的名字 `dtpasteboardd`，所以有一行含它就认为框在；允许按钮按已知的五种写法（英、简中、繁中、日、韩）整行匹配，因为每种语言的“不允许粘贴”都包含“允许粘贴”。截图是横屏、或多行都是按钮文字时报错且什么都不点：库拿不到界面方向，按竖屏换算会点错。看到确认框之后的失败说明都以 “The text was written to the pasteboard and Command-V was sent” 开头，防止调用方重复粘贴。
 
 **恢复剪贴板走 `devicectl device pasteboard transfer`，不加私有接口。**
-提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错、取消都会释放。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
+提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错、取消都会释放。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容；同样的原因，恢复时第一次读屏没看到框，就再等 0.5 秒读第二次，两次都没有才写回（只带 `.allowingPrompt` 时仍只读一次）。写入剪贴板或发 Command-V 失败时文字没有粘出去，先用存档写回再抛出原错误码，说明写明剪贴板是否已恢复。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
 
 **日志不记屏幕上的文字与粘贴的内容。**
 识别与找字的日志只记行数、截图尺寸、耗时与位置，粘贴只记字符数与确认框、恢复的结果，不写识别出的文字和要粘贴的文字：屏幕与剪贴板上可能有用户的私人内容。
@@ -155,7 +155,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 - 横屏：方向要调用方用 `--orientation` / `orientation:` 给出；不给就按竖屏解释，给错一侧会点到关于屏幕中心对称的位置，都不报错。`portrait-upside-down` 的换算没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向，不改变坐标怎么解释。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
-- 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后只在 0.5 秒时读一次屏，更晚弹出的框会被当作没有。
+- 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后 0.5 秒读一次屏，更晚弹出的框会被当作没有；带 `.restoringPasteboard` 时没看到框会再隔 0.5 秒读第二次，晚于第二次读屏才弹出的框仍会漏判，这时剪贴板已写回，点“允许”会粘进原来的内容。
 - 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
 - 截图找字：识别模型冷启动（开机后第一次，以及闲置一阵后）时一次要 27–30 秒；主屏幕图标下的 App 名字不响应点按，`tap --text` 点了没反应；只在 @2x 的 iPhone 11 上实测过。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。

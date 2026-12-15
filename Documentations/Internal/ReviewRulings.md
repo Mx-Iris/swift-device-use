@@ -8,3 +8,5 @@
 | 2026-12-15 | `pinch` / `rotate` 的中心离横屏边缘太近时，`locationOutOfBounds` 的说明给的是换算后的原生竖屏比例，不是调用方传的横屏坐标 | `Sources/DeviceUse/Gestures/GesturePlanner.swift:134, 161` | 不修 | 只是说明文字对不上，不影响送达的输入；调用方看到越界就会换中心点 |
 | 2026-12-15 | `open-url localhost:8080`、`apple.com:443` 这类 `host:port` 写法通过了“要有 scheme”的检查，连上设备后才报 `devicectlFailed` | `Sources/DeviceUseCommand/Commands/ApplicationCommands.swift` · `OpenURLCommand.parsedURL()` | 不修 | iOS 上 `com.example.app:/path` 这类带点的 scheme 很常见，按语法区分不了 `host:port`；devicectl 的报错原文已经说明没有 App 处理它 |
 | 2026-12-15 | 提案网页版的状态与进度落后于 `.md` | `Documentations/Evolutions/draft-*.html` | 不修（按流程） | 提案流程规定状态变化与补证据不重新生成，正式收尾取号时按最终提案统一重新生成 |
+| 2026-12-15 | iPad 倒置（`portrait-upside-down`）而 App 跟着转时，`paste --allow-prompt` 按竖屏换算点“允许”会点到转了半圈的位置 | `Sources/DeviceUse/InputSession.swift` · `checkPastePrompt` | 不修（推测） | 库拿不到界面方向，截图在倒置时看起来仍是竖的；手边没有 iPad 验证；与横屏同理，以后有自动判断方向时一并解决 |
+| 2026-12-15 | 设备剪贴板为空时 `pasteboard transfer from/to` 可能失败，让 `--restore-pasteboard` 报错 | `Sources/DeviceUse/InputSession.swift` · `paste(_:options:)` | 疑似误报 | 2026-12-15 在 iPhone 11 上把空的 Mac 剪贴板写过去后设备仍有一项内容，构造不出空剪贴板；存、取都以退出码 0 结束 |

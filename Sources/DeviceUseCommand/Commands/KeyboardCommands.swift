@@ -63,8 +63,11 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
             With --restore-pasteboard, device-use first saves the device's pasteboard, every item and type, \
             to a Mac pasteboard of its own (the Mac's own pasteboard is not touched), reads the screen for the \
             prompt after Command-V, and writes the saved pasteboard back once the paste has gone through: when \
-            there was no prompt, or once --allow-prompt tapped Allow. While the prompt still waits for Allow, \
-            the pasteboard is not restored and keeps the pasted text, and the output says so.
+            there was no prompt, or once --allow-prompt tapped Allow. When the first reading finds no prompt, \
+            it reads the screen again half a second later, in case the prompt is slow to come up. While the \
+            prompt still waits for Allow, the pasteboard is not restored and keeps the pasted text, and the \
+            output says so. When writing the text or sending Command-V fails, nothing was pasted, and the \
+            saved pasteboard is written back before the error is reported.
             """)
 
     @Argument(help: "The text to paste. Omit it with --stdin.")

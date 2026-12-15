@@ -41,7 +41,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，截图是横屏报 `locationOutOfBounds`（库拿不到界面方向，按竖屏换算会点错）。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
 
 **要保住设备剪贴板就带 `--restore-pasteboard`。**
-写入之前先用 `devicectl device pasteboard transfer from --data-policy all-resolved` 把设备剪贴板的全部项目与类型存到 Mac 上一个专用名字的剪贴板（`com.mxiris.device-use.saved-pasteboard.<UUID>`，不碰 Mac 自己的剪贴板）；粘贴后照 `--allow-prompt` 的办法认一次确认框：没有框，或框已经被点掉，就等 0.3 秒（让 App 先读到粘贴的文字）再 `transfer to` 写回，输出加上 `and restored the pasteboard`、`pasteOutcome` 多一个 `pasteboardRestored`；最后不论成败都释放那个 Mac 剪贴板。**框还在（没写 `--allow-prompt`）就不恢复**：App 还没读剪贴板，这时写回会让它粘进旧内容。输出是 `Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard`，设备剪贴板里留着粘贴的文字。两个选项一起用最省事：`paste "你好" --allow-prompt --restore-pasteboard`。存档、读屏、写回任何一步失败，说明里都写明粘贴做到哪一步、剪贴板此刻是什么。
+写入之前先用 `devicectl device pasteboard transfer from --data-policy all-resolved` 把设备剪贴板的全部项目与类型存到 Mac 上一个专用名字的剪贴板（`com.mxiris.device-use.saved-pasteboard.<UUID>`，不碰 Mac 自己的剪贴板）；粘贴后照 `--allow-prompt` 的办法认确认框，第一次没看到就再等 0.5 秒读第二次（框晚一点弹出时，写回的旧内容会在点“允许”后被粘进去），两次都没有才算没有框：没有框，或框已经被点掉，就等 0.3 秒（让 App 先读到粘贴的文字）再 `transfer to` 写回，输出加上 `and restored the pasteboard`、`pasteOutcome` 多一个 `pasteboardRestored`；最后不论成败都释放那个 Mac 剪贴板。**框还在（没写 `--allow-prompt`）就不恢复**：App 还没读剪贴板，这时写回会让它粘进旧内容。输出是 `Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard`，设备剪贴板里留着粘贴的文字。两个选项一起用最省事：`paste "你好" --allow-prompt --restore-pasteboard`。写入剪贴板或发 Command-V 失败时文字没有粘出去，会先把存档写回再报错（错误码不变，说明写“Nothing was pasted, and the device pasteboard was restored”；写回也失败时说明剪贴板里可能是要粘贴的文字）。存档、读屏、写回任何一步失败，说明里都写明粘贴做到哪一步、剪贴板此刻是什么。
 
 **输入法正在组字时，组合键可能只确认组字。**
 中文、日文输入法下打出带下划线的待选文字后，`key a --modifiers command` 这类组合键先把待选文字确认上屏，不会全选。先确认组字（或改用 `paste`），再发组合键。
@@ -363,7 +363,7 @@ EOF
 - 混用多种输入：一个会话里第一次用到触摸、按键、键盘中的第二种、第三种时，会先等 0.5 秒再发，因为设备会丢掉刚建好的能力连接上的第一组事件（见[实现说明](../Internal/CoreDeviceBinding.md)）。调用方不用做任何事；只用一种输入的会话不受影响。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
-- 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 与 `--restore-pasteboard` 各多读一次屏；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
+- 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 多读一次屏，带 `--restore-pasteboard` 时没看到确认框还要隔 0.5 秒再读一次；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
 - 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
 ## 已知限制
@@ -378,7 +378,7 @@ EOF
 - 识别只在 @2x 的 iPhone 11 上实测过；@3x 机型是否也要放大没有核实。
 - `paste --restore-pasteboard` 只在真机上用文字内容核实过：图片等非文字内容、多个项目、机密类型（密码）能否完整存档并写回，写回后剪贴板内容的来源是否变成 `dtpasteboardd`（用户之后再粘贴时可能又弹确认框），都没有核实。
 - `paste --restore-pasteboard` 不带 `--allow-prompt` 时，确认框还在就不恢复，设备剪贴板里留着粘贴的文字。
-- `paste --allow-prompt` 在 Command-V 之后 0.5 秒读屏；确认框比这更晚弹出时会被当作没有框。
+- `paste --allow-prompt` 在 Command-V 之后 0.5 秒读屏；带 `--restore-pasteboard` 时第一次没看到框，再隔 0.5 秒读第二次。只带 `--allow-prompt` 时，比第一次读屏更晚弹出的框会被当作没有；带 `--restore-pasteboard` 时，晚于第二次读屏（Command-V 之后约 1 秒加两次读屏的耗时）才弹出的框仍会漏判，这时剪贴板已经写回，用户点“允许”会粘进原来的内容。
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
 - 依赖 Xcode 安装的私有框架 CoreDevice，Xcode 升级可能让它失效，见[实现说明](../Internal/CoreDeviceBinding.md)。
@@ -394,7 +394,7 @@ EOF
 - 探针在 iOS 27.2.1 的 iPhone 11 上验证过点击、滑动、Home 键与键盘输入（见配套提案的前期调研）。
 - `--screenshot` 的单元测试在 `InputStepTests`、`RunCommandTests`、`CommandLineParsingTests`：截图在等待之后、文件写对、文件夹缺失在连接前报出、JSON 只在要了截图时多键、截图失败时带 `inputDelivered`、脚本步骤带截图，以及十八个命令都有这个选项。真机（iPhone 11，只读方向、不发触摸）上 `orientation --screenshot` 存下 828 × 1792 的 PNG，两行带 `--screenshot` 的脚本加 `--json` 两步各带 `screenshot`。
 - 截图找字：`TextRecognitionTests` 用 CoreText 现画的中英文图片核对识别、像素坐标、放大后换回原图、排序与匹配规则（不提交真机截图）；`InputSessionTextTests` 用识别器替身核对唯一命中、未找到、多处命中、等出现与消失、零超时也读一次；`TextCommandTests` 核对 `find-text`、`tap --text`、`wait-for-text` 的输出、二选一校验、横屏换算与拒收、脚本步骤。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在；设置 App 里五行脚本 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 退出码 0。`tap --text 设置`（主屏幕上的名字）没有打开设置，见已知限制。
-- 粘贴的两个选项：`InputSessionPasteTests`、`InputSessionPasteboardRestoreTests` 核对五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、存档在任何输入之前、写回在点允许之后、框还在时不写回、四种失败下都释放 Mac 剪贴板。真机（iPhone 11、Safari 地址栏）上先用 `devicectl` 放入标记文字，`paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框、地址栏是“你好”，之后读回标记文字、类型不变；只写 `--restore-pasteboard` 时输出说明没有恢复、剪贴板里是粘贴的文字。
+- 粘贴的两个选项：`InputSessionPasteTests`、`InputSessionPasteboardRestoreTests` 核对五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、存档在任何输入之前、写回在点允许之后、框还在时不写回、确认框在第二次读屏才出现时照样认出、写入或 Command-V 失败时先写回再报错、各种失败下都释放 Mac 剪贴板。真机（iPhone 11、Safari 地址栏）上先用 `devicectl` 放入标记文字，`paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框、地址栏是“你好”，之后读回标记文字、类型不变；只写 `--restore-pasteboard` 时输出说明没有恢复、剪贴板里是粘贴的文字。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
 
 ## 延伸阅读

@@ -437,3 +437,4 @@ C2. **检查点：真机上的粘贴确认框与剪贴板恢复**（已完成，
 | 2026-12-15 | 只写 `--restore-pasteboard` 时只认确认框、不点；框还在时结果写“left the paste prompt waiting without restoring the pasteboard” | 不替调用方点允许；脚本只打印这一句，所以写进主句 |
 | 2026-12-15 | C2 只用文字内容核实恢复 | 给设备剪贴板放图片要先写 Mac 剪贴板（或写一个专用剪贴板的小程序），不碰用户的 Mac 剪贴板就做不了；多类型、多项内容的完整性留作推测，写进使用指南的已知限制 |
 | 2026-12-15 | skill 建议每次 `paste` 都带 `--allow-prompt`，设备不是明确可随便用的测试机时再加 `--restore-pasteboard` | 前者省掉一轮截图和算坐标；后者多约 1 秒，只在要保住主人剪贴板时值得 |
+| 2026-12-15 | 自审第 1 轮：存档后写剪贴板或发 Command-V 失败时先写回再报错；带恢复时没看到确认框就 0.5 秒后再读一次屏，两次都没有才写回；`RecognizedText.==` 的参数不缩写；库的找字与等待接口拦下空文字 | 前两条防止主人的剪贴板丢失、旧内容被晚弹出的确认框粘进去（回归测试 `failedCommandVRestoresThePasteboard`、`latePromptKeepsThePastedText` 等）；倒置 iPad 与空剪贴板两条记为不修 |
