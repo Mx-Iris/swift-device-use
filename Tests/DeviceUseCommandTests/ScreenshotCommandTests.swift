@@ -88,23 +88,6 @@ struct ScreenshotCommandTests {
         #expect(try decodedData(portrait.standardOutput.only ?? "")["orientation"] as? String == "portrait")
     }
 
-    @Test("in a script, screenshot reads the interface's orientation afresh")
-    func screenshotInAScriptReadsTheOrientationAfresh() async throws {
-        let folder = try TemporaryFolder()
-        let step = try #require(try DeviceUseCommandLine.parseAsRoot(["screenshot", folder.pngPath]) as? ScreenshotCommand)
-        let clock = ImmediateClock()
-        let devicectl = RecordingDevicectl.turningInterface(screenshotSizes: [(width: 1792, height: 828)], currentOrientations: ["rot90"])
-        // The session started in portrait; the interface has turned since.
-        let session = InputSession.recording(transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: devicectl.client)
-
-        let report = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
-            try await step.report(on: session)
-        }
-
-        #expect(report.orientation == .landscapeRight)
-        #expect(devicectl.commandCount(startingWith: DevicectlClient.displaysCommand) == 1)
-    }
-
     @Test("other commands leave landscape out of the JSON")
     func otherCommandsLeaveLandscapeOut() async throws {
         let step = try #require(try DeviceUseCommandLine.parseAsRoot(["tap", "1", "2", "--json"]) as? TapCommand)

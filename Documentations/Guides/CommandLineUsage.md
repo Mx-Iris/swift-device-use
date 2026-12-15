@@ -41,7 +41,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **粘贴可能先弹出系统的粘贴确认框，带 `--allow-prompt` 就自动点掉。**
 `paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在（粘贴的文字本身含这个词时，还要看到“允许粘贴”那一行；屏幕上碰巧另有这个词时会被当成确认框，带恢复时就不恢复剪贴板），再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
 
-横屏下也能点掉：截图是横的时，先读一次显示器报告的界面方向（约 0.3 秒），按它换算“允许粘贴”的位置；截图与方向横竖对不上（界面正在转）就等 1 秒重截、重读一次。
+横屏和 iPad 倒置时也能点掉：确认框在、要点“允许粘贴”时，总先读一次显示器报告的界面方向（约 0.3 秒），按它换算“允许粘贴”的位置——倒置时截图仍是竖的，光看截图横竖分不出来；截图与方向横竖对不上（界面正在转）就等 1 秒重截、重读一次。没有确认框时不读方向，不多花时间。
 
 确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，界面转向中、1 秒后截图仍与方向对不上报 `locationOutOfBounds`。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
 
@@ -92,7 +92,7 @@ let orientation = try await session.screenOrientation  // .landscapeLeft
 try await session.tap(at: .pixels(x: 896, y: 66, orientation: orientation))
 ```
 
-屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键），另有 `orientation`，是截图时界面的方向（`portrait`、`landscape-left` 这类名字，只有 `screenshot` 命令给出）。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。
+屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键），另有 `orientation`，是命令开始（连接设备）时界面的方向（`portrait`、`landscape-left` 这类名字，只有单条 `screenshot` 命令给出，不另花时间）。截图在它之后才截，转屏后约 1 秒内两者可能对不上：刚转过屏时以截图的横竖和 `landscape` 为准。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。
 
 - 方向从哪来：`devicectl device info displays` 里主显示器的 `currentOrientation`（`rot0`、`rot90`、`rot180`、`rot270`），它跟着界面转，而不是跟着设备转：不随设备转的 App 与 iPhone 桌面在设备横放时仍是 `rot0`，截图也是竖的，坐标照竖屏解释，不用管设的是什么方向。iPad 倒置且 App 跟着转时截图看起来是竖的、坐标却转了半圈，`rot180` 也会照 `portrait-upside-down` 换算（按几何推得，没有在 iPad 上核实）。
 - 单条命令用会话建立时读到的方向，不多花时间。`run` 脚本里每个用自动方向的坐标步骤执行前都重读一次（约 0.3 秒），脚本中途转屏（启动横屏 App、播放视频）也按当时的方向换算，见下文 `run`。
@@ -362,7 +362,7 @@ EOF
 和单条命令一样，每步以 barrier 加稳定时间结束，下一步开始时上一步已经送达；页面切换、网络加载要自己等，有文字可等时用 `wait-for-text`，否则写 `wait`。脚本没有条件判断：`wait-for-text`、`tap --text` 能等界面、点屏幕上有的字，但某一步失败整份脚本就停。要看结果才能决定下一步时（可能弹也可能不弹的对话框、事先不知道内容的列表），把脚本分成几段，每段最后一行带 `--screenshot`。脚本里的 `paste` 带上 `--allow-prompt`；不带时放在最后一行。
 
 **脚本中途转屏，坐标按当时的方向换算。**
-整份脚本共用一个会话，界面可能在两步之间转向（`orientation landscape-left`、启动横屏 App、播放视频）。所以每个不写 `--orientation` 的坐标步骤执行前都重读一次显示器的方向，每步多约 0.3 秒；写了具体方向的行、不带坐标的步骤（`key`、`wait`、`launch` 等）不读。`tap --text`、`find-text` 与单条命令一样在截图后读方向。要省这 0.3 秒，就在确定方向的行上写具体方向。
+整份脚本共用一个会话，界面可能在两步之间转向（`orientation landscape-left`、启动横屏 App、播放视频）。所以每个不写 `--orientation` 的坐标步骤执行前都重读一次显示器的方向，每步多约 0.3 秒；写了具体方向的行、不带坐标的步骤（`key`、`wait`、`launch`、`screenshot` 等）不读。`tap --text`、`find-text` 与单条命令一样在截图后读方向。要省这 0.3 秒，就在确定方向的行上写具体方向。
 
 ```sh
 device-use run --device "Lab iPhone" <<'EOF'
@@ -418,7 +418,7 @@ EOF
 - 真机测试 `Tests/DeviceUseTests/OnDeviceTests.swift`：设置 `DEVICE_USE_TEST_DEVICE` 才运行，建会话、列设备、截图（核对尺寸等于屏幕尺寸）、读方向，都不发输入。
 - 方向在 iPhone 11 上用 `devicectl` 设过横屏再改回竖屏，读回的值与设置的一致。
 - 横屏坐标在 iPhone 11 的 Safari 里核实了 `landscape-left` 与 `landscape-right`：从横屏截图读的坐标带 `--orientation` 点中地址栏（见上文换算的原理）。
-- 自动判断界面方向：`ScreenLocationTests`、`InputSessionScreenTests` 核对四个角度与方向的对应、其他角度没有方向、会话建立时的值不调 `devicectl`、每次读取都问 `devicectl`；`CommandLineParsingTests`、`InputStepTests` 核对 `--orientation` 默认 `auto`、具体方向优先、平放仍是用法错误，会话报 `rot270` 时 `tap 896 66` 落在原生竖屏 (762, 896)；`ScriptRunnerTests` 核对脚本在两步之间把角度从 0 改成 270 时第二步按横屏换算，写了具体方向的行与 `key`、`wait` 不读；`TextCommandTests`、`InputSessionPasteTests`、`ScreenshotCommandTests` 核对横屏下 `tap --text`、`find-text` 自动换算，横竖对不上时等 1 秒重试一次再报错，横屏确认框读方向后被点掉，新横屏提示与 JSON 的 `orientation`。
+- 自动判断界面方向：`ScreenLocationTests`、`InputSessionScreenTests` 核对四个角度与方向的对应、其他角度没有方向、会话建立时的值不调 `devicectl`、每次读取都问 `devicectl`；`CommandLineParsingTests`、`InputStepTests` 核对 `--orientation` 默认 `auto`、具体方向优先、平放仍是用法错误，会话报 `rot270` 时 `tap 896 66` 落在原生竖屏 (762, 896)；`ScriptRunnerTests` 核对脚本在两步之间把角度从 0 改成 270 时第二步按横屏换算，写了具体方向的行与 `key`、`wait` 不读；`TextCommandTests`、`InputSessionPasteTests`、`ScreenshotCommandTests` 核对横屏下 `tap --text`、`find-text` 自动换算，横竖对不上时等 1 秒重试一次再报错，横屏确认框读方向后被点掉，新横屏提示与 JSON 的 `orientation`；`ScriptRunnerTests` 的 `scriptScreenshotStepReadsNoOrientation` 核对脚本里的 `screenshot` 行不读方向；`InputSessionPasteTests` 的 `upsideDownPastePromptIsAllowed` 核对竖的截图、显示器报 `rot180` 时“允许”点在转了半圈的位置，`noPromptReadsNoOrientation` 核对没有确认框时不读方向。
 - 2026-12-15 在 iOS 27.2.1 的 iPhone 11 上用 Safari 核实自动方向：`landscape-left` 下不写方向的 `tap 896 68` 输出 `Tapped pixel (896.0, 68.0) in landscape-left`，地址栏进入编辑；一份 16 步的脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中（三张截图里都出现完整网址），整份脚本 19.7 秒；最后设回竖屏、回到主屏幕。地址栏进入编辑后按 Esc 退不出来，要结束 Safari。
 - 提案前期的小实验（同一台 iPhone 11）：`devicectl device orientation set` 返回后约 0.6 秒的第一次读取，显示器的 `currentOrientation` 已是目标值（`landscapeLeft` → `rot270`、`landscapeRight` → `rot90`、`portrait` → `rot0`）；截图比它慢，切回竖屏后立刻截的图仍是 1792 × 828，约 1 秒时截的都已跟上。每读一次约 0.3 秒。
 - 新手势与 App 控制在同一台 iPhone 11 的地图 App 里逐步截图确认：`launch` 打开地图并返回 pid，`double-tap` 放大，两指 `touch` 缩小，`drag` 拖动地图，`terminate` 结束地图回到桌面（见配套提案的“真机输入验证”）。

@@ -652,9 +652,10 @@ public actor InputSession {
     ///
     /// The first time an app pastes what device-use wrote, iOS may ask whether to allow it, and the text
     /// appears only once someone taps Allow. With ``PasteOptions/allowingPrompt``, the session reads the
-    /// screen half a second after Command-V and taps Allow when the prompt is there. When the prompt is on a
-    /// landscape screenshot, the session reads the orientation the interface is in to tell where Allow is,
-    /// as ``readTextOnScreenInInterfaceOrientation(languages:)`` does.
+    /// screen half a second after Command-V and taps Allow when the prompt is there. Before tapping, the
+    /// session reads the orientation the interface is in to tell where Allow is, as
+    /// ``readTextOnScreenInInterfaceOrientation(languages:)`` does: landscape, or upside down on an iPad,
+    /// which a screenshot's shape cannot tell from portrait. Without a prompt, the orientation is not read.
     ///
     /// With ``PasteOptions/restoringPasteboard``, the session first saves the device pasteboard, every item
     /// and type, to a Mac pasteboard of its own (never the Mac's general pasteboard), reads the screen for
@@ -670,8 +671,9 @@ public actor InputSession {
     /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
     ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
     ///   Allow label, ``DeviceUseError/Code/multipleTextsMatched`` when several do, and
-    ///   ``DeviceUseError/Code/locationOutOfBounds`` when the prompt is on a landscape screenshot and the
-    ///   interface is still turning a second later, so where Allow is cannot be told. Nothing is tapped then;
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when the screenshot with the prompt still disagrees with
+    ///   the orientation the display reports a second later, as while the interface turns, so where Allow is
+    ///   cannot be told. Nothing is tapped then;
     ///   each message says the text was sent. With ``PasteOptions/restoringPasteboard``, every failure keeps
     ///   its code, and its message says whether anything was pasted and whether the pasteboard was restored.
     @discardableResult
@@ -771,8 +773,8 @@ public actor InputSession {
     private static let pastePromptAllowLabels = ["Allow Paste", "允许粘贴", "允許貼上", "ペーストを許可", "붙여넣기 허용"]
 
     /// Waits ``pastePromptDelay`` and reads the screen for the paste prompt. When it is there and
-    /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting. A prompt on a landscape screenshot is
-    /// tapped in the orientation the interface is in, read after the screenshot.
+    /// `tappingAllow` is `true`, taps Allow; otherwise leaves it waiting. Allow is tapped in the orientation
+    /// the interface is in, read after the screenshot; without a prompt to allow, the orientation is not read.
     ///
     /// With `readingTwice`, a first reading without the prompt is followed by a second one
     /// ``pastePromptSecondReadingDelay`` later, and the prompt is taken to be absent only when neither
@@ -790,18 +792,18 @@ public actor InputSession {
         guard tappingAllow else {
             return PasteOutcome(promptAppeared: true)
         }
-        var orientation = ScreenOrientation.portrait
-        if isTurnedAQuarter(textOnScreen.screenshot) {
-            do {
-                let orientedTextOnScreen = try await orient(
-                    textOnScreen.screenshot, recognizedLines: textOnScreen.lines, languages: TextRecognitionLanguages.standard)
-                textOnScreen = orientedTextOnScreen.textOnScreen
-                orientation = orientedTextOnScreen.orientation
-            } catch let turning as InterfaceTurning {
-                throw DeviceUseError(
-                    .locationOutOfBounds,
-                    "the interface was turning when the screen was read for the paste prompt (\(turning.detail)), so where its Allow button is cannot be told. Tap Allow yourself.")
-            }
+        // The screenshot's shape cannot tell portrait from upside down, so the orientation is read whenever
+        // Allow is to be tapped.
+        let orientation: ScreenOrientation
+        do {
+            let orientedTextOnScreen = try await orient(
+                textOnScreen.screenshot, recognizedLines: textOnScreen.lines, languages: TextRecognitionLanguages.standard)
+            textOnScreen = orientedTextOnScreen.textOnScreen
+            orientation = orientedTextOnScreen.orientation
+        } catch let turning as InterfaceTurning {
+            throw DeviceUseError(
+                .locationOutOfBounds,
+                "the interface was turning when the screen was read for the paste prompt (\(turning.detail)), so where its Allow button is cannot be told. Tap Allow yourself.")
         }
         let allowLines = textOnScreen.lines.matchingExactly(anyOf: Self.pastePromptAllowLabels)
         let labelList = Self.pastePromptAllowLabels.joined(separator: ", ")

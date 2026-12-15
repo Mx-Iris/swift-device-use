@@ -300,6 +300,53 @@ struct InputSessionPastePromptTests {
         ])
     }
 
+    @Test("a prompt on a portrait screenshot of an interface turned upside down is allowed where Allow is in that orientation")
+    func upsideDownPastePromptIsAllowed() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        // An iPad turned upside down with the app following it: the screenshot is portrait-shaped, and the
+        // display reports a half turn.
+        let session = InputSession.recording(
+            transport: transport,
+            clock: clock,
+            devicectl: Self.pastingAndCapturing(currentOrientation: "rot180"),
+            textRecognizer: RecordingTextRecognizer(lines: [Self.promptTitle, Self.allowButton]))
+
+        let outcome = try await session.paste("你好", options: .allowingPrompt)
+
+        #expect(outcome == PasteOutcome(promptAppeared: true, promptAllowed: true))
+        // Upside-down pixel (414, 918) is portrait pixel (828 − 414, 1792 − 918) = (414, 874).
+        let allowCenter = try ScreenGeometry.iPhone11.normalizedPoint(for: .pixels(x: 414, y: 918, orientation: .portraitUpsideDown))
+        #expect(allowCenter == (try Self.touchPoint(x: 414, y: 874)))
+        #expect(transport.takeEvents() == Self.commandVEvents + [
+            .touch(TouchContacts(primary: allowCenter), .start, at: .milliseconds(630)),
+            .touch(TouchContacts(primary: allowCenter), .end, at: .milliseconds(710)),
+            .barrier(at: .milliseconds(710)),
+        ])
+    }
+
+    @Test("without a prompt on the screen the interface's orientation is not read")
+    func noPromptReadsNoOrientation() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let pastingAndCapturing = Self.pastingAndCapturing()
+        let displayReadings = Mutex(0)
+        let devicectl = DevicectlClient { arguments, standardInput in
+            if arguments.starts(with: DevicectlClient.displaysCommand) {
+                displayReadings.withLock { $0 += 1 }
+            }
+            return try await pastingAndCapturing.runJSONCommand(arguments, standardInput)
+        }
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl, textRecognizer: RecordingTextRecognizer(lines: [Self.noteTitle]))
+
+        let outcome = try await session.paste("你好", options: .allowingPrompt)
+
+        #expect(outcome == PasteOutcome())
+        #expect(displayReadings.withLock { $0 } == 0)
+        #expect(transport.takeEvents() == Self.commandVEvents)
+    }
+
     @Test("a prompt on a landscape screenshot while the display still reports portrait a second later fails with locationOutOfBounds, and nothing is tapped")
     func landscapePromptWhileTheInterfaceTurnsIsNotTapped() async throws {
         let clock = ImmediateClock()
@@ -436,7 +483,8 @@ struct InputSessionPasteboardRestoreTests {
                 if failingCommands.contains(where: { arguments.starts(with: $0) }) {
                     throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1.")
                 }
-                if arguments.starts(with: InputSessionPasteboardRestoreTests.screenshotCommand) {
+                if arguments.starts(with: InputSessionPasteboardRestoreTests.screenshotCommand)
+                    || arguments.starts(with: DevicectlClient.displaysCommand) {
                     return try await screenshots.runJSONCommand(arguments, standardInput)
                 }
                 return DevicectlFixtures.successDocument

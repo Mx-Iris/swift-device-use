@@ -159,6 +159,22 @@ struct ScriptRunnerTests {
         _ = transport.takeEvents()
     }
 
+    @Test("a screenshot step reads no orientation: its result has nowhere to put it")
+    func scriptScreenshotStepReadsNoOrientation() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        // A display angle that is not a quarter turn would fail the step if it read the orientation.
+        let devicectl = RecordingDevicectl.turningInterface(screenshotSizes: [(width: 1792, height: 828)], currentOrientations: ["rot45"])
+
+        let (results, _) = try await run("screenshot \(folder.pngPath)", transport: transport, clock: clock, devicectl: devicectl.client)
+
+        #expect(results.map(\.action) == ["screenshot"])
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 1)
+        #expect(devicectl.commandCount(startingWith: DevicectlClient.displaysCommand) == 0)
+        #expect(transport.takeEvents().isEmpty)
+    }
+
     @Test("a script follows the interface when it turns between two steps")
     func scriptFollowsARotationBetweenSteps() async throws {
         let reportedRotations = Mutex(["rot0", "rot270"])

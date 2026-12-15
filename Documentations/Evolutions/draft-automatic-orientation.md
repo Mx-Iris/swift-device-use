@@ -271,3 +271,4 @@ C1. **检查点：真机上不写方向也点得准**（已完成） —— 依�
 | 2026-12-15 | 截图与方向的对照与重试放进库（`readTextOnScreenInInterfaceOrientation`），先对照横竖再识别文字；粘贴只在截图横着时才读方向 | 粘贴在库里用不到命令行模块；重试不白做一次识别；竖屏截图不多花 0.3 秒 |
 | 2026-12-15 | 自己截图的命令在 `auto` 下一律现读方向；`find-text` 不再给横屏提示 | 截图本身是现截的，方向也应是现在的；不写方向时已自动换算 |
 | 2026-12-15 | 根命令与 `orientation` 子命令的帮助、`checkOrientation` 的报错一并改为“不写方向或写界面当前的方向” | 原文还要求横屏时带 `--orientation`，与默认自动矛盾 |
+| 2026-12-15 | 自审第 1 轮：脚本里的 `screenshot` 步骤不读方向；`paste --allow-prompt` 遇到确认框时总读一次方向（推翻此前“只在截图横着时读”）；方向解析规则只留一份；单条 `screenshot --json` 的 `orientation` 文档写明是命令开始时的方向 | 白读的 0.3 秒与不认识的角度会让脚本失败（回归测试 `scriptScreenshotStepReadsNoOrientation`）；iPad 倒置时点错“允许”（`upsideDownPastePromptIsAllowed`），已裁决清单相应改为已修 |

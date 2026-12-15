@@ -1100,7 +1100,7 @@ struct PasteRestorePasteboardCommandTests {
         var client: DevicectlClient {
             let screenshots = DevicectlClient.capturingScreenshots()
             return DevicectlClient { [self] arguments, standardInput in
-                if arguments.starts(with: ["device", "capture", "screenshot"]) {
+                if arguments.starts(with: ["device", "capture", "screenshot"]) || arguments.starts(with: DevicectlClient.displaysCommand) {
                     return try await screenshots.runJSONCommand(arguments, standardInput)
                 }
                 recordedPasteboardCommands.withLock { $0.append(Array(arguments.prefix(4))) }

@@ -189,12 +189,12 @@ struct ScreenOrientationOption: ParsableArguments {
     /// the interface's. `freshly` reads it from the device (about 0.3 seconds), for a step that may follow
     /// a turn of the interface; otherwise it is the orientation the session started in, which costs nothing.
     func resolved(on session: InputSession, freshly: Bool) async throws -> ScreenOrientation {
-        switch try coordinateOrientation {
-        case .fixed(let orientation):
-            orientation
-        case .automatic:
-            freshly ? try await session.screenOrientation : session.screenOrientationAtStart
-        }
+        let coordinateOrientation = try coordinateOrientation
+        // A named orientation does not depend on the interface, so only `auto` pays for reading the device.
+        let interfaceOrientation = freshly && coordinateOrientation == .automatic
+            ? try await session.screenOrientation
+            : session.screenOrientationAtStart
+        return coordinateOrientation.resolved(interfaceOrientation: interfaceOrientation)
     }
 
     /// Takes a screenshot and recognizes its text, with the orientation to convert the lines in: the one
