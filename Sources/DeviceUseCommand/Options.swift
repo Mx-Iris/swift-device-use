@@ -424,17 +424,21 @@ enum PixelRegionArgument {
     /// How help text names the value.
     static let valueName = "x,y,width,height"
 
-    /// Reads `x,y,width,height`; a usage error unless all four are whole numbers, x and y at least 0, and
-    /// width and height above 0. Whether the rectangle fits on the screenshot is known only once it is
+    /// The largest number `--region` takes, well beyond any screen's pixels; larger numbers are a typo.
+    static let largestPixel = 100_000
+
+    /// Reads `x,y,width,height`; a usage error unless all four are whole numbers from 0 to ``largestPixel``,
+    /// with width and height above 0. Whether the rectangle fits on the screenshot is known only once it is
     /// taken.
     static func parse(_ text: String) throws -> CGRect {
         let parts = text.split(separator: ",", omittingEmptySubsequences: false).map { part in Int(part) }
+        let acceptedValues = 0...largestPixel
         guard parts.count == 4,
               let left = parts[0], let top = parts[1], let width = parts[2], let height = parts[3],
-              left >= 0, top >= 0, width > 0, height > 0
+              [left, top, width, height].allSatisfy(acceptedValues.contains), width > 0, height > 0
         else {
             throw ValidationError(
-                "--region takes x,y,width,height in whole pixels, such as 0,992,828,800; width and height must be positive.")
+                "--region takes x,y,width,height in whole pixels, such as 0,992,828,800; width and height must be positive, and no number above \(largestPixel).")
         }
         return CGRect(x: left, y: top, width: width, height: height)
     }

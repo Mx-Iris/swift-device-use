@@ -132,6 +132,19 @@ struct InputSessionStableScreenTests {
         #expect(screenshotCount(devicectl) == 1)
     }
 
+    @Test("a region far beyond any screen fails with locationOutOfBounds instead of crashing")
+    func hugeRegionThrowsLocationOutOfBounds() async throws {
+        let clock = ImmediateClock()
+        let (session, _) = session(capturing: [Self.blank], clock: clock)
+
+        await #expect {
+            _ = try await session.waitForStableScreen(in: CGRect(x: 9_223_372_036_854_775_807.0, y: 0, width: 1, height: 1))
+        } throws: { error in
+            (error as? DeviceUseError)?.code == .locationOutOfBounds
+                && "\(error)".contains("reaches past the screenshot (200 × 400 pixels)")
+        }
+    }
+
     @Test("a screenshot of another size, as after the interface turns, restarts the still period")
     func sizeChangeRestartsTheStillPeriod() async throws {
         let clock = ImmediateClock()
@@ -144,23 +157,41 @@ struct InputSessionStableScreenTests {
         #expect(clock.elapsed == .milliseconds(1250))
     }
 
-    @Test("when each screenshot takes 0.55 seconds, as on a device, a still screen meets a timeout equal to the still duration")
-    func slowScreenshotsStillMeetATimeoutEqualToTheStillDuration() async throws {
-        let clock = ImmediateClock()
-        let screenshots = RecordingDevicectl.capturingScreenshots([Self.blank])
+    /// A session whose screenshots come from `screenshots` in turn and each take 0.55 seconds on `clock`, as
+    /// on an iPhone 11.
+    private func slowSession(capturing screenshots: [Screenshot], clock: ImmediateClock) -> InputSession {
+        let recording = RecordingDevicectl.capturingScreenshots(screenshots)
         let devicectl = DevicectlClient { arguments, standardInput in
             if arguments.starts(with: ["device", "capture", "screenshot"]) {
                 clock.advance(by: .milliseconds(550))
             }
-            return try await screenshots.client.runJSONCommand(arguments, standardInput)
+            return try await recording.client.runJSONCommand(arguments, standardInput)
         }
-        let session = InputSession.recording(transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: devicectl)
+        return InputSession.recording(transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: devicectl)
+    }
+
+    @Test("when each screenshot takes 0.55 seconds, as on a device, a still screen meets a timeout equal to the still duration")
+    func slowScreenshotsStillMeetATimeoutEqualToTheStillDuration() async throws {
+        let clock = ImmediateClock()
+        let session = slowSession(capturing: [Self.blank], clock: clock)
 
         _ = try await session.waitForStableScreen(for: .seconds(1), timeout: .seconds(1))
 
-        // The still period starts when the first screenshot starts, as the timeout does, so the second
-        // screenshot, done at 1.1 seconds, ends it.
-        #expect(clock.elapsed == .milliseconds(1100))
+        // Still from the start of the first screenshot (0) to the start of the third (1.1 seconds), which
+        // started before the timeout ran out and is done at 1.65 seconds.
+        #expect(clock.elapsed == .milliseconds(1650))
+    }
+
+    @Test("when each screenshot takes 0.55 seconds, two screenshots 0.55 seconds apart are not yet a second of stillness")
+    func slowScreenshotsNeedAFullStillDurationBetweenTheirStarts() async throws {
+        let clock = ImmediateClock()
+        let nextChunk = Self.block(left: 100, top: 300)
+        // The screen pauses between two chunks of an answer: unchanged for the first two screenshots.
+        let session = slowSession(capturing: [Self.blank, Self.blank, nextChunk], clock: clock)
+
+        let screenshot = try await session.waitForStableScreen(for: .seconds(1), timeout: .seconds(10))
+
+        #expect(screenshot.pngRepresentation == nextChunk.pngRepresentation)
     }
 
     @Test("the screen is read even when the timeout equals the still duration")

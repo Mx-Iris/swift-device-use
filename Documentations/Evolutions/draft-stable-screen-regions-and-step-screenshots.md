@@ -53,7 +53,7 @@
 ### 等画面静止：`wait-for-stable-screen`
 
 - **用法**：`device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x>,<y>,<width>,<height>] [--screenshot <path>]`。画面连续 `--for` 秒（默认 1）没有变化时返回；`--timeout` 秒（默认 10，从命令开始算）内等不到就失败。`--timeout` 小于 `--for` 是用法错误（不可能成功）。不发任何输入。
-- **怎么判定「没变」**：连续截图（真机上每张约 0.55 秒；两张之间至少隔 0.25 秒，截图更快时才会多等），每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。
+- **怎么判定「没变」**：连续截图（真机上每张 0.55 到 0.9 秒；两张之间至少隔 0.25 秒，截图更快时才会多等），时间都按截图开始拍的时刻算：静止期从它第一张开始拍时算起，某张晚 `--for` 秒以上开始拍的截图仍与第一张相同才算静止够了（静止的画面因此要拍三张），超时也看截图开始拍的时刻，所以命令最多比 `--timeout` 多一张截图的时间；每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。
 - **`--region`**：只比较这块区域里的像素，用来避开与结果无关、一直在动的东西（视频、跑马灯、计时器）。门槛仍按整张截图的像素数算，所以光标在区域里也不算变化。坐标是截图上的像素，横屏时就是横屏截图上的像素；区域超出截图时报 `locationOutOfBounds`。
 - **结果**：成功时说静止了多久、总共等了多久，例如 `The screen held still for 1.0 seconds after 4.37 seconds`。`--screenshot <path>` 把最后一张（已静止的那张）存下来，规则同 `find-text --screenshot`，省掉紧接着的一次截图。
 - **失败**：超时报新错误码 `screenNotStable`，退出码 1，说明里写最后一次变化覆盖的像素范围（写法与 `--region` 相同），提示只看要紧的区域或等更久。失败时不存截图。
@@ -252,7 +252,8 @@ extension Screenshot {
 ```
 
 - 截图尺寸在静止期内变了（界面转向），算作变化：参考图换成新图，静止期重新开始。`region` 每次都按当前截图检查边界。
-- 计时用会话的时钟（`startStopwatch()`），测试里换成 `ImmediateClock`；测试里截图不花时间，靠两张之间至少 0.25 秒的间隔推进时间。
+- 计时用会话的时钟（`startStopwatch()`），测试里换成 `ImmediateClock`；测试里截图不花时间，靠两张之间至少 0.25 秒的间隔推进时间，要模拟真机上截图的耗时就用 `ImmediateClock.advance(by:)`。
+- 静止与超时都按截图开始拍的时刻判断：`lastCaptureStarted - stillSince >= stableDuration` 算静止够了，`lastCaptureStarted >= timeout` 且仍有变化才超时。
 - 门槛用整数比较：`changedPixelCount * 10_000 > pixelCount * 3`，避免浮点把 0.03% 舍成少一个像素。
 
 ### 命令行
@@ -315,25 +316,25 @@ JSON 新增的键（都是可选，没有时不出现）：
 
 2. **`screenshot --region`**（已完成） —— 第 5、6、7、18 行
    - 依赖：步骤 1
-   - 行为：`regionIsParsedFromFourIntegers`；`malformedRegionIsAUsageError`；`screenshotWithRegionSavesTheCrop`；`regionOutputNamesTheOffset`；`regionOfALandscapeScreenshotKeepsTheLandscapeHint`；`regionAppearsInJSON`；`regionPastTheScreenshotFailsAndWritesNothing`；`scriptScreenshotStepTakesRegion`
+   - 行为：`regionIsParsedFromFourIntegers`；`malformedRegionIsAUsageError`（含超过 100000 的数）；`screenshotWithRegionSavesTheCrop`；`regionOutputNamesTheOffset`；`regionOfALandscapeScreenshotKeepsTheLandscapeHint`；`regionAppearsInJSON`；`regionPastTheScreenshotFailsAndWritesNothing`；`scriptScreenshotStepTakesRegion`
    - 验收：真机 `device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device <udid>` → 退出码 0，`magick identify` 报 `828x800`；`--region 0,992,828,801` → 退出码 1、`locationOutOfBounds`；`--region 0,0,0,5` → 退出码 64
    - 证据：iPhone 11 主屏幕，`--region 0,992,828,800` → 退出码 0，`magick identify` → `828x800 16-bit sRGB`，图里是主屏幕下半截与程序坞；`0,992,828,801` → 退出码 1，`The region 0,992,828,801 reaches past the screenshot (828 × 1792 pixels).`，没写文件；`0,0,0,5` → 退出码 64
 
 3. **库：`waitForStableScreen` 与 `screenNotStable`**（已完成） —— 第 3、4、15、17 行
    - 依赖：步骤 1
-   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`；`slowScreenshotsStillMeetATimeoutEqualToTheStillDuration`（每张截图 0.55 秒时，`--timeout` 等于 `--for` 也能成功）
+   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`；`slowScreenshotsStillMeetATimeoutEqualToTheStillDuration`（每张截图 0.55 秒时，`--timeout` 等于 `--for` 也能成功）；`slowScreenshotsNeedAFullStillDurationBetweenTheirStarts`（相隔 0.55 秒开始拍的两张相同截图还不算静止 1 秒）；`hugeRegionThrowsLocationOutOfBounds`
    - 验收：只有单元测试 → `queued-build swift test --filter InputSessionStableScreenTests` 退出码 0
-   - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（10 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
+   - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（审查修复后 13 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
 
 4. **`wait-for-stable-screen` 子命令与脚本步骤**（已完成） —— 第 8、9、10、19 行
    - 依赖：步骤 3
    - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`nonPositiveDurationsAreUsageErrors`；`malformedRegionAndMissingFolderAreUsageErrors`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`regionLimitsWhatIsWatched`；`worksAsAScriptStep`
-   - 验收：真机主屏幕 `device-use wait-for-stable-screen --device <udid>` → 退出码 0，约 1.5–2.5 秒；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）
-   - 证据：release 版本在静止的主屏幕上三次都是 `held still for 1.0 seconds after 1.86 seconds`，整条命令 2.5 秒，退出码 0（debug 版本逐像素比较慢，要 3–4.7 秒）；Safari 地址栏光标闪烁时 `after 2.06 seconds`、退出码 0，存下的截图里光标可见
+   - 验收：真机主屏幕 `device-use wait-for-stable-screen --device <udid>` → 退出码 0，拍三张截图后返回（约 1.7–2.7 秒，看每张截图要多久）；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）
+   - 证据：审查修复后的 release 版本，静止的主屏幕 → 退出码 0，`after 2.73 seconds`，日志里正好三张截图，当时每张 0.85–0.92 秒（同一时间五连截图的老版本也是每张约 0.8 秒）；Safari 地址栏光标闪烁时 `after 1.96 seconds`、退出码 0。修复前量的是 1.86 秒与 2.06 秒，那时静止期少算一张截图
 
 C1. **检查点：真机上等一个会变的画面**（已完成） —— 依赖：步骤 2、4。用户已授权往测试机发输入。
    - 验收：「时钟」App 秒表开始计时后 `wait-for-stable-screen --timeout 3` → 退出码 1、`screenNotStable`，说明里的范围框住秒表数字；同一画面 `--region` 避开数字 → 退出码 0；Safari `open-url` 一个网页后 `wait-for-stable-screen --timeout 20 --screenshot …` → 截图是加载完的页面
-   - 证据：秒表走着时 `--timeout 3` → 退出码 1，`kept changing for 3.0 seconds; the last change was inside pixels 427,357,369,714`，框住跳动的秒数与当前分段一行；`--region 0,1250,828,350` → `after 1.79 seconds`、退出码 0；`open-url https://www.apple.com.cn/iphone/` 后 `--timeout 20` → `after 5.46 seconds`，截图是渲染完的页面
+   - 证据：审查修复后重测：秒表走着时 `--timeout 3` → 退出码 1，`kept changing for 3.0 seconds; the last change was inside pixels 419,357,378,714`，框住跳动的秒数与当前分段一行；`--region 0,1250,828,350` → `after 1.87 seconds`、退出码 0；`open-url https://www.apple.com.cn/watch/` 后 `--timeout 20` → `after 4.84 seconds`，截图是渲染完的页面。秒表测完已停（停在 01:47.14，分段记录保留）
 
 5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11、12、13、20 行
    - 依赖：无（与步骤 2–4 互不依赖，可并行）
@@ -349,7 +350,29 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 
 ## 实测结果
 
-实现后填写。
+最终验证：`queued-build swift test` 退出码 0（两个测试目标共 377 个测试）；两条 `claude-isolated plugin validate` 通过；`device-use --version` 为 `0.10.0`。真机都是 iOS 27.2.1 的 iPhone 11、release 版本：
+
+| 场景 | 结果 |
+|---|---|
+| 静止的主屏幕，`wait-for-stable-screen` | 拍三张后返回；早上每张截图约 0.55 秒，下午 Mac 较忙时 0.85–0.92 秒，共 2.73 秒 |
+| Safari 地址栏光标闪烁 | 1.96 秒返回，光标不算变化 |
+| 秒表走着，`--timeout 3` | 退出码 1、`screenNotStable`，范围框住跳动的数字 |
+| 同上加 `--region` 避开数字 | 1.87 秒返回 |
+| 打开网页后 `--timeout 20` | 4.84 秒返回，截图是渲染完的页面 |
+| `screenshot --region 0,992,828,800` | 828 × 800 的 16 位 PNG；越界退出码 1，宽为 0 退出码 64 |
+| `run --screenshot-each` 四行脚本 | `line-1.png` 到 `line-4.png` 都在；失败脚本带 `--screenshot-on-failure` 存下失败截图 |
+
+与预期不符的发现：
+
+- 每张截图的耗时会随 Mac 与设备的忙闲在 0.55 到 0.9 秒之间变，等待静止的总时间跟着变；文档按区间写。
+- debug 版本逐像素比较慢得多（静止画面 3–4.7 秒），安装脚本编的是 release，不影响用户。
+- 「时钟」App 秒表的「启动」按钮，单条 `tap`（不带 `--screenshot`）多次没有生效，带 `--screenshot` 的同一次点击生效；与本提案无关，记进后续项。
+
+## 后续项
+
+- 查清「时钟」秒表的「启动」按钮为什么单条 `tap` 不生效、带 `--screenshot` 才生效：推测进程退出太快，App 还没处理完点击；要先造一条能稳定复现的命令，另行处理。
+- 两道门槛只在 @2x 的 iPhone 11 上量过；有 @3x 机型或 iPad 时复核光标与时钟的占比。
+- Codex 的插件更新步骤（`codex plugin marketplace upgrade` 后重新 `add`）没有实测：本机 Codex 没装这个插件。
 
 ## 决策日志
 
@@ -370,3 +393,6 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 | 2026-12-16 | 审查后：静止期从截图开始拍的时刻算起 | 原来从第一张拍完才算、超时却从命令开始算，真机上 `--timeout` 等于 `--for` 时静止的画面也必定失败；两者改用同一个起点 |
 | 2026-12-16 | 审查后：自己存了整张截图的步骤也复制 | `screenshot`（不带 `--region`）、`find-text --screenshot`、`wait-for-stable-screen --screenshot` 原来会被逐步截图再截一张，与提案“复制那一行自己存的图”不符；步骤协议加 `performAsScriptLine(on:)` 交回这张图 |
 | 2026-12-16 | 审查后：只读屏幕的步骤不报 `inputDelivered` | 这类步骤没发输入，逐步截图失败时只说步骤做了什么，不再声称输入已送达 |
+| 2026-12-16 | 第二轮审查后：静止与超时都按截图开始拍的时刻判断 | 上一轮的修复让起点按开始拍、终点按拍完，核验到的静止比 `--for` 少一张截图的时间；改为两头都按开始拍，超时也按开始拍，命令最多比 `--timeout` 多一张截图的时间 |
+| 2026-12-16 | 第二轮审查后：`--region` 每个数不超过 100000 | 接近 `Int.max` 的数会在拼越界说明时让进程崩溃；解析时限定上限，拼说明改用格式化而不转 `Int`，越界检查放在“整数像素”的前置条件之前 |
+| 2026-12-16 | 第二轮审查后：重测真机耗时 | 计时规则变了，证据与文档里的耗时按重测结果更新，按区间写 |

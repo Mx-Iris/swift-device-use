@@ -97,7 +97,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错与 Task 取消时都会释放；命令行进程被 Ctrl-C 直接杀掉时 `defer` 不执行，那个专用剪贴板会留在 Mac 的剪贴板服务里直到注销，设备剪贴板里留着粘贴的文字。粘贴的文字本身含 `dtpasteboardd` 时，它也会出现在屏幕上，这时还要看到“允许”按钮那一行才算有确认框。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容；同样的原因，恢复时第一次读屏没看到框，就再等 0.5 秒读第二次，两次都没有才写回（只带 `.allowingPrompt` 时仍只读一次）。写入剪贴板或发 Command-V 失败时文字没有粘出去，先用存档写回再抛出原错误码，说明写明剪贴板是否已恢复。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
 
 **判定画面静止用两道门槛，每张都和静止期的第一张比。**
-`ScreenshotPixels` 把截图解码成 8 位 sRGB RGBA（真机截图是 16 位 PNG），`difference(from:within:channelTolerance:)` 数出任一通道差超过容差的像素与它们的外接矩形。`InputSession.waitForStableScreen(for:timeout:in:)` 用容差 2/255，变化像素超过整张截图的 0.03% 才算画面在变；门槛按整张截图算、与 `region` 大小无关，用整数比较（`changed × 10_000 > total × 3`），免得浮点把 24/80000 舍成超过。两个数都是 2026-12-16 在 iPhone 11 上量出来的：光标闪烁约 0.012%、时钟跳字约 0.013%，毛玻璃的帧间噪声最多 144/65535，不到 8 位的一个色阶。和静止期的第一张比而不是和上一张比，缓慢的渐变才会累积成变化。截图尺寸变了（界面转向）算整屏变化。两张截图之间至少隔 0.25 秒：真机上截一张本来就要约 0.55 秒，这条只在截图更快时生效，也让测试里不花时间的截图替身能推进 `ImmediateClock`。
+`ScreenshotPixels` 把截图解码成 8 位 sRGB RGBA（真机截图是 16 位 PNG），`difference(from:within:channelTolerance:)` 数出任一通道差超过容差的像素与它们的外接矩形。`InputSession.waitForStableScreen(for:timeout:in:)` 用容差 2/255，变化像素超过整张截图的 0.03% 才算画面在变；门槛按整张截图算、与 `region` 大小无关，用整数比较（`changed × 10_000 > total × 3`），免得浮点把 24/80000 舍成超过。两个数都是 2026-12-16 在 iPhone 11 上量出来的：光标闪烁约 0.012%、时钟跳字约 0.013%，毛玻璃的帧间噪声最多 144/65535，不到 8 位的一个色阶。和静止期的第一张比而不是和上一张比，缓慢的渐变才会累积成变化。截图尺寸变了（界面转向）算整屏变化。两张截图之间至少隔 0.25 秒：真机上截一张本来就要 0.55 到 0.9 秒，这条只在截图更快时生效，也让测试里不花时间的截图替身能推进 `ImmediateClock`。所有时间都按截图开始拍的时刻取：静止期从第一张开始拍时算起，晚 `for` 以上开始拍的一张仍相同才算静止够了，超时也看截图开始拍的时刻。两次审查各纠正过一次：从第一张拍完才开始算，会让 `--timeout` 等于 `--for` 时静止的画面也超时；起点按开始拍、终点按拍完，核验到的静止又比 `--for` 少一张截图的时间。测试用 `ImmediateClock.advance(by:)` 让每张截图耗时 0.55 秒来覆盖这两种情况。
 
 **裁剪只在包内。**
 `Screenshot` 的文档承诺“它的像素就是坐标”，裁过的图不再满足，所以 `Screenshot.cropped(to:)` 是 `package` 级，只给命令行的 `screenshot --region` 用；它用 ImageIO 的 `CGImage.cropping(to:)`，保留 16 位与色彩空间，不缩放。命令行的 JSON 把区域放在结果顶层的 `region` 键：`screenshot` 命令的结果本来就没有截图记录，加一份会让人读输出多一句重复的话。
@@ -167,7 +167,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 
 - 截图找字（2026-12-15）：`swift test` 全部通过，新增识别（现画的中英文图片、坐标、放大、排序、匹配）、会话里的找字与等待、`find-text`、`tap --text`、`wait-for-text`、粘贴确认框与恢复剪贴板的测试，以及 skill 错误表覆盖每个错误码的检查。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在，“设置”在 (126, 1117)；设置 App 里 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 的脚本 6.9 秒跑完。Safari 地址栏里 `paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框，之后剪贴板读回原来的标记文字、类型不变；只写 `--restore-pasteboard` 时确认框还在、不恢复。
 - 自动判断界面方向（2026-12-15）：`swift test` 全部通过，新增角度与方向的对应、两种读取方向的方式、`--orientation auto` 的解析与默认、脚本在两步之间转屏、自己截图的命令横竖对照与重试、横屏确认框被点掉、新横屏提示与 `screenshot --json` 的 `orientation`。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari：`landscape-left` 下不写方向的 `tap 896 68` 点中地址栏；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中，整份 19.7 秒。
-- 等画面静止、截一块、逐步截图（2026-12-16）：`swift test` 全部通过，新增像素比较与裁剪、等待静止、三个命令行功能的测试。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：release 版本在静止的主屏幕上 1.86 秒返回（debug 版本 3–4.7 秒），光标闪烁时 2.06 秒；秒表走着时报 `screenNotStable`、范围框住跳动的数字，`--region` 避开后 1.79 秒；网页 5.46 秒；`screenshot --region` 与 `run --screenshot-each`、`--screenshot-on-failure` 的产物都核对过。
+- 等画面静止、截一块、逐步截图（2026-12-16）：`swift test` 全部通过，新增像素比较与裁剪、等待静止、三个命令行功能的测试。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：release 版本在静止的主屏幕上拍三张后返回（当时每张截图 0.85–0.92 秒，共 2.73 秒；debug 版本逐像素比较更慢），光标闪烁时 1.96 秒；秒表走着时报 `screenNotStable`、范围框住跳动的数字，`--region` 避开后 1.87 秒；网页 4.84 秒；`screenshot --region` 与 `run --screenshot-each`、`--screenshot-on-failure` 的产物都核对过。
 
 ## 已知降级
 
@@ -177,7 +177,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后 0.5 秒读一次屏，更晚弹出的框会被当作没有；带 `.restoringPasteboard` 时没看到框会再隔 0.5 秒读第二次，晚于第二次读屏才弹出的框仍会漏判，这时剪贴板已写回，点“允许”会粘进原来的内容。
 - 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
 - 截图找字：识别模型冷启动（开机后第一次，以及闲置一阵后）时一次要 27–30 秒；主屏幕图标下的 App 名字不响应点按，`tap --text` 点了没反应；只在 @2x 的 iPhone 11 上实测过。
-- 等画面静止：debug 版本逐像素比较很慢（静止画面要 3–4.7 秒，release 约 1.9 秒）；两道门槛只在 @2x 的 iPhone 11 上量过；只看“一段时间没变”，加载图标先停、内容后到时会早早返回。
+- 等画面静止：静止的画面要拍三张，release 版本约 1.7–2.7 秒，debug 版本逐像素比较慢得多；两道门槛只在 @2x 的 iPhone 11 上量过；只看“一段时间没变”，加载图标先停、内容后到时会早早返回。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 

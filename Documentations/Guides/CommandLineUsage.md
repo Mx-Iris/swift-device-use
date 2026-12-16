@@ -90,7 +90,7 @@ device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device "Lab iPhon
 # Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png on Lab iPhone. A pixel (x, y) in it is (x + 0, y + 992) on the screen.
 ```
 
-- 四个数是截图上的整数像素：左上角的 x、y 与宽、高，x、y 不小于 0，宽高大于 0；写错是用法错误（退出码 64），在连接之前报出。横屏时按横屏截图的像素给。
+- 四个数是截图上的整数像素：左上角的 x、y 与宽、高，x、y 不小于 0，宽高大于 0，每个数都不超过 100000；写错是用法错误（退出码 64），在连接之前报出。横屏时按横屏截图的像素给。
 - 从存下的图上读到的点要加上 x、y 才是屏幕上的像素，输出里写明了怎么加；加完照常交给坐标命令（横屏照常自动换算）。
 - 区域超出截图报 `locationOutOfBounds`，什么都不写；截到图才知道横竖，所以这一条在截图之后检查。
 - `--json` 的结果多一个 `region: {x, y, width, height}`；横屏时照旧带横屏提示。脚本里的 `screenshot` 行同样能写。
@@ -235,7 +235,7 @@ let stillScreenshot = try await session.waitForStableScreen(for: .seconds(1), ti
 每张截图都和“静止期的第一张”比，而不是和上一张比，所以缓慢的渐变也会累积成变化。比较时两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，这个像素才算变了；变了的像素超过整张截图的 0.03%（iPhone 11 上约 445 个）才算画面在变。依据是 2026-12-16 在 iPhone 11 上量到的：闪烁的光标每次变 4 × 44 像素（约 0.012%），状态栏时钟跳一位数字约 0.013%，毛玻璃区域帧与帧之间的渲染噪声不到一个色阶；这些都不算变化，新出现的一行字、转圈的加载图标都算。门槛固定，不开放成选项。
 
 **时间。**
-真机上每张截图约 0.55 秒，两张之间至少隔 0.25 秒（截图更快时才多等）。静止的画面上，release 版本约 1.9 秒返回（加建会话共约 2.5 秒）；debug 版本逐像素比较慢得多，要 3 到 5 秒，安装脚本编的是 release。`--timeout`（默认 10 秒）从命令开始算，必须不小于 `--for`，否则是用法错误；两者都要是正数，最多一天。
+真机上每张截图 0.55 到 0.9 秒（看设备与 Mac 当时有多忙），两张之间至少隔 0.25 秒（截图更快时才多等）。时间都按截图开始拍的时刻算：静止期从它第一张截图开始拍时算起，某张晚 `--for` 秒以上开始拍的截图仍与第一张相同，就算静止够了，所以静止的画面要拍三张，release 版本约 1.7 到 2.7 秒返回（另加建会话约 0.6 秒）；debug 版本逐像素比较慢得多，要 3 到 5 秒，安装脚本编的是 release。`--timeout`（默认 10 秒）从命令开始算，必须不小于 `--for`，否则是用法错误；超时之前开始拍的那张截图仍会看完，所以命令最多比 `--timeout` 多一张截图的时间；两者都要是正数，最多一天。
 
 **一直在动的无关内容用 `--region` 避开。**
 视频、计时器、轮播图、动画横幅永远不会静止。`--region <x>,<y>,<width>,<height>`（截图上的像素，写法与 `screenshot --region` 相同）只比较这块区域；门槛仍按整张截图的像素数算，所以区域里的光标也不算变化。区域超出截图报 `locationOutOfBounds`。
@@ -490,7 +490,7 @@ EOF
 - 截图找字：`TextRecognitionTests` 用 CoreText 现画的中英文图片核对识别、像素坐标、放大后换回原图、排序与匹配规则（不提交真机截图）；`InputSessionTextTests` 用识别器替身核对唯一命中、未找到、多处命中、等出现与消失、零超时也读一次；`TextCommandTests` 核对 `find-text`、`tap --text`、`wait-for-text` 的输出、二选一校验、横屏换算与拒收、脚本步骤。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在；设置 App 里五行脚本 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 退出码 0。`tap --text 设置`（主屏幕上的名字）没有打开设置，见已知限制。
 - 粘贴的两个选项：`InputSessionPasteTests`、`InputSessionPasteboardRestoreTests` 核对五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、存档在任何输入之前、写回在点允许之后、框还在时不写回、确认框在第二次读屏才出现时照样认出、写入或 Command-V 失败时先写回再报错、各种失败下都释放 Mac 剪贴板。真机（iPhone 11、Safari 地址栏）上先用 `devicectl` 放入标记文字，`paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框、地址栏是“你好”，之后读回标记文字、类型不变；只写 `--restore-pasteboard` 时输出说明没有恢复、剪贴板里是粘贴的文字。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
-- 截一块、等画面静止与逐步截图：`ScreenshotPixelsTests` 用代码现画的 16 位 PNG 核对两道门槛、区域、变化范围、裁剪（含起点加高度正好等于图高）与越界；`InputSessionStableScreenTests` 用按顺序返回截图的替身核对静止、先变后静、光标大小的变化、24 与 25 个像素的门槛、慢渐变、超时报错、区域与转向；`WaitForStableScreenCommandTests`、`ScreenshotCommandTests`、`RunCommandTests` 核对参数、输出、JSON、逐步截图的命名、复制与延迟、失败截图。2026-12-16 在 iOS 27.2.1 的 iPhone 11 上：`screenshot --region 0,992,828,800` 存下 828 × 800 的 16 位 PNG；静止的主屏幕上 `wait-for-stable-screen` 1.86 秒返回，Safari 地址栏光标闪烁时 2.06 秒返回；时钟 App 秒表走着时 `--timeout 3` 报 `screenNotStable`，范围框住跳动的数字，加 `--region` 避开后 1.79 秒返回；打开网页后 5.46 秒返回、截图是渲染完的页面；四行脚本带 `--screenshot-each` 留下 `line-1.png` 到 `line-4.png`，失败的脚本带 `--screenshot-on-failure` 存下失败截图。
+- 截一块、等画面静止与逐步截图：`ScreenshotPixelsTests` 用代码现画的 16 位 PNG 核对两道门槛、区域、变化范围、裁剪（含起点加高度正好等于图高）与越界；`InputSessionStableScreenTests` 用按顺序返回截图的替身核对静止、先变后静、光标大小的变化、24 与 25 个像素的门槛、慢渐变、超时报错、区域与转向；`WaitForStableScreenCommandTests`、`ScreenshotCommandTests`、`RunCommandTests` 核对参数、输出、JSON、逐步截图的命名、复制与延迟、失败截图。2026-12-16 在 iOS 27.2.1 的 iPhone 11 上：`screenshot --region 0,992,828,800` 存下 828 × 800 的 16 位 PNG；静止的主屏幕上 `wait-for-stable-screen` 拍三张后返回（当时每张截图 0.85–0.92 秒，共 2.73 秒），Safari 地址栏光标闪烁时 1.96 秒返回；时钟 App 秒表走着时 `--timeout 3` 报 `screenNotStable`，范围 `419,357,378,714` 框住跳动的数字，加 `--region` 避开后 1.87 秒返回；打开网页后 4.84 秒返回、截图是渲染完的页面；四行脚本带 `--screenshot-each` 留下 `line-1.png` 到 `line-4.png`，失败的脚本带 `--screenshot-on-failure` 存下失败截图。
 
 ## 延伸阅读
 

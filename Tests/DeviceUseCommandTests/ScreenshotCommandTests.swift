@@ -117,6 +117,7 @@ struct ScreenshotCommandTests {
 
     @Test("a malformed --region is a usage error", arguments: [
         "0,0,0,5", "0,0,5,0", "-1,0,5,5", "0,0,5", "0,0,5,5,5", "0.5,0,5,5", "a,b,c,d", "0, 0,5,5",
+        "100001,0,5,5", "0,0,100001,5", "9223372036854775807,0,1,1",
     ])
     func malformedRegionIsAUsageError(region: String) {
         #expect {

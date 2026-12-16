@@ -68,7 +68,7 @@ The device's active keyboard is a Chinese or Japanese input method, and `type` p
 - **It fails**: something on screen kept changing. The message gives the last change as `x,y,width,height`; take a screenshot and look there. A video, a running timer, a carousel or an animated banner never holds still: pass `--region` around the part you are waiting for. A result still loading: raise `--timeout`.
 - **It returned while the result was still loading**: the app paused longer than `--for` (default 1 second) between showing a spinner and the result, or the spinner stopped before the content came. Raise `--for`, or wait for a text you know with `wait-for-text`.
 - Changes smaller than 0.03% of the screenshot do not count, so a blinking text cursor or the status bar clock never keeps it waiting; a change that small in the part you wait for is not seen either.
-- It takes about 0.55 seconds per screenshot. A build of `device-use` in the debug configuration compares pixels much more slowly (about 3 to 5 seconds on a still screen); the installer builds the release configuration.
+- Each screenshot takes 0.55 to 0.9 seconds, depending on how busy the device and the Mac are, and a still screen needs three of them with the default `--for 1`. A build of `device-use` in the debug configuration compares pixels much more slowly (about 3 to 5 seconds on a still screen); the installer builds the release configuration.
 
 ## A shortcut did nothing
 

@@ -153,8 +153,8 @@ extension Screenshot {
     ///
     /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past the screenshot.
     package func checkContains(_ region: CGRect) throws {
-        precondition(region == region.integral && region.width > 0 && region.height > 0,
-                     "A region is a non-empty rectangle of whole pixels.")
+        // Bounds first: far off the screen, a region's numbers are too large to stay whole through
+        // `integral`, and that is the caller's out-of-bounds error, not a broken precondition.
         guard region.minX >= 0, region.minY >= 0,
               region.maxX <= CGFloat(pixelWidth), region.maxY <= CGFloat(pixelHeight)
         else {
@@ -162,6 +162,8 @@ extension Screenshot {
                 .locationOutOfBounds,
                 "The region \(region.regionDescription) reaches past the screenshot (\(pixelWidth) × \(pixelHeight) pixels).")
         }
+        precondition(region == region.integral && region.width > 0 && region.height > 0,
+                     "A region is a non-empty rectangle of whole pixels.")
     }
 
     /// The PNG decoded as an image.
@@ -179,6 +181,8 @@ extension CGRect {
     /// The rectangle as `x,y,width,height` in whole pixels, the way `--region` takes it, such as
     /// `0,992,828,800`.
     package var regionDescription: String {
-        "\(Int(minX)),\(Int(minY)),\(Int(width)),\(Int(height))"
+        // Formatted, not converted to Int: a region far off any screen can hold values Int cannot, and
+        // converting them would trap while describing the error.
+        [minX, minY, width, height].map { value in String(format: "%.0f", Double(value)) }.joined(separator: ",")
     }
 }
