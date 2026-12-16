@@ -382,15 +382,18 @@ public actor InputSession {
         precondition(timeout >= stableDuration, "The timeout cannot be shorter than the time the screen has to hold still.")
         let elapsedTime = startStopwatch()
 
-        // Every time is taken when a screenshot starts: a screenshot takes about 0.55 seconds on a device, and
-        // measuring a still period from one screenshot's start to another's end would accept less stillness
-        // than asked for. So the screen has held still for the duration once a screenshot that started that
-        // long after the first of the still period matches it, and the wait gives up once a screenshot that
-        // started at or after the timeout still differs. The last screenshot can therefore end up to one
-        // screenshot's time after the timeout.
-        var lastCaptureStarted = elapsedTime()
+        // Every time is taken when a screenshot starts, counted from the first one: a screenshot takes about
+        // 0.55 seconds on a device, and measuring a still period from one screenshot's start to another's end
+        // would accept less stillness than asked for. So the screen has held still for the duration once a
+        // screenshot that started that long after the first of the still period matches it, and the wait
+        // gives up at the first screenshot that started at or after the timeout without completing a still
+        // period. The last screenshot can therefore end up to one screenshot's time after the timeout. With
+        // both measured from the same first start, a screen that never moved always completes its still
+        // period no later than the timeout, which is at least the still duration.
+        let firstCaptureStarted = elapsedTime()
+        var lastCaptureStarted = firstCaptureStarted
         var reference = try await stableScreenSample(in: region)
-        var stillSince = lastCaptureStarted
+        var stillSince = firstCaptureStarted
         var lastChange: CGRect?
         while true {
             let sinceLastCapture = elapsedTime() - lastCaptureStarted
@@ -409,7 +412,7 @@ public actor InputSession {
                 #log(.info, "The screen held still for \(String(describing: stableDuration), privacy: .public) after \(String(describing: elapsedTime()), privacy: .public)")
                 return latest.screenshot
             }
-            guard lastCaptureStarted < timeout else {
+            guard lastCaptureStarted - firstCaptureStarted < timeout else {
                 let changeLocation = lastChange.map { change in
                     "; the last change was inside pixels \(change.regionDescription) (x, y, width, height)"
                 } ?? ""

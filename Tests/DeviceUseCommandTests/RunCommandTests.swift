@@ -557,6 +557,24 @@ struct RunCommandTests {
             "Saved a screenshot taken after the failure to \(folder.path(of: "line-2-failed.png")).") == true)
     }
 
+    @Test("with both options, the screenshot after a failure goes only to --screenshot-on-failure")
+    func failureScreenshotPrefersItsPathOverTheEachFolder() async throws {
+        let folder = try TemporaryFolder()
+        let failedPath = folder.path(of: "failed.png")
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+
+        _ = try await execute(
+            "key return\nwait-for-text 完成 --timeout 0",
+            arguments: ["--screenshot-each", folder.url.path(percentEncoded: false), "--screenshot-on-failure", failedPath],
+            transport: transport, clock: clock, devicectl: .capturingScreenshots(), recorded: RecordedStreams())
+
+        _ = transport.takeEvents()
+        #expect(FileManager.default.fileExists(atPath: failedPath))
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-1.png")))
+        #expect(!FileManager.default.fileExists(atPath: folder.path(of: "line-2-failed.png")))
+    }
+
     @Test("when the screenshot after a failure fails too, the step's own error code stays")
     func failedFailureScreenshotKeepsTheOriginalCode() async throws {
         let folder = try TemporaryFolder()

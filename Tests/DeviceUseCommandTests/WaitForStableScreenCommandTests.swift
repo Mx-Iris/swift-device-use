@@ -168,5 +168,22 @@ struct WaitForStableScreenCommandTests {
         #expect(results.map(\.detail) == [
             "The screen held still for 0.5 seconds after 0.5 seconds. Saved the screenshot (200 × 400 pixels) to \(folder.pngPath)",
         ])
+
+        // A screen that keeps changing fails the step, and the key after it is never sent.
+        let failingClock = ImmediateClock()
+        let failingTransport = RecordingInputTransport(clock: failingClock)
+        let failingSession = InputSession.recording(
+            transport: failingTransport, clock: failingClock,
+            devicectl: RecordingDevicectl.capturingScreenshots(Array(repeating: [Self.blank, Self.changed], count: 20).flatMap { $0 }).client)
+        let failingScript = try InputScript(parsing: "wait-for-stable-screen --timeout 1\nkey return")
+
+        await #expect {
+            _ = try await ScriptRunner(session: failingSession, clock: failingClock).run(failingScript)
+        } throws: { error in
+            let failure = error as? ScriptFailure
+            return failure?.lineNumber == 1 && failure?.completedSteps.isEmpty == true
+                && (failure?.underlyingError as? DeviceUseError)?.code == .screenNotStable
+        }
+        #expect(failingTransport.takeEvents().isEmpty)
     }
 }

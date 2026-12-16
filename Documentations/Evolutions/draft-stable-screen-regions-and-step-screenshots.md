@@ -253,7 +253,7 @@ extension Screenshot {
 
 - 截图尺寸在静止期内变了（界面转向），算作变化：参考图换成新图，静止期重新开始。`region` 每次都按当前截图检查边界。
 - 计时用会话的时钟（`startStopwatch()`），测试里换成 `ImmediateClock`；测试里截图不花时间，靠两张之间至少 0.25 秒的间隔推进时间，要模拟真机上截图的耗时就用 `ImmediateClock.advance(by:)`。
-- 静止与超时都按截图开始拍的时刻判断：`lastCaptureStarted - stillSince >= stableDuration` 算静止够了，`lastCaptureStarted >= timeout` 且仍有变化才超时。
+- 静止与超时都按截图开始拍的时刻判断，都从第一张开始拍时算起：`lastCaptureStarted - stillSince >= stableDuration` 算静止够了；某张截图开始拍时已到 `timeout`（`lastCaptureStarted - firstCaptureStarted >= timeout`）而它没凑满静止期，就超时。同一个起点保证从头到尾没变的画面一定在超时之前凑满静止期（`timeout` 不小于 `for`）。
 - 门槛用整数比较：`changedPixelCount * 10_000 > pixelCount * 3`，避免浮点把 0.03% 舍成少一个像素。
 
 ### 命令行
@@ -328,7 +328,7 @@ JSON 新增的键（都是可选，没有时不出现）：
 
 4. **`wait-for-stable-screen` 子命令与脚本步骤**（已完成） —— 第 8、9、10、19 行
    - 依赖：步骤 3
-   - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`nonPositiveDurationsAreUsageErrors`；`malformedRegionAndMissingFolderAreUsageErrors`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`regionLimitsWhatIsWatched`；`worksAsAScriptStep`
+   - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`nonPositiveDurationsAreUsageErrors`；`malformedRegionAndMissingFolderAreUsageErrors`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`regionLimitsWhatIsWatched`；`worksAsAScriptStep`（含失败的一步让脚本停下）
    - 验收：真机主屏幕 `device-use wait-for-stable-screen --device <udid>` → 退出码 0，拍三张截图后返回（约 1.7–2.7 秒，看每张截图要多久）；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）
    - 证据：审查修复后的 release 版本，静止的主屏幕 → 退出码 0，`after 2.73 seconds`，日志里正好三张截图，当时每张 0.85–0.92 秒（同一时间五连截图的老版本也是每张约 0.8 秒）；Safari 地址栏光标闪烁时 `after 1.96 seconds`、退出码 0。修复前量的是 1.86 秒与 2.06 秒，那时静止期少算一张截图
 
@@ -338,7 +338,7 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 
 5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11、12、13、20 行
    - 依赖：无（与步骤 2–4 互不依赖，可并行）
-   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepsThatSaveTheirOwnScreenshotAreCopied`（`screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot`）；`regionScreenshotStepIsNotCopied`；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`；`readingStepScreenshotFailureDoesNotClaimDeliveredInput`
+   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepsThatSaveTheirOwnScreenshotAreCopied`（`screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot`）；`regionScreenshotStepIsNotCopied`；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failureScreenshotPrefersItsPathOverTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`；`readingStepScreenshotFailureDoesNotClaimDeliveredInput`
    - 验收：真机四行脚本（`launch` 设置、`wait-for-text 通用`、`tap --text 通用`、`button home`）加 `--screenshot-each /tmp/trace` → 退出码 0，`/tmp/trace` 下有 `line-1.png` 到 `line-4.png`；把第二行换成 `wait-for-text 不存在 --timeout 0` 并加 `--json --screenshot-on-failure /tmp/failed.png` → 退出码 1，JSON 有 `failureScreenshot`，文件存在
    - 证据：四行脚本退出码 0，每行末尾 `Saved the step screenshot to …/line-N.png`，`line-1.png` 到 `line-4.png` 都在，`line-3.png` 是「通用」页面；失败的脚本退出码 1，JSON `"code":"textNotFound","completedSteps":1,"failureScreenshot":{"path":"/tmp/device-use-acceptance/failed.png",…}`，文件存在
 
@@ -350,7 +350,7 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 
 ## 实测结果
 
-最终验证：`queued-build swift test` 退出码 0（两个测试目标共 377 个测试）；两条 `claude-isolated plugin validate` 通过；`device-use --version` 为 `0.10.0`。真机都是 iOS 27.2.1 的 iPhone 11、release 版本：
+最终验证：`queued-build swift test` 退出码 0（两个测试目标共 378 个测试）；两条 `claude-isolated plugin validate` 通过；`device-use --version` 为 `0.10.0`。真机都是 iOS 27.2.1 的 iPhone 11、release 版本：
 
 | 场景 | 结果 |
 |---|---|
@@ -396,3 +396,5 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 | 2026-12-16 | 第二轮审查后：静止与超时都按截图开始拍的时刻判断 | 上一轮的修复让起点按开始拍、终点按拍完，核验到的静止比 `--for` 少一张截图的时间；改为两头都按开始拍，超时也按开始拍，命令最多比 `--timeout` 多一张截图的时间 |
 | 2026-12-16 | 第二轮审查后：`--region` 每个数不超过 100000 | 接近 `Int.max` 的数会在拼越界说明时让进程崩溃；解析时限定上限，拼说明改用格式化而不转 `Int`，越界检查放在“整数像素”的前置条件之前 |
 | 2026-12-16 | 第二轮审查后：重测真机耗时 | 计时规则变了，证据与文档里的耗时按重测结果更新，按区间写 |
+| 2026-12-16 | 第三轮审查后：超时也从第一张截图开始拍时算 | 原来超时从等待开始算、静止期从第一张开始拍算，两者差几微秒，`--timeout` 等于 `--for` 时理论上会把没变过的画面判成超时；改用同一个起点，并把注释与提案里“超时条件”的说法改准 |
+| 2026-12-16 | 第三轮审查后：补两个测试 | 两个选项都给时失败截图只写 `--screenshot-on-failure` 的路径；`wait-for-stable-screen` 作为脚本一步失败时脚本停下、后面的按键不发 |
