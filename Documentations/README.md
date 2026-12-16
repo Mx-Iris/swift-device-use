@@ -19,4 +19,4 @@
 | [Evolutions/0008-open-url-and-uninstall.md](Evolutions/0008-open-url-and-uninstall.md) | 提案：新增 `open-url` 与 `uninstall` |
 | [Evolutions/0009-screen-text-recognition.md](Evolutions/0009-screen-text-recognition.md) | 提案：用 Vision 识别截图文字，`find-text`、`tap --text`、`wait-for-text`，`paste` 自动允许确认框与恢复剪贴板 |
 | [Evolutions/0010-automatic-orientation.md](Evolutions/0010-automatic-orientation.md) | 提案：`--orientation` 默认 `auto`，按显示器报告的界面方向自动换算横屏坐标 |
-| [Evolutions/draft-stable-screen-regions-and-step-screenshots.md](Evolutions/draft-stable-screen-regions-and-step-screenshots.md) | 提案（草案）：`wait-for-stable-screen` 等画面静止，`screenshot --region` 只截一块，`run --screenshot-each` / `--screenshot-on-failure` 逐步与失败截图，并补粘贴确认框、Control-空格切输入法与插件更新的文档 |
+| [Evolutions/0011-stable-screen-regions-and-step-screenshots.md](Evolutions/0011-stable-screen-regions-and-step-screenshots.md) | 提案：`wait-for-stable-screen` 等画面静止，`screenshot --region` 只截一块，`run --screenshot-each` / `--screenshot-on-failure` 逐步与失败截图，并补粘贴确认框、Control-空格切输入法与插件更新的文档 |

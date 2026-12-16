@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</title>
+<title>0011 - 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</title>
 <style>
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    Copy this whole <style> block verbatim. Page-specific rules, if any, go only
@@ -160,13 +160,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0011</span></p>
+  <h1><span class="proposal-number">0011</span> 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-16</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-stable-screen-regions-and-step-screenshots.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0011-stable-screen-regions-and-step-screenshots.md</code></dd></div>
   </dl>
 </header>
 
@@ -205,7 +205,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h2>要你定</h2>
   <div class="callout callout-note">
     <p class="callout-title">没有待定的事</p>
-    <p>提案已批准，实现已完成，等用户看过后收尾。</p>
+    <p>已经落地：实现快进进 <code>main</code>，编号 0011。</p>
   </div>
 </section>
 
@@ -711,7 +711,7 @@ Error: line 3: No text on the screen of JH's Test iPhone reads "完成". (2 of 3
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>21 条，最近一条：实现完成，待用户看过后收尾</summary>
+    <summary>22 条，最近一条：Implemented，编号 0011</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -738,6 +738,7 @@ Error: line 3: No text on the screen of JH's Test iPhone reads "完成". (2 of 3
           <tr><td class="numeric">2026-12-16</td><td>第三轮审查后：超时也从第一张截图开始拍时算</td><td>原来超时从等待开始算、静止期从第一张开始拍算，两者差几微秒，<code>--timeout</code> 等于 <code>--for</code> 时理论上会把没变过的画面判成超时；改用同一个起点，并把注释与提案里“超时条件”的说法改准</td></tr>
           <tr><td class="numeric">2026-12-16</td><td>第三轮审查后：补两个测试</td><td>两个选项都给时失败截图只写 <code>--screenshot-on-failure</code> 的路径；<code>wait-for-stable-screen</code> 作为脚本一步失败时脚本停下、后面的按键不发</td></tr>
           <tr><td class="numeric">2026-12-16</td><td>实现完成，待用户看过后收尾</td><td>六个落地步骤与 C1 检查点都已完成并在真机上验收；三轮独立审查共 11 条发现，全部修复或补测试；文档判断：使用指南、实现说明、术语表、skill、README 已同批更新，不需要另写新文档</td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>Implemented，编号 0011</td><td>用户看过后正式收尾：实现快进进 <code>main</code>。文档判断：使用指南、实现说明、术语表（新术语“画面静止”）已随实现提交并登记在头部，不需要另写新文档；后续项见上文</td></tr>
         </tbody>
       </table>
       </div>
