@@ -18,7 +18,33 @@ struct RunCommand: AsyncParsableCommand {
     @Argument(help: "The script file. Omit it or pass - to read standard input.")
     var scriptPath: String?
 
+    @Option(
+        name: .customLong("screenshot-each"),
+        help: ArgumentHelp(
+            "Save a screenshot after every step but wait into this folder, as line-<N>.png: a copy of the step's own --screenshot, else taken 0.5 seconds after a step that sends input and at once after one that only reads the screen. A failing step leaves line-<N>-failed.png. The folder must exist.",
+            valueName: "folder"))
+    var screenshotEachFolder: String?
+
+    @Option(
+        name: .customLong("screenshot-on-failure"),
+        help: ArgumentHelp(
+            "When a step fails, save a screenshot taken right after the failure here. An existing file is replaced; the folder must exist.",
+            valueName: "path"))
+    var screenshotOnFailurePath: String?
+
     @OptionGroup var options: SessionOptions
+
+    func validate() throws {
+        if let screenshotEachFolder {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: screenshotEachFolder, isDirectory: &isFolder), isFolder.boolValue else {
+                throw ValidationError("The folder \(screenshotEachFolder) for --screenshot-each does not exist.")
+            }
+        }
+        if let screenshotOnFailurePath {
+            _ = try ScreenshotDestination(validating: screenshotOnFailurePath)
+        }
+    }
 
     func run() async throws {
         let options = options
@@ -72,11 +98,16 @@ struct RunCommand: AsyncParsableCommand {
             throw ExitCode.failure
         }
 
-        let runner = ScriptRunner(session: session, clock: clock, stepFinished: { result in
-            if !json {
-                streams.standardOutput(result.humanReadable)
-            }
-        })
+        let runner = ScriptRunner(
+            session: session,
+            clock: clock,
+            stepScreenshotFolder: screenshotEachFolder,
+            failureScreenshotPath: screenshotOnFailurePath,
+            stepFinished: { result in
+                if !json {
+                    streams.standardOutput(result.humanReadable)
+                }
+            })
         do {
             let results = try await runner.run(script)
             let stepCountText = results.count == 1 ? "1 step" : "\(results.count) steps"

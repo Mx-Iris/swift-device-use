@@ -331,11 +331,11 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
    - 验收：「时钟」App 秒表开始计时后 `wait-for-stable-screen --timeout 3` → 退出码 1、`screenNotStable`，说明里的范围框住秒表数字；同一画面 `--region` 避开数字 → 退出码 0；Safari `open-url` 一个网页后 `wait-for-stable-screen --timeout 20 --screenshot …` → 截图是加载完的页面
    - 证据：秒表走着时 `--timeout 3` → 退出码 1，`kept changing for 3.0 seconds; the last change was inside pixels 427,357,369,714`，框住跳动的秒数与当前分段一行；`--region 0,1250,828,350` → `after 1.79 seconds`、退出码 0；`open-url https://www.apple.com.cn/iphone/` 后 `--timeout 20` → `after 5.46 seconds`，截图是渲染完的页面
 
-5. **`run --screenshot-each` 与 `--screenshot-on-failure`** —— 第 7、11、12、13、20 行
+5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11、12、13、20 行
    - 依赖：无（与步骤 2–4 互不依赖，可并行）
-   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`inputStepsWaitHalfASecondBeforeTheStepScreenshot`；`readingStepsAreCapturedAtOnce`；`waitStepsHaveNoStepScreenshot`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`
+   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`
    - 验收：真机四行脚本（`launch` 设置、`wait-for-text 通用`、`tap --text 通用`、`button home`）加 `--screenshot-each /tmp/trace` → 退出码 0，`/tmp/trace` 下有 `line-1.png` 到 `line-4.png`；把第二行换成 `wait-for-text 不存在 --timeout 0` 并加 `--json --screenshot-on-failure /tmp/failed.png` → 退出码 1，JSON 有 `failureScreenshot`，文件存在
-   - 证据：
+   - 证据：四行脚本退出码 0，每行末尾 `Saved the step screenshot to …/line-N.png`，`line-1.png` 到 `line-4.png` 都在，`line-3.png` 是「通用」页面；失败的脚本退出码 1，JSON `"code":"textNotFound","completedSteps":1,"failureScreenshot":{"path":"/tmp/device-use-acceptance/failed.png",…}`，文件存在
 
 6. **文档、skill 与版本** —— 第 9、21–27 行
    - 依赖：步骤 2、4、5

@@ -39,6 +39,9 @@ struct CommandEnvelope<Payload: Encodable>: Encodable {
         /// `true` when the step's input reached the device and only the screenshot after it failed, so the
         /// caller must not send the input again. `nil` leaves the key out.
         var inputDelivered: Bool? = nil
+        /// The screenshot `run --screenshot-on-failure` or `--screenshot-each` saved right after the failing
+        /// step. `nil` leaves the key out.
+        var failureScreenshot: ScreenshotRecord? = nil
     }
 
     var ok: Bool
@@ -90,16 +93,29 @@ enum CommandOutput {
         return "Error: \(failure.message)"
     }
 
-    /// Renders a failed `run`: the error plus the line that failed and how many of `stepCount` steps ran.
+    /// Renders a failed `run`: the error plus the line that failed and how many of `stepCount` steps ran, and
+    /// where the screenshot taken after the failure went, or why it could not be taken.
     static func render(scriptFailure: ScriptFailure, stepCount: Int, json: Bool) -> String {
         var failure: CommandEnvelope<ScriptResult>.Failure = failureFields(for: scriptFailure.underlyingError)
         let completedStepCount = scriptFailure.completedSteps.count
+        var failureScreenshotSentence: String?
+        if let failureScreenshot = scriptFailure.failureScreenshot {
+            failureScreenshotSentence = "Saved a screenshot taken after the failure to \(failureScreenshot.path)."
+        } else if let failureScreenshotError = scriptFailure.failureScreenshotError {
+            let reason: CommandEnvelope<ScriptResult>.Failure = failureFields(for: failureScreenshotError)
+            failureScreenshotSentence = "The screenshot after the failure failed too: \(reason.message)"
+        }
         if json {
             failure.line = scriptFailure.lineNumber
             failure.completedSteps = completedStepCount
+            failure.failureScreenshot = scriptFailure.failureScreenshot
+            if scriptFailure.failureScreenshot == nil, let failureScreenshotSentence {
+                failure.message += " " + failureScreenshotSentence
+            }
             return encode(CommandEnvelope<ScriptResult>(ok: false, data: nil, error: failure))
         }
-        return "Error: line \(scriptFailure.lineNumber): \(failure.message) (\(completedStepCount) of \(stepCount) steps ran.)"
+        let summary = "Error: line \(scriptFailure.lineNumber): \(failure.message) (\(completedStepCount) of \(stepCount) steps ran.)"
+        return [summary, failureScreenshotSentence].compactMap { $0 }.joined(separator: " ")
     }
 
     /// The code and message of `error`. A failed screenshot after a delivered input keeps the screenshot

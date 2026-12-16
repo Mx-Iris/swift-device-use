@@ -46,6 +46,12 @@ struct RunCommandTests {
         try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
     }
 
+    /// The `error` object of the first JSON line `recorded` printed.
+    private func errorObject(in recorded: RecordedStreams) throws -> [String: Any] {
+        let line = try #require(recorded.standardOutput.first)
+        return try #require(try decodedJSONObject(line)["error"] as? [String: Any])
+    }
+
     @Test("run takes an optional script path plus --device and --json")
     func runParsesAScriptPathAndSessionOptions() throws {
         #expect(try runCommand().scriptPath == nil)
@@ -308,6 +314,235 @@ struct RunCommandTests {
         #expect(failure["inputDelivered"] as? Bool == true)
         #expect(failure["line"] as? Int == 2)
         #expect(failure["completedSteps"] as? Int == 1)
+    }
+
+    // MARK: - --screenshot-each and --screenshot-on-failure
+
+    @Test("a missing --screenshot-each folder or --screenshot-on-failure folder is a usage error")
+    func missingEachFolderIsAUsageError() {
+        let eachError = #expect(throws: (any Error).self) {
+            _ = try DeviceUseCommandLine.parseAsRoot(["run", "--screenshot-each", "/nonexistent-device-use-folder"])
+        }
+        let failureError = #expect(throws: (any Error).self) {
+            _ = try DeviceUseCommandLine.parseAsRoot(["run", "--screenshot-on-failure", "/nonexistent-device-use-folder/failed.png"])
+        }
+
+        #expect(DeviceUseCommandLine.exitCode(for: eachError!) == .validationFailure)
+        #expect(DeviceUseCommandLine.message(for: eachError!)
+            == "The folder /nonexistent-device-use-folder for --screenshot-each does not exist.")
+        #expect(DeviceUseCommandLine.exitCode(for: failureError!) == .validationFailure)
+    }
+
+    @Test("step screenshots are named by line number, padded to the last step's digits")
+    func stepScreenshotsAreNamedByPaddedLineNumber() async throws {
+        #expect(ScriptRunner.screenshotPath(in: "/tmp/trace", lineNumber: 3, lastLineNumber: 14) == "/tmp/trace/line-03.png")
+        #expect(ScriptRunner.screenshotPath(in: "/tmp/trace", lineNumber: 3, lastLineNumber: 9) == "/tmp/trace/line-3.png")
+        #expect(ScriptRunner.screenshotPath(in: "/tmp/trace", lineNumber: 7, lastLineNumber: 120, failed: true) == "/tmp/trace/line-007-failed.png")
+
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let script = "key return\n" + String(repeating: "# comment\n", count: 10) + "key return"
+
+        let error = try await execute(
+            script, arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)], transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(), recorded: RecordedStreams())
+
+        _ = transport.takeEvents()
+        #expect(error == nil)
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-01.png")))
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-12.png")))
+    }
+
+    @Test("a step with its own --screenshot has that screenshot copied, not taken again")
+    func lineWithOwnScreenshotIsCopiedNotRetaken() async throws {
+        let folder = try TemporaryFolder()
+        let ownPath = folder.path(of: "own.png")
+        let pngData = DevicectlClient.pngSignature + Data([4, 5, 6])
+        let devicectl = RecordingDevicectl.capturingScreenshots([Screenshot(pngRepresentation: pngData, pixelWidth: 828, pixelHeight: 1792)])
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+
+        let error = try await execute(
+            "tap 414 896 --screenshot '\(ownPath)'", arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)],
+            transport: transport, clock: clock, devicectl: devicectl.client, recorded: RecordedStreams())
+
+        _ = transport.takeEvents()
+        #expect(error == nil)
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 1)
+        #expect(try Data(contentsOf: URL(filePath: folder.path(of: "line-1.png"))) == pngData)
+    }
+
+    @Test("a step that sends input is pictured half a second later; one that only reads the screen, at once; wait not at all")
+    func stepScreenshotTiming() async throws {
+        let folder = try TemporaryFolder()
+        let plainClock = ImmediateClock()
+        let plainTransport = RecordingInputTransport(clock: plainClock)
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = RecordingDevicectl.capturingScreenshots([
+            Screenshot(pngRepresentation: DevicectlClient.pngSignature, pixelWidth: 828, pixelHeight: 1792),
+        ])
+        let script = "key return\nwait 1\nscreenshot '\(folder.path(of: "own.png"))'"
+
+        #expect(try await execute(
+            script, transport: plainTransport, clock: plainClock, devicectl: .capturingScreenshots(), recorded: RecordedStreams()) == nil)
+        #expect(try await execute(
+            script, arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)], transport: transport, clock: clock,
+            devicectl: devicectl.client, recorded: RecordedStreams()) == nil)
+
+        _ = plainTransport.takeEvents()
+        _ = transport.takeEvents()
+        #expect(clock.elapsed == plainClock.elapsed + .milliseconds(500))
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-1.png")))
+        #expect(!FileManager.default.fileExists(atPath: folder.path(of: "line-2.png")))
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-3.png")))
+        // The screenshot step's own screenshot, then one after it for the folder, then one after key return.
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 3)
+    }
+
+    @Test("each step's line and JSON name the step screenshot")
+    func stepScreenshotIsReported() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+        let folderPath = folder.url.path(percentEncoded: false)
+
+        _ = try await execute(
+            "key return", arguments: ["--screenshot-each", folderPath], transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(), recorded: humanReadable)
+        _ = try await execute(
+            "key return", arguments: ["--screenshot-each", folderPath, "--json"], transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(), recorded: json)
+
+        _ = transport.takeEvents()
+        #expect(humanReadable.standardOutput == [
+            "line 1: Pressed key return. Saved the step screenshot to \(folder.path(of: "line-1.png"))",
+            "Ran 1 step on Test iPhone.",
+        ])
+        let envelope = try decodedJSONObject(try #require(json.standardOutput.first))
+        let steps = try #require((envelope["data"] as? [String: Any])?["steps"] as? [[String: Any]])
+        let stepScreenshot = try #require(steps.first?["stepScreenshot"] as? [String: Any])
+        #expect(stepScreenshot["path"] as? String == folder.path(of: "line-1.png"))
+        #expect(steps.first?["screenshot"] == nil)
+    }
+
+    @Test("a failing step leaves a screenshot at --screenshot-on-failure, named in the error and its JSON")
+    func failureScreenshotGoesToItsPath() async throws {
+        let folder = try TemporaryFolder()
+        let failedPath = folder.path(of: "failed.png")
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+        let script = "key return\nwait-for-text 完成 --timeout 0\nkey return"
+
+        let humanError = try await execute(
+            script, arguments: ["--screenshot-on-failure", failedPath], transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(), recorded: humanReadable)
+        let jsonError = try await execute(
+            script, arguments: ["--screenshot-on-failure", failedPath, "--json"], transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(), recorded: json)
+
+        _ = transport.takeEvents()
+        #expect((humanError as? ExitCode) == .failure)
+        #expect((jsonError as? ExitCode) == .failure)
+        #expect(FileManager.default.fileExists(atPath: failedPath))
+        #expect(humanReadable.standardError == [
+            "Error: line 2: \"完成\" did not appear on the screen of Test iPhone within 0.0 seconds. (1 of 3 steps ran.) Saved a screenshot taken after the failure to \(failedPath).",
+        ])
+        let failure = try errorObject(in: json)
+        #expect(failure["code"] as? String == "textNotFound")
+        #expect((failure["failureScreenshot"] as? [String: Any])?["path"] as? String == failedPath)
+    }
+
+    @Test("with only --screenshot-each, the screenshot after a failure goes into its folder")
+    func failureScreenshotFallsBackToTheEachFolder() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+
+        _ = try await execute(
+            "key return\nwait-for-text 完成 --timeout 0", arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)],
+            transport: transport, clock: clock, devicectl: .capturingScreenshots(), recorded: humanReadable)
+
+        _ = transport.takeEvents()
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-1.png")))
+        #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-2-failed.png")))
+        #expect(!FileManager.default.fileExists(atPath: folder.path(of: "line-2.png")))
+        #expect(humanReadable.standardError.first?.hasSuffix(
+            "Saved a screenshot taken after the failure to \(folder.path(of: "line-2-failed.png")).") == true)
+    }
+
+    @Test("when the screenshot after a failure fails too, the step's own error code stays")
+    func failedFailureScreenshotKeepsTheOriginalCode() async throws {
+        let folder = try TemporaryFolder()
+        let failedPath = folder.path(of: "failed.png")
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+
+        // The display answers; screenshots fail. The tap is off the screen.
+        _ = try await execute(
+            "tap 5000 5000", arguments: ["--screenshot-on-failure", failedPath], transport: transport, clock: clock,
+            devicectl: .reportingDisplay(), recorded: humanReadable)
+        _ = try await execute(
+            "tap 5000 5000", arguments: ["--screenshot-on-failure", failedPath, "--json"], transport: transport, clock: clock,
+            devicectl: .reportingDisplay(), recorded: json)
+
+        #expect(transport.takeEvents().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: failedPath))
+        let message = try #require(humanReadable.standardError.first)
+        #expect(message.contains("(0 of 1 steps ran.) The screenshot after the failure failed too: The test did not expect devicectl device capture screenshot"))
+        let failure = try errorObject(in: json)
+        #expect(failure["code"] as? String == "locationOutOfBounds")
+        #expect(failure["failureScreenshot"] == nil)
+        #expect((failure["message"] as? String)?.contains("The screenshot after the failure failed too:") == true)
+    }
+
+    @Test("a failure to connect takes no screenshot")
+    func connectionFailureTakesNoScreenshot() async throws {
+        let folder = try TemporaryFolder()
+        let failedPath = folder.path(of: "failed.png")
+        let command = try runCommand(["--screenshot-on-failure", failedPath])
+
+        await #expect(throws: ExitCode.failure) {
+            try await command.execute(
+                scriptText: "key return",
+                startSession: { throw DeviceUseError(.deviceNotConnected, "The device is not connected.") },
+                clock: ImmediateClock(),
+                streams: RecordedStreams().streams)
+        }
+
+        #expect(!FileManager.default.fileExists(atPath: failedPath))
+    }
+
+    @Test("a step screenshot that fails stops the run and says the step's input was delivered")
+    func stepScreenshotFailureCountsAsDeliveredInput() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let humanReadable = RecordedStreams()
+        let json = RecordedStreams()
+        let folderPath = folder.url.path(percentEncoded: false)
+
+        _ = try await execute(
+            "key return\nkey return", arguments: ["--screenshot-each", folderPath], transport: transport, clock: clock,
+            devicectl: .reportingDisplay(), recorded: humanReadable)
+        _ = try await execute(
+            "key return\nkey return", arguments: ["--screenshot-each", folderPath, "--json"], transport: transport, clock: clock,
+            devicectl: .reportingDisplay(), recorded: json)
+
+        _ = transport.takeEvents()
+        #expect(humanReadable.standardError.first?.hasPrefix(
+            "Error: line 1: Pressed key return, but the screenshot failed: The test did not expect devicectl device capture screenshot") == true)
+        let failure = try errorObject(in: json)
+        #expect(failure["inputDelivered"] as? Bool == true)
+        #expect(failure["completedSteps"] as? Int == 0)
     }
 
     @Test("run is a subcommand of the current version")
