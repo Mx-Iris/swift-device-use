@@ -19,7 +19,7 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             Each command connects to the device on its own, which takes about a second. To send several \
             steps over one connection, put them in a script for `run`.
             """,
-        version: "0.9.0",
+        version: "0.10.0",
         subcommands: [
             DevicesCommand.self,
             TapCommand.self,

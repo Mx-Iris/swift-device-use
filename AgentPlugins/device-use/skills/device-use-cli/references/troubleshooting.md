@@ -8,7 +8,11 @@ The tool is not installed under this name. Up to 0.3.0 it was called `device-inp
 
 ## A subcommand or option from the skill is rejected
 
-`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.9.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
+`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.10.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.9.0 build answers `wait-for-stable-screen` with `Unknown subcommand 'wait-for-stable-screen'`, and rejects `screenshot --region` and `run --screenshot-each` or `--screenshot-on-failure`, because they arrived in 0.10.0. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
+
+## The skill describes an older version than `device-use --version` prints
+
+The installed plugin is out of date: Claude Code and Codex refresh a plugin from another marketplace only when asked, so the command line can be several versions ahead of the skill that teaches it. Tell the user once how to update (Claude Code: `claude plugin marketplace update swift-device-use`, then `claude plugin update device-use@swift-device-use` and a new session; Codex: `codex plugin marketplace upgrade swift-device-use`, then `codex plugin add device-use@swift-device-use`), and go on with what the skill describes. `device-use <subcommand> --help` shows the options the skill does not know yet.
 
 ## The command says no device is connected, but the iPhone is plugged in
 
@@ -20,7 +24,7 @@ The transport shown is the one CoreDevice's last tunnel used. It may tunnel over
 
 ## Pasted text did not appear
 
-1. Screenshot: a system alert asking whether the app may paste from “dtpasteboardd” is waiting. Tap “Allow Paste” (`tap --text "Allow Paste"`), and pass `--allow-prompt` to later pastes so they answer it themselves. If `paste --allow-prompt` failed with a message that starts `The text was written to the pasteboard and Command-V was sent`, the prompt was there but its Allow button could not be read or tapped: tap it yourself, do not paste again.
+1. Screenshot: a system alert asking whether the app may paste from “dtpasteboardd” is waiting. It comes on every paste, not only the first. Tap “Allow Paste” (`tap --text "Allow Paste"`), and pass `--allow-prompt` to later pastes so they answer it themselves; the user can turn the alert off for that app in Settings › Apps › <the app> › Paste from Other Apps. If `paste --allow-prompt` failed with a message that starts `The text was written to the pasteboard and Command-V was sent`, the prompt was there but its Allow button could not be read or tapped: tap it yourself, do not paste again.
 2. No alert: the field did not have keyboard focus. Tap the field, then paste again.
 3. Text appeared next to old text: the field was not empty. Select all (`key a --modifiers command`) and delete first — after any input-method composition has been committed.
 
@@ -48,15 +52,23 @@ App names under home screen icons are labels, not buttons: touching them does no
 
 ## Typed letters turned into Chinese or Japanese candidates
 
-The device's active keyboard is a Chinese or Japanese input method, and `type` presses keys exactly as a hardware keyboard would. Use `paste` for literal text. Switching the device's keyboard changes the user's settings; do not do it unless asked.
+The device's active keyboard is a Chinese or Japanese input method, and `type` presses keys exactly as a hardware keyboard would. Clear the candidates with `key escape`, switch to the previous input method with `key space --modifiers control` (on an iPhone 11 with iOS 27.2.1, 简体拼音 to English (US); the space bar's corner label turns from 拼 to A), type, then press it again to switch back. Switching this way changes no setting, but the active keyboard is the user's: leave it as you found it. For text a US keyboard cannot type, use `paste`.
 
 ## A tap landed in the wrong place
 
-- The coordinates came from a downscaled image. Re-read them on the full-resolution screenshot, cropping the region with `sips -c <height> <width> --cropOffset <top> <left>`.
+- The coordinates came from a downscaled image. Re-read them on the full-resolution screenshot; to look closely, save one part with `screenshot <path> --region <x>,<y>,<width>,<height>` and add x and y to what you read off it. Do not crop with `sips -c … --cropOffset …`: when the offset plus the height equals the image's height, it returns the whole image without an error.
+- A script tapped by coordinates after the screen had changed (a ✓ that became a back button): put `wait-for-text "<text the right screen shows>" --timeout 0` before such a tap so the script stops instead, and run it with `--screenshot-each <folder>` to see each step afterwards.
 - The interface turned between the screenshot and the tap (an app launched in landscape, the user or a script changed the orientation, a video went full screen): coordinates without `--orientation` are converted for the interface as it is now, not as the screenshot shows it. Take a new screenshot and read the coordinates again, or pass the orientation the older screenshot was taken in.
 - `--orientation` named the wrong orientation: `landscape-left` and `landscape-right` mirror each other, and an app that does not rotate, like the iPhone home screen, stays portrait after `orientation landscape-left`. Leave `--orientation` out unless the coordinates come from a screenshot taken before the interface turned.
 - The `device-use` on the PATH is 0.8.0 or older: it reads coordinates without `--orientation` as portrait even in landscape. `device-use --version` tells; ask the user to rebuild it.
 - `--space` does not match the numbers: points are pixels divided by the screen scale (2 or 3).
+
+## `wait-for-stable-screen` fails with `screenNotStable`, or returns too early
+
+- **It fails**: something on screen kept changing. The message gives the last change as `x,y,width,height`; take a screenshot and look there. A video, a running timer, a carousel or an animated banner never holds still: pass `--region` around the part you are waiting for. A result still loading: raise `--timeout`.
+- **It returned while the result was still loading**: the app paused longer than `--for` (default 1 second) between showing a spinner and the result, or the spinner stopped before the content came. Raise `--for`, or wait for a text you know with `wait-for-text`.
+- Changes smaller than 0.03% of the screenshot do not count, so a blinking text cursor or the status bar clock never keeps it waiting; a change that small in the part you wait for is not seen either.
+- It takes about 0.55 seconds per screenshot. A build of `device-use` in the debug configuration compares pixels much more slowly (about 3 to 5 seconds on a still screen); the installer builds the release configuration.
 
 ## A shortcut did nothing
 

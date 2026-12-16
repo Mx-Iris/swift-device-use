@@ -49,6 +49,12 @@ CoreDevice 经设备隧道把 HID 事件（触摸、键盘、按键、滚动）�
 
 - **主要出现在**：`Sources/DeviceUse/InputSession.swift`
 
+### still screen（画面静止）
+
+`wait-for-stable-screen` / `waitForStableScreen(for:timeout:in:)` 等的状态：连续若干秒（`--for`，默认 1 秒）里，每张截图与这段时间的第一张相比，变化的像素不超过整张截图的 0.03%（任一通道差超过 2/255 才算这个像素变了）。闪烁的光标、状态栏时钟、毛玻璃的渲染噪声不算变化。它与 [settle duration（稳定时间）](#settle-duration稳定时间)无关：稳定时间是每个动作送达之后固定等的 100 毫秒，画面静止是看截图判断界面不再变化。
+
+- **主要出现在**：`Sources/DeviceUse/InputSession.swift`、`Sources/DeviceUse/ScreenshotPixels.swift`、`Sources/DeviceUseCommand/Commands/WaitForStableScreenCommand.swift`
+
 ### stub XCFramework（桩 XCFramework）
 
 `Frameworks/CoreDevice.xcframework`：不含可执行代码，只有手写的 `.swiftinterface` 与 `tapi` 生成的 `.tbd` 符号桩，让 SwiftPM 能在不用 `unsafeFlags` 的情况下 `import CoreDevice` 并链接；运行时加载的是 Xcode 安装的真框架。

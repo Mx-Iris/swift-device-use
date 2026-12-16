@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)、[真机走查反馈：等画面静止、截图截一块、脚本逐步截图](../Evolutions/draft-stable-screen-regions-and-step-screenshots.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -38,12 +38,16 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 **`type` 经过设备当前的输入法，`paste` 不经过。**
 `type` / `typeText(_:)` 按美式键盘按键：中文、日文输入法下字母会变成待选拼音或假名，美式布局打不出的字符（`é`、汉字、emoji）直接抛 `unsupportedCharacter`，一个键都不发。要原样上屏用 `paste` / `paste(_:)`，代价是**覆盖设备剪贴板**，且需要输入框已获得焦点。两者不会自动互相替代。
 
+要在拼音等输入法下打英文字母，可以临时切到英文键盘：`key space --modifiers control` 和硬件键盘上的 Control-空格一样，切到上一个用过的输入法，再按一次切回来。2026-12-16 在 iOS 27.2.1 的 iPhone 11 上实测：从「简体拼音」切到「English (US)」，屏幕中央闪过输入法列表，空格键角标由「拼」变「A」，紧接着 `type abc` 直接上屏、没有候选；再按一次切回「简体拼音」，紧接着打的 `ni` 进了候选，不用等列表消失。切之前先用 `key escape` 清掉未上屏的组字。它在最近两个输入法之间来回切、不按列表轮流，device-use 又读不到当前是哪个，所以 `type` 不会自动切换；拿不准时看截图上空格键的角标。这样切不改设置，但当前键盘是用户的，用完切回去。
+
 **粘贴可能先弹出系统的粘贴确认框，带 `--allow-prompt` 就自动点掉。**
-`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，可能弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在（粘贴的文字本身含这个词时，还要看到“允许粘贴”那一行；屏幕上碰巧另有这个词时会被当成确认框，带恢复时就不恢复剪贴板），再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
+`paste` 经 devicectl 写剪贴板，写入方是开发者剪贴板服务 `dtpasteboardd`；iOS 把 Command-V 当作“从别的 App 粘贴”，弹出““<App>”想从“dtpasteboardd”粘贴”的确认框，点“允许粘贴”后文字才上屏。**确认框每次粘贴都会弹，不只第一次**：文字每次都经 `dtpasteboardd` 写入，对 App 来说每次都是从别的 App 粘贴（2026-12-16 一次走查里六次 `paste` 次次都弹）。确认框弹出期间键盘会收起，点掉后再升起，跟随键盘的界面在这期间会被打乱，要在粘贴之后再检查。默认行为不变，确认框留给调用方；带 `--allow-prompt`（库里 `paste(_:options: .allowingPrompt)`）时，Command-V 之后等 0.5 秒截图识别，有一行含 `dtpasteboardd` 就认为确认框在（粘贴的文字本身含这个词时，还要看到“允许粘贴”那一行；屏幕上碰巧另有这个词时会被当成确认框，带恢复时就不恢复剪贴板），再点整行等于“允许粘贴”的那一行（认得英、简中、繁中、日、韩五种写法；按整行匹配，所以不会点到包含它的“不允许粘贴”）。输出说明遇没遇到、点没点掉：`Pasted 2 characters and allowed the paste prompt` 或 `Pasted 2 characters without a paste prompt`，`--json` 的 `data` 多一个 `pasteOutcome: {promptAppeared, promptAllowed}`。
 
 横屏和 iPad 倒置时也能点掉：确认框在、要点“允许粘贴”时，总先读一次显示器报告的界面方向（约 0.3 秒），按它换算“允许粘贴”的位置——倒置时截图仍是竖的，光看截图横竖分不出来；截图与方向横竖对不上（界面正在转）就等 1 秒重截、重读一次。没有确认框时不读方向，不多花时间。
 
-确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，界面转向中、1 秒后截图仍与方向对不上报 `locationOutOfBounds`。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。也可以在设置里把该 App 的“从其他 App 粘贴”设为允许，以后不再弹。
+确认框在、却点不了时报错且什么都不点：认不出按钮文字报 `textNotFound`，多行都是按钮文字报 `multipleTextsMatched`，界面转向中、1 秒后截图仍与方向对不上报 `locationOutOfBounds`。这几种错误的说明都以 `The text was written to the pasteboard and Command-V was sent` 开头：文字已经发出，**不要重复粘贴**，自己截图点“允许粘贴”即可。
+
+要彻底不弹，由用户在设备上把该 App 的这项设为允许：设置 › App（在设置列表靠下的位置）› <App 名> › 从其他 App 粘贴 › 允许（英文界面是 Settings › Apps › <App> › Paste from Other Apps › Allow；默认是“询问”）。2026-12-16 在 iOS 27.2.1 的 iPhone 11 上核对过这条路径。这是用户的设置，agent 只建议、不替用户改。
 
 **要保住设备剪贴板就带 `--restore-pasteboard`。**
 写入之前先用 `devicectl device pasteboard transfer from --data-policy all-resolved` 把设备剪贴板的全部项目与类型存到 Mac 上一个专用名字的剪贴板（`com.mxiris.device-use.saved-pasteboard.<UUID>`，不碰 Mac 自己的剪贴板）；粘贴后照 `--allow-prompt` 的办法认确认框，第一次没看到就再等 0.5 秒读第二次（框晚一点弹出时，写回的旧内容会在点“允许”后被粘进去），两次都没有才算没有框：没有框，或框已经被点掉，就等 0.3 秒（让 App 先读到粘贴的文字）再 `transfer to` 写回，输出加上 `and restored the pasteboard`、`pasteOutcome` 多一个 `pasteboardRestored`；最后不论成败都释放那个 Mac 剪贴板。**框还在（没写 `--allow-prompt`）就不恢复**：App 还没读剪贴板，这时写回会让它粘进旧内容。输出是 `Pasted 2 characters and left the paste prompt waiting without restoring the pasteboard`，设备剪贴板里留着粘贴的文字。两个选项一起用最省事：`paste "你好" --allow-prompt --restore-pasteboard`。写入剪贴板或发 Command-V 失败时文字没有粘出去，会先把存档写回再报错（错误码不变，说明写“Nothing was pasted, and the device pasteboard was restored”；写回也失败时说明剪贴板里可能是要粘贴的文字）。存档、读屏、写回任何一步失败，说明里都写明粘贴做到哪一步、剪贴板此刻是什么。
@@ -77,6 +81,20 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
+
+**`--region <x>,<y>,<width>,<height>` 只存一块。**
+想细看局部时，不要把整张图缩小（在缩略图上估坐标点偏过约 100 像素），也不要用 `sips` 裁：macOS 27.2 上 `sips -c <高> <宽> --cropOffset <上> <左>` 在“起点加高度正好等于图高”时不报错、输出整张图。`screenshot --region` 截一张全分辨率图，只把这块按原始像素存下来，读图也省 token：
+
+```sh
+device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device "Lab iPhone"
+# Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png on Lab iPhone. A pixel (x, y) in it is (x + 0, y + 992) on the screen.
+```
+
+- 四个数是截图上的整数像素：左上角的 x、y 与宽、高，x、y 不小于 0，宽高大于 0；写错是用法错误（退出码 64），在连接之前报出。横屏时按横屏截图的像素给。
+- 从存下的图上读到的点要加上 x、y 才是屏幕上的像素，输出里写明了怎么加；加完照常交给坐标命令（横屏照常自动换算）。
+- 区域超出截图报 `locationOutOfBounds`，什么都不写；截到图才知道横竖，所以这一条在截图之后检查。
+- `--json` 的结果多一个 `region: {x, y, width, height}`；横屏时照旧带横屏提示。脚本里的 `screenshot` 行同样能写。
+- 库不提供公开的裁剪：裁过的图不再满足“像素就是坐标”。
 
 **横屏截图上的坐标自动换算。**
 前台 App 横屏时，截图也是横的（iPhone 11 上 1792 × 828，按用户看到的方向摆正）。从这张图上照原样读坐标、照原样传：不写 `--orientation` 时（默认 `auto`），device-use 按设备显示器报告的界面方向把它换算成原生竖屏。
@@ -123,14 +141,14 @@ device-use tap 509 818 --device "Lab iPhone" --screenshot /tmp/screen.png
 device-use launch com.apple.Maps --screenshot /tmp/maps.png --screenshot-delay 2
 ```
 
-**除 `devices`、`screenshot`、`run`、`find-text`、`wait-for-text` 以外的命令都有这两个选项。**
-`find-text` 只有 `--screenshot`，意思是存下它读的那张图（没有等待）；`wait-for-text` 两个都没有。其余的 `tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
+**除 `devices`、`screenshot`、`run`、`find-text`、`wait-for-text`、`wait-for-stable-screen` 以外的命令都有这两个选项。**
+`find-text` 只有 `--screenshot`，意思是存下它读的那张图（没有等待）；`wait-for-stable-screen` 也只有 `--screenshot`，存下最后那张已经静止的图；`wait-for-text` 两个都没有。其余的 `tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`、`button`、`type`、`key`、`paste`、`install`、`launch`、`terminate`、`uninstall`、`open-url`、`orientation`：动作照常执行并送达后，等 `--screenshot-delay` 秒（默认 0.5），在同一个会话上截一张全分辨率 PNG 写到 `--screenshot` 给的路径，再打印结果。“操作 → 再截图”从两条命令变成一条，调用方也不用在两条之间自己 `sleep`。`launch` 的 `--` 之后都交给 App，这两个选项要写在 `--` 前面。
 
 **路径规则与 `screenshot <path>` 相同。**
 所在文件夹必须已经存在，不存在是用法错误（退出码 64），在连接设备之前就报出；路径为空、本身是文件夹或以 `/` 结尾，也是用法错误；已有的文件被覆盖。只写 `--screenshot-delay` 不写 `--screenshot`、等待时间为负数或不是有限数，也都是用法错误。`--screenshot-delay 0` 表示送达后立即截图。
 
 **默认等 0.5 秒，加载类页面要加大。**
-每个动作返回时输入已经送达，但 App 的反应未必完成（见上文契约）。0.5 秒按 UIKit 导航推入、键盘弹出这类动画的时长定；启动 App、搜索、网页加载这类要等网络或磁盘的，加大 `--screenshot-delay`，或者截出来还是旧画面时再单独 `screenshot` 一次。不会等界面“静止”再截。
+每个动作返回时输入已经送达，但 App 的反应未必完成（见上文契约）。0.5 秒按 UIKit 导航推入、键盘弹出这类动画的时长定；启动 App、搜索、网页加载这类要等网络或磁盘的，不要猜秒数：知道结果里会出现哪段字就用 `wait-for-text`，不知道就用 `wait-for-stable-screen` 等画面静止（见下文“等画面静止”）。`--screenshot` 本身不会等界面静止再截。
 
 **输出在原来那句后面接一句。**
 人读输出见上面的例子；截到横屏图时同样追加横屏提示（见上文“横屏截图上的坐标自动换算”）。`--json` 的 `data` 多一个 `screenshot: {path, pixelHeight, pixelWidth}` 和顶层的 `landscape`；没要截图时这两个键都不出现，输出与以前一字不差。
@@ -197,6 +215,38 @@ iPhone 11（828 × 1792）的一张截图识别约 0.5 秒，加上截图约 0.8
 
 **只认文字。**
 图标、颜色、图片里的内容都找不到，没有文字的目标仍要看图估坐标。很短或不常见的标签可能认错，拿不准时对照截图或先 `find-text` 看读成了什么。
+
+## 等画面静止：`wait-for-stable-screen`
+
+```sh
+device-use tap --text "发送" --device "Lab iPhone"
+device-use wait-for-stable-screen --timeout 30 --device "Lab iPhone" --screenshot /tmp/screen.png
+# The screen held still for 1.0 seconds after 6.42 seconds on Lab iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
+```
+
+```swift
+let stillScreenshot = try await session.waitForStableScreen(for: .seconds(1), timeout: .seconds(30))
+```
+
+**结果里会出现什么字事先不知道时，等[画面静止](../Glossary.md)。**
+等 AI 回答、搜索结果、图片加载这类结果，`wait-for-text` 无字可等，猜一个 `wait` 秒数又不是截到加载中就是白等。`wait-for-stable-screen` 连续截图，画面连续 `--for` 秒（默认 1）没有变化就返回，说明静止了多久、总共等了多久。知道会出现哪段字时仍优先用 `wait-for-text`，它更准。不发任何输入。
+
+**怎样算“没变”。**
+每张截图都和“静止期的第一张”比，而不是和上一张比，所以缓慢的渐变也会累积成变化。比较时两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，这个像素才算变了；变了的像素超过整张截图的 0.03%（iPhone 11 上约 445 个）才算画面在变。依据是 2026-12-16 在 iPhone 11 上量到的：闪烁的光标每次变 4 × 44 像素（约 0.012%），状态栏时钟跳一位数字约 0.013%，毛玻璃区域帧与帧之间的渲染噪声不到一个色阶；这些都不算变化，新出现的一行字、转圈的加载图标都算。门槛固定，不开放成选项。
+
+**时间。**
+真机上每张截图约 0.55 秒，两张之间至少隔 0.25 秒（截图更快时才多等）。静止的画面上，release 版本约 1.9 秒返回（加建会话共约 2.5 秒）；debug 版本逐像素比较慢得多，要 3 到 5 秒，安装脚本编的是 release。`--timeout`（默认 10 秒）从命令开始算，必须不小于 `--for`，否则是用法错误；两者都要是正数，最多一天。
+
+**一直在动的无关内容用 `--region` 避开。**
+视频、计时器、轮播图、动画横幅永远不会静止。`--region <x>,<y>,<width>,<height>`（截图上的像素，写法与 `screenshot --region` 相同）只比较这块区域；门槛仍按整张截图的像素数算，所以区域里的光标也不算变化。区域超出截图报 `locationOutOfBounds`。
+
+**等不到就报 `screenNotStable`。**
+超时时退出码 1，说明最后一次变化落在哪块像素里，写法与 `--region` 相同，可以直接拿来判断要避开哪里：`The screen of Lab iPhone kept changing for 3.0 seconds; the last change was inside pixels 427,357,369,714 (x, y, width, height). Watch only the region that matters, or wait longer.` 失败时不存截图。截图的尺寸变了（界面转向）也算变化，静止期重新开始。
+
+**`--screenshot <path>` 存下最后那张已经静止的图**，规则同 `screenshot <path>`，省掉紧接着的一次截图；`--json` 的结果多一个 `screenshot` 记录。脚本里可以作为一步，失败就让脚本停下。
+
+**它骗得过的情形。**
+加载图标停了而内容还没到、或者内容在一次长于 `--for` 的停顿之后才出现时，它会早早返回。要紧的结果还是看截图核对，有字可等时用 `wait-for-text`。
 
 ## 设备方向
 
@@ -379,6 +429,15 @@ EOF
 **脚本里只有截图失败时，那一行的输入已经送达。**
 与“遇到第一个失败的步骤就停”一致，这一行不计入 `completedSteps`，但说明里写 `<动作>, but the screenshot failed: …`，`--json` 的错误对象带 `inputDelivered: true`。重新开始时从下一行接着走，不要重发这一行。
 
+**`--screenshot-each <folder>` 在每一步之后留一张截图。**
+脚本中途界面变了，后面的步骤会接着错，事后也看不出是哪一步：一次走查里，按钮从 ✓ 变成了返回键，照坐标点下去弹出了“放弃编辑”，而这一步本身是成功的。带上这个选项，除 `wait` 以外的每一步结束后都在文件夹里存一张 `line-<N>.png`，N 是脚本行号，按最后一个步骤行号的位数补零（14 行的脚本写 `line-03.png`），按名字排就是执行顺序；同名文件被覆盖。那一行自己带了 `--screenshot` 的，把它存的那张复制过去，不再截第二次；其余发输入的步骤等 0.5 秒（同 `--screenshot-delay` 的默认值）再截，只读屏幕的步骤（`screenshot`、`find-text`、`wait-for-text`、`wait-for-stable-screen`）立刻截。每步多约 0.55 秒截图，发输入的步骤再多 0.5 秒。人读输出那一行末尾多一句 `Saved the step screenshot to …/line-03.png`，`--json` 的每个步骤多一个 `stepScreenshot` 记录。逐步截图本身失败时，按那一步失败处理：退出码 1，说明里写那一步已经做了什么（`…, but the screenshot failed: …`），`inputDelivered: true`，不计入 `completedSteps`。文件夹必须已经存在，否则是用法错误，在连接之前报出。
+
+**`--screenshot-on-failure <path>` 在失败时补拍一张。**
+某一步失败时立刻截一张存到这个路径（规则同 `screenshot <path>`）。只给了 `--screenshot-each` 时，失败截图写进同一个文件夹，名为 `line-<N>-failed.png`；两个都给时只写 `--screenshot-on-failure` 的路径。失败信息末尾多一句 `Saved a screenshot taken after the failure to <path>.`，`--json` 的错误对象多一个 `failureScreenshot` 记录；失败截图本身也失败时改成一句 `The screenshot after the failure failed too: <原因>`，错误码和退出码仍是那一步的。连接设备就失败的，不截图。
+
+**只在某个界面上才对的坐标点击，前面加一行检查。**
+坐标点在哪里就点哪里，界面变了也照点，脚本还会接着走。在这类点击前加一行 `wait-for-text "<能证明界面没变的字>" --timeout 0`（截图上看到的标题或标签）：它只读一次屏幕，字不在就以 `textNotFound` 停下脚本。能用 `tap --text` 的地方本身就有这个效果。
+
 ## 深入
 
 - `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
@@ -411,6 +470,9 @@ EOF
 - 不带 `--device` 时，任何此刻与 CoreDevice 有连接的真机（包括经 Wi‑Fi 临时连上的另一台）都算候选，可能因此报 `multipleDevicesMatched`；脚本里最好总是写 `--device`。
 - 建立会话偶尔在 devicectl 里失败，报 “The tunnel connection failed …” 或 “The device disconnected immediately after connecting”（2026-11-20 收尾验证时 9 次会话里出现 2 次，未能复现原因）。命令以 `devicectlFailed` 退出，重跑一次通常就好。
 - 依赖 Xcode 安装的私有框架 CoreDevice，Xcode 升级可能让它失效，见[实现说明](../Internal/CoreDeviceBinding.md)。
+- `wait-for-stable-screen` 看不出“加载完了”，只看得出“一段时间没变”：加载图标停了而内容未到、或内容在一次长于 `--for` 的停顿后才出现时会早早返回；小于整屏 0.03% 的变化（比如要等的地方只多出一两个字）也看不出来。两道门槛只在 @2x 的 iPhone 11 上量过。
+- 粘贴确认框每次粘贴都弹，只有用户在设置里把该 App 的“从其他 App 粘贴”设为允许才不弹。
+- Control-空格切换输入法只在 iPhone 11（iOS 27.2.1，简体拼音与 English (US)）上试过；装了三种以上输入法时切到哪一个，没有核实。
 
 ## 如何验证的
 
@@ -428,6 +490,7 @@ EOF
 - 截图找字：`TextRecognitionTests` 用 CoreText 现画的中英文图片核对识别、像素坐标、放大后换回原图、排序与匹配规则（不提交真机截图）；`InputSessionTextTests` 用识别器替身核对唯一命中、未找到、多处命中、等出现与消失、零超时也读一次；`TextCommandTests` 核对 `find-text`、`tap --text`、`wait-for-text` 的输出、二选一校验、横屏换算与拒收、脚本步骤。2026-12-15 在 iOS 27.2.1 的 iPhone 11 上：主屏幕 `find-text` 读出 31 行、18 个 App 名字都在；设置 App 里五行脚本 `launch` → `wait-for-text 通用` → `tap --text 通用` → `wait-for-text 关于本机` → `button home` 退出码 0。`tap --text 设置`（主屏幕上的名字）没有打开设置，见已知限制。
 - 粘贴的两个选项：`InputSessionPasteTests`、`InputSessionPasteboardRestoreTests` 核对五种语言的按钮、只点整行“允许粘贴”、认不出按钮时说明文字已发出、存档在任何输入之前、写回在点允许之后、框还在时不写回、确认框在第二次读屏才出现时照样认出、写入或 Command-V 失败时先写回再报错、各种失败下都释放 Mac 剪贴板。真机（iPhone 11、Safari 地址栏）上先用 `devicectl` 放入标记文字，`paste "你好" --allow-prompt --restore-pasteboard` 遇到并点掉确认框、地址栏是“你好”，之后读回标记文字、类型不变；只写 `--restore-pasteboard` 时输出说明没有恢复、剪贴板里是粘贴的文字。
 - `run` 在同一台 iPhone 11 上验证过：只用触摸的五步脚本 3.0 秒（分五条命令 5.6 秒）；Home、Esc 之后的滑动，滑动之后的 Home，闲置 30 秒后的滑动都送达（见 `run` 提案的决策日志）。
+- 截一块、等画面静止与逐步截图：`ScreenshotPixelsTests` 用代码现画的 16 位 PNG 核对两道门槛、区域、变化范围、裁剪（含起点加高度正好等于图高）与越界；`InputSessionStableScreenTests` 用按顺序返回截图的替身核对静止、先变后静、光标大小的变化、24 与 25 个像素的门槛、慢渐变、超时报错、区域与转向；`WaitForStableScreenCommandTests`、`ScreenshotCommandTests`、`RunCommandTests` 核对参数、输出、JSON、逐步截图的命名、复制与延迟、失败截图。2026-12-16 在 iOS 27.2.1 的 iPhone 11 上：`screenshot --region 0,992,828,800` 存下 828 × 800 的 16 位 PNG；静止的主屏幕上 `wait-for-stable-screen` 1.86 秒返回，Safari 地址栏光标闪烁时 2.06 秒返回；时钟 App 秒表走着时 `--timeout 3` 报 `screenNotStable`，范围框住跳动的数字，加 `--region` 避开后 1.79 秒返回；打开网页后 5.46 秒返回、截图是渲染完的页面；四行脚本带 `--screenshot-each` 留下 `line-1.png` 到 `line-4.png`，失败的脚本带 `--screenshot-on-failure` 存下失败截图。
 
 ## 延伸阅读
 
@@ -438,5 +501,6 @@ EOF
 - [顺手截图的提案](../Evolutions/0007-screenshot-after-input.md)：为什么默认等 0.5 秒、截图失败为什么要说输入已送达
 - [打开 URL 与卸载的提案](../Evolutions/0008-open-url-and-uninstall.md)：为什么包装 `devicectl` 的现成命令、为什么卸载不加确认
 - [截图找字的提案](../Evolutions/0009-screen-text-recognition.md)：为什么用 Vision、默认语言顺序与放大怎么定的、多处命中为什么报错、恢复剪贴板为什么走 `devicectl` 而不是私有接口
+- [等画面静止、截一块、逐步截图的提案](../Evolutions/draft-stable-screen-regions-and-step-screenshots.md)：一次真机走查的六条反馈、两道门槛怎么量出来的、为什么拼音输入法只写文档
 - [实现说明](../Internal/CoreDeviceBinding.md)：桩 XCFramework 与 CoreDevice 调用
 - [术语表](../Glossary.md)

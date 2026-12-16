@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0007 发完输入顺手截图](0007-screenshot-after-input.md)（`--screenshot` 的规则与失败语义）；[0009 截图找字](0009-screen-text-recognition.md)（`wait-for-text`、粘贴确认框）；[0003 `run`](0003-run-script.md)（脚本执行与失败信封）
 - **实现分支 / PR**: `feature/stable-screen-regions-and-step-screenshots`
-- **配套文档**: 待定 —— 落地时登记使用指南、实现说明与术语表的改动
+- **配套文档**: [使用指南](../Guides/CommandLineUsage.md)“截图”里的 `--region`、“等画面静止：`wait-for-stable-screen`”一节、“一次连接执行多步：`run`”里的逐步与失败截图、契约里的粘贴确认框与 Control-空格；[实现说明](../Internal/CoreDeviceBinding.md)“判定画面静止用两道门槛”等三条决策；[术语表](../Glossary.md)“画面静止”
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -337,11 +337,11 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
    - 验收：真机四行脚本（`launch` 设置、`wait-for-text 通用`、`tap --text 通用`、`button home`）加 `--screenshot-each /tmp/trace` → 退出码 0，`/tmp/trace` 下有 `line-1.png` 到 `line-4.png`；把第二行换成 `wait-for-text 不存在 --timeout 0` 并加 `--json --screenshot-on-failure /tmp/failed.png` → 退出码 1，JSON 有 `failureScreenshot`，文件存在
    - 证据：四行脚本退出码 0，每行末尾 `Saved the step screenshot to …/line-N.png`，`line-1.png` 到 `line-4.png` 都在，`line-3.png` 是「通用」页面；失败的脚本退出码 1，JSON `"code":"textNotFound","completedSteps":1,"failureScreenshot":{"path":"/tmp/device-use-acceptance/failed.png",…}`，文件存在
 
-6. **文档、skill 与版本** —— 第 9、21–27 行
+6. **文档、skill 与版本**（已完成） —— 第 9、21–27 行
    - 依赖：步骤 2、4、5
    - 行为：`AgentPluginTests` 全部通过（子命令、脚本步骤、错误码列全，版本一致）；skill 预检写 0.10.0；README 有插件更新步骤
    - 验收：`queued-build swift test` 退出码 0；`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 通过；skill 里每条新命令对照 `device-use <subcommand> --help` 核过；「从其他 App 粘贴」的设置路径在真机上核对（只看不改，需用户同意）
-   - 证据：
+   - 证据：`queued-build swift test` → 退出码 0（167 + 204 个测试）；两条 `claude-isolated plugin validate` 都是 `✔ Validation passed`；`device-use --version` → `0.10.0`，三个命令的 `--help` 用法行与 skill 一致；真机上走到 设置 › App › 表格大师-测试，看到「从其他 App 粘贴」（当前「询问」），没有点进去
 
 ## 实测结果
 
@@ -359,3 +359,7 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 | 2026-12-16 | 插件过期只补文档 | 仓库与 GitHub 上已是 0.9.0，落后的是本机 marketplace 克隆；用户自己跑更新命令，README 补更新步骤，skill 预检加过期提示 |
 | 2026-12-16 | 用户批准，开始实现 | 状态改 Accepted；在当前会话里实现，照提案跑验收、写证据；用户一并授权验收时往测试机发输入（时钟秒表、Safari、设置里只看不改、`run` 脚本） |
 | 2026-12-16 | `screenshot --region` 的 JSON 区域放在结果顶层 | `screenshot` 命令的 JSON 原本没有截图记录，给它加一份会让人读输出重复一句；改为结果多一个 `region` 键 |
+| 2026-12-16 | 两张截图之间至少隔 0.25 秒 | 测试里截图不花时间，没有间隔就推不动时钟；真机上截一张约 0.55 秒，这条不多等 |
+| 2026-12-16 | 门槛用整数比较 | `0.0003` 乘像素数会被浮点舍成少一个像素，24/80000 这种正好在门槛上的会判错 |
+| 2026-12-16 | 错误信息不提命令行选项 | `screenNotStable` 的说明出自库，写成“只看要紧的区域，或等更久”，由 skill 对应到 `--region` 与 `--timeout` |
+| 2026-12-16 | 插件更新写命令行命令 | skill 与 README 写 `claude plugin marketplace update` / `claude plugin update`（`claude plugin --help` 里核实过），不写没核实的斜杠命令；Codex 写 `codex plugin marketplace upgrade` 加重新 `add`，本机没装 Codex 版插件，没有实测 |

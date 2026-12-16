@@ -32,7 +32,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.9.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.10.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -62,10 +62,10 @@ device-use open-url <url>
 device-use find-text [<text>] [--orientation <orientation>] [--language <code> ...] [--screenshot <path>]
 device-use wait-for-text <text> [--timeout <seconds>] [--gone] [--language <code> ...]
 device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x,y,width,height>] [--screenshot <path>]
-device-use run [<script> | -] [--device <id>] [--json]
+device-use run [<script> | -] [--device <id>] [--json] [--screenshot-each <folder>] [--screenshot-on-failure <path>]
 ```
 
-Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`. Every one except `devices`, `screenshot` and `run` also takes `--screenshot <path> [--screenshot-delay <seconds>]`.
+Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (optional when exactly one device is connected) and `--json`. Every one except `devices`, `screenshot`, `find-text`, `wait-for-text`, `wait-for-stable-screen` and `run` also takes `--screenshot <path> [--screenshot-delay <seconds>]`.
 
 - **Coordinates** are pixels of a full-resolution screenshot by default, measured from the top-left corner of the screen as the screenshot shows it. `--space points` takes UIKit points; `--space normalized` takes fractions from 0 to 1. While an app is in landscape its screenshot is landscape too, and coordinates read off it are passed as they are: by default (`--orientation auto`) they are converted to the native portrait orientation in the orientation the device's display reports for the interface. In a `run` script, each coordinate step reads that orientation again just before it acts (about 0.3 seconds), so a script that turns the interface midway stays right. Name an orientation, such as `--orientation landscape-left`, only for coordinates read off an older screenshot taken before the interface turned. Since 0.9.0, coordinates without `--orientation` follow a landscape interface; pass `--orientation portrait` to keep giving native portrait coordinates.
 - **`drag` holds before it moves**, 0.5 seconds by default, so an app picks the item up (reordering a list, moving an icon); `swipe` starts moving at once.
@@ -74,7 +74,9 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **`install`** takes a `.app` built and signed for the device; it does not build. **`launch`** brings a running app to the foreground; add `--terminate-existing` for a fresh start with new arguments or environment. **`terminate`** ends the app's processes and succeeds when it was not running. **`uninstall`** removes an installed app together with its data, without asking for confirmation.
 - **`open-url`** opens a URL with the app registered for its scheme and brings that app to the foreground: a web page, a custom-scheme deep link such as `myapp://orders/42`, or a universal link. Write the URL with its scheme; `open-url apple.com` is a usage error. A deep link reaches a screen inside an app in one command instead of a tap per level.
 - **Text on the screen** is read off a new screenshot with the Mac's Vision framework (Chinese, Japanese, Korean and English by default; `--language` changes the list). `find-text` lists each line with the pixel at its middle and sends no input; `tap --text "Settings"` (also `double-tap`, `long-press`) touches the middle of the one line that reads it; `wait-for-text` waits until a text appears, or with `--gone` until it goes away, 10 seconds by default. Whitespace, letter case and character width are ignored, and a line equal to the text wins over lines that only contain it. No match fails with `textNotFound`, several with `multipleTextsMatched`, and nothing is touched. A reading takes about half a second, but up to about a minute when macOS loads its recognition model: after the Mac starts, and again after a while without recognition. App names under home screen icons do not respond to taps; use `launch` there.
-- **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard, and an app may first ask whether it may paste from “dtpasteboardd”: `--allow-prompt` reads the screen after pasting and taps Allow Paste when that prompt is there, and `--restore-pasteboard` saves the device's pasteboard to a private Mac pasteboard first and writes it back once the paste went through (not while the prompt still waits for Allow). Restoring has been checked with text only.
+- **`wait-for-stable-screen` waits until the screen stops changing**: until it has held still for `--for` seconds (1 by default), within `--timeout` (10). Use it for results whose text you cannot know in advance, such as an answer loading. A change counts when more than 0.03% of the screenshot's pixels change, so a blinking text cursor, the status bar clock and the shimmer of translucent materials do not; `--region <x,y,width,height>` watches only part of the screen, to ignore a video or a timer. A screen that keeps changing fails with `screenNotStable`, naming where it last changed.
+- **`screenshot <path> --region <x,y,width,height>`** saves one part of the screenshot at full resolution, in the screenshot's pixels; add x and y to a pixel read off it to get the pixel on the screen. A region reaching past the screenshot fails with `locationOutOfBounds`.
+- **`type` presses keys of a US keyboard.** The device runs them through its active input method, so with a Chinese or Japanese keyboard active the letters become candidates; `key space --modifiers control` switches to the previous input method (for example English) and back, as Control-Space does on a hardware keyboard. Use `paste` for exact text or for characters a US keyboard cannot type. `paste` replaces the device's pasteboard, and an app asks, on every paste, whether it may paste from “dtpasteboardd” unless the user allowed pasting from other apps in Settings › Apps › the app: `--allow-prompt` reads the screen after pasting and taps Allow Paste when that prompt is there, and `--restore-pasteboard` saves the device's pasteboard to a private Mac pasteboard first and writes it back once the paste went through (not while the prompt still waits for Allow). Restoring has been checked with text only.
 - **Each command returns once the device has the input**, so commands can be chained in a script without sleeps for delivery (the app may still need time to animate; `wait-for-text` waits for it).
 - **`--screenshot <path>` looks at the result in the same command.** After the input was delivered, the command waits `--screenshot-delay` seconds (0.5 by default; raise it for screens that load) and saves a full-resolution screenshot under the rules of `screenshot <path>`: the folder must exist, checked before connecting, and an existing file is replaced. If only the screenshot fails, the command exits with status 1 and says the input was delivered (`"inputDelivered": true` with `--json`), so do not send it again. `run` script lines take the option too.
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
@@ -93,7 +95,7 @@ tap 414 120              # coordinates still work for anything without text
 EOF
 ```
 
-The whole script is checked before anything is sent, and the run stops at the first step that fails, naming its line. Words split like a shell without expansions, and `#` starts a comment.
+The whole script is checked before anything is sent, and the run stops at the first step that fails, naming its line. Words split like a shell without expansions, and `#` starts a comment. `--screenshot-each <folder>` saves a screenshot after every step but `wait` as `line-<N>.png`, and `--screenshot-on-failure <path>` saves one right after a step that fails, so a run can be checked afterwards.
 
 ## Library
 
@@ -115,6 +117,7 @@ try await session.tap(at: .pixels(x: 896, y: 66, orientation: orientation))
 
 let general = try await session.waitForText("General", timeout: .seconds(5))
 try await session.tap(at: general.location())
+let settled = try await session.waitForStableScreen(for: .seconds(1), timeout: .seconds(30))   // the last, still screenshot
 try await session.paste("你好", options: [.allowingPrompt, .restoringPasteboard])
 
 do {
@@ -149,6 +152,15 @@ codex plugin add device-use@swift-device-use
 ```
 
 The repository is private, so installing needs git access to it.
+
+Neither tool refreshes a plugin from another marketplace on its own, so an installed plugin can fall behind the command line it teaches; the skill notices when `device-use --version` is newer than the version it describes. To update, in a terminal:
+
+```sh
+claude plugin marketplace update swift-device-use    # Claude Code; start a new session afterwards
+claude plugin update device-use@swift-device-use
+codex plugin marketplace upgrade swift-device-use    # Codex
+codex plugin add device-use@swift-device-use
+```
 
 If you installed the plugin under its old name, remove it and its marketplace first: `/plugin uninstall device-input@swift-device-input` and `/plugin marketplace remove swift-device-input` in Claude Code, or `codex plugin remove device-input@swift-device-input` and `codex plugin marketplace remove swift-device-input` for Codex.
 
