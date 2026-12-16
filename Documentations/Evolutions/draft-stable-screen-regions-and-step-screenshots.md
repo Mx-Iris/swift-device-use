@@ -1,6 +1,6 @@
 # Draft - 真机走查反馈：等画面静止、截图截一块、脚本逐步截图
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-16
 - **最后更新**: 2026-12-16
@@ -302,11 +302,11 @@ JSON 新增的键（都是可选，没有时不出现）：
 
 ## 落地步骤
 
-1. **截图像素：解码、比较与裁剪** —— 改动地图第 1、2、14、16 行
+1. **截图像素：解码、比较与裁剪**（已完成） —— 改动地图第 1、2、14、16 行
    - 依赖：无
-   - 行为：`identicalScreenshotsHaveNoDifference`；`subLevelNoiseInSixteenBitPNGIsIgnored`；`changeBelowThresholdIsCounted`（门槛判定留给调用方，这里只数）；`differenceWithinRegionCountsOnlyThatRegion`；`changedBoundsCoverEveryChangedPixel`；`croppedScreenshotHasRegionSizeAndPixels`；`croppingPastTheEdgeThrowsLocationOutOfBounds`（含起点加高度正好等于图高、不越界的情形）
+   - 行为：`identicalScreenshotsHaveNoDifference`；`subLevelNoiseInSixteenBitPNGIsIgnored`；`changeBelowThresholdIsCounted`（门槛判定留给调用方，这里只数）；`toleranceIsExclusive`；`differenceWithinRegionCountsOnlyThatRegion`；`changedBoundsCoverEveryChangedPixel`；`croppedScreenshotHasRegionSizeAndPixels`；`regionEndingAtTheEdgeIsCropped`（起点加高度正好等于图高）；`croppingPastTheEdgeThrowsLocationOutOfBounds`；`undecodableScreenshotFails`
    - 验收：只有单元测试 → `queued-build swift test --filter ScreenshotPixelsTests` 退出码 0
-   - 证据：
+   - 证据：`queued-build swift test --filter ScreenshotPixelsTests` → 退出码 0，`Test run with 10 tests in 1 suite passed`
 
 2. **`screenshot --region`** —— 第 5、6、7、18 行
    - 依赖：步骤 1
