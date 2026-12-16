@@ -308,25 +308,25 @@ JSON 新增的键（都是可选，没有时不出现）：
 
 ## 落地步骤
 
-1. **截图像素：解码、比较与裁剪**（已完成） —— 改动地图第 1、2、14、16 行
+1. **截图像素：解码、比较与裁剪**（已完成） —— 改动地图第 1、2、18、20 行
    - 依赖：无
    - 行为：`identicalScreenshotsHaveNoDifference`；`subLevelNoiseInSixteenBitPNGIsIgnored`；`changeBelowThresholdIsCounted`（门槛判定留给调用方，这里只数）；`toleranceIsExclusive`；`differenceWithinRegionCountsOnlyThatRegion`；`changedBoundsCoverEveryChangedPixel`；`croppedScreenshotHasRegionSizeAndPixels`；`regionEndingAtTheEdgeIsCropped`（起点加高度正好等于图高）；`croppingPastTheEdgeThrowsLocationOutOfBounds`；`undecodableScreenshotFails`
    - 验收：只有单元测试 → `queued-build swift test --filter ScreenshotPixelsTests` 退出码 0
    - 证据：`queued-build swift test --filter ScreenshotPixelsTests` → 退出码 0，`Test run with 10 tests in 1 suite passed`
 
-2. **`screenshot --region`**（已完成） —— 第 5、6、7、18 行
+2. **`screenshot --region`**（已完成） —— 第 5、6、7、22 行
    - 依赖：步骤 1
    - 行为：`regionIsParsedFromFourIntegers`；`malformedRegionIsAUsageError`（含超过 100000 的数）；`screenshotWithRegionSavesTheCrop`；`regionOutputNamesTheOffset`；`regionOfALandscapeScreenshotKeepsTheLandscapeHint`；`regionAppearsInJSON`；`regionPastTheScreenshotFailsAndWritesNothing`；`scriptScreenshotStepTakesRegion`
    - 验收：真机 `device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device <udid>` → 退出码 0，`magick identify` 报 `828x800`；`--region 0,992,828,801` → 退出码 1、`locationOutOfBounds`；`--region 0,0,0,5` → 退出码 64
    - 证据：iPhone 11 主屏幕，`--region 0,992,828,800` → 退出码 0，`magick identify` → `828x800 16-bit sRGB`，图里是主屏幕下半截与程序坞；`0,992,828,801` → 退出码 1，`The region 0,992,828,801 reaches past the screenshot (828 × 1792 pixels).`，没写文件；`0,0,0,5` → 退出码 64
 
-3. **库：`waitForStableScreen` 与 `screenNotStable`**（已完成） —— 第 3、4、15、17 行
+3. **库：`waitForStableScreen` 与 `screenNotStable`**（已完成） —— 第 3、4、17、19、21 行
    - 依赖：步骤 1
    - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`；`slowScreenshotsStillMeetATimeoutEqualToTheStillDuration`（每张截图 0.55 秒时，`--timeout` 等于 `--for` 也能成功）；`slowScreenshotsNeedAFullStillDurationBetweenTheirStarts`（相隔 0.55 秒开始拍的两张相同截图还不算静止 1 秒）；`hugeRegionThrowsLocationOutOfBounds`
    - 验收：只有单元测试 → `queued-build swift test --filter InputSessionStableScreenTests` 退出码 0
    - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（审查修复后 13 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
 
-4. **`wait-for-stable-screen` 子命令与脚本步骤**（已完成） —— 第 8、9、10、19 行
+4. **`wait-for-stable-screen` 子命令与脚本步骤**（已完成） —— 第 8、9、10、23 行
    - 依赖：步骤 3
    - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`nonPositiveDurationsAreUsageErrors`；`malformedRegionAndMissingFolderAreUsageErrors`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`regionLimitsWhatIsWatched`；`worksAsAScriptStep`（含失败的一步让脚本停下）
    - 验收：真机主屏幕 `device-use wait-for-stable-screen --device <udid>` → 退出码 0，拍三张截图后返回（约 1.7–2.7 秒，看每张截图要多久）；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）
@@ -336,13 +336,13 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
    - 验收：「时钟」App 秒表开始计时后 `wait-for-stable-screen --timeout 3` → 退出码 1、`screenNotStable`，说明里的范围框住秒表数字；同一画面 `--region` 避开数字 → 退出码 0；Safari `open-url` 一个网页后 `wait-for-stable-screen --timeout 20 --screenshot …` → 截图是加载完的页面
    - 证据：审查修复后重测：秒表走着时 `--timeout 3` → 退出码 1，`kept changing for 3.0 seconds; the last change was inside pixels 419,357,378,714`，框住跳动的秒数与当前分段一行；`--region 0,1250,828,350` → `after 1.87 seconds`、退出码 0；`open-url https://www.apple.com.cn/watch/` 后 `--timeout 20` → `after 4.84 seconds`，截图是渲染完的页面。秒表测完已停（停在 01:47.14，分段记录保留）
 
-5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11、12、13、20 行
+5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11–16、24 行
    - 依赖：无（与步骤 2–4 互不依赖，可并行）
    - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepsThatSaveTheirOwnScreenshotAreCopied`（`screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot`）；`regionScreenshotStepIsNotCopied`；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failureScreenshotPrefersItsPathOverTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`；`readingStepScreenshotFailureDoesNotClaimDeliveredInput`
    - 验收：真机四行脚本（`launch` 设置、`wait-for-text 通用`、`tap --text 通用`、`button home`）加 `--screenshot-each /tmp/trace` → 退出码 0，`/tmp/trace` 下有 `line-1.png` 到 `line-4.png`；把第二行换成 `wait-for-text 不存在 --timeout 0` 并加 `--json --screenshot-on-failure /tmp/failed.png` → 退出码 1，JSON 有 `failureScreenshot`，文件存在
    - 证据：四行脚本退出码 0，每行末尾 `Saved the step screenshot to …/line-N.png`，`line-1.png` 到 `line-4.png` 都在，`line-3.png` 是「通用」页面；失败的脚本退出码 1，JSON `"code":"textNotFound","completedSteps":1,"failureScreenshot":{"path":"/tmp/device-use-acceptance/failed.png",…}`，文件存在
 
-6. **文档、skill 与版本**（已完成） —— 第 9、21–27 行
+6. **文档、skill 与版本**（已完成） —— 第 9、25–31 行
    - 依赖：步骤 2、4、5
    - 行为：`AgentPluginTests` 全部通过（子命令、脚本步骤、错误码列全，版本一致）；skill 预检写 0.10.0；README 有插件更新步骤
    - 验收：`queued-build swift test` 退出码 0；`claude-isolated plugin validate AgentPlugins/device-use` 与 `claude-isolated plugin validate .claude-plugin/marketplace.json --strict` 通过；skill 里每条新命令对照 `device-use <subcommand> --help` 核过；「从其他 App 粘贴」的设置路径在真机上核对（只看不改，需用户同意）
@@ -398,3 +398,4 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 | 2026-12-16 | 第二轮审查后：重测真机耗时 | 计时规则变了，证据与文档里的耗时按重测结果更新，按区间写 |
 | 2026-12-16 | 第三轮审查后：超时也从第一张截图开始拍时算 | 原来超时从等待开始算、静止期从第一张开始拍算，两者差几微秒，`--timeout` 等于 `--for` 时理论上会把没变过的画面判成超时；改用同一个起点，并把注释与提案里“超时条件”的说法改准 |
 | 2026-12-16 | 第三轮审查后：补两个测试 | 两个选项都给时失败截图只写 `--screenshot-on-failure` 的路径；`wait-for-stable-screen` 作为脚本一步失败时脚本停下、后面的按键不发 |
+| 2026-12-16 | 实现完成，待用户看过后收尾 | 六个落地步骤与 C1 检查点都已完成并在真机上验收；三轮独立审查共 11 条发现，全部修复或补测试；文档判断：使用指南、实现说明、术语表、skill、README 已同批更新，不需要另写新文档 |
