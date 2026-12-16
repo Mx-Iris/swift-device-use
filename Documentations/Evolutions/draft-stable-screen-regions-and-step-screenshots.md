@@ -64,7 +64,7 @@
 
 - **用法**：`device-use screenshot <path> --region <x>,<y>,<width>,<height>`，四个非负整数，宽高大于 0；写错是用法错误（退出码 64），在连接设备前报出。坐标是这次截图上的像素（横屏时就是横屏截图上的）。
 - **越界**：区域超出截图报 `locationOutOfBounds`，什么都不写；横竖要等截到图才知道，所以这一条在截图之后检查。
-- **结果**：存下的 PNG 就是那一块，保持原始像素，不缩放。输出写明区域和换算方法，例如 `Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png. A pixel (x, y) in it is (x + 0, y + 992) on the screen.`；JSON 的 `screenshot` 记录多一个 `region: {x, y, width, height}`。横屏截图照旧附横屏提示：加上偏移后的坐标就是横屏截图上的像素，device-use 会自己换算。
+- **结果**：存下的 PNG 就是那一块，保持原始像素，不缩放。输出写明区域和换算方法，例如 `Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png. A pixel (x, y) in it is (x + 0, y + 992) on the screen.`；JSON 结果多一个 `region: {x, y, width, height}`（`screenshot` 的 JSON 本来就没有截图记录，尺寸在 `region` 的宽高里）。横屏截图照旧附横屏提示：加上偏移后的坐标就是横屏截图上的像素，device-use 会自己换算。
 - 在 `run` 里同样可用。库不新增公开 API：裁剪是包内能力，`Screenshot` 文档承诺「它的像素就是坐标」，裁过的图不再满足这一条，所以不公开。
 
 ### 脚本逐步截图：`run --screenshot-each` 与 `--screenshot-on-failure`
@@ -278,8 +278,8 @@ Error: line 3: No text on the screen of JH's Test iPhone reads "完成". (2 of 3
 JSON 新增的键（都是可选，没有时不出现）：
 
 ```json
-{"screenshot": {"path": "/tmp/bottom.png", "pixelWidth": 828, "pixelHeight": 800,
-                "region": {"x": 0, "y": 992, "width": 828, "height": 800}}}
+{"action": "screenshot", "detail": "Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png",
+ "region": {"x": 0, "y": 992, "width": 828, "height": 800}, "landscape": false, "orientation": "portrait", "device": "…"}
 {"steps": [{"line": 2, "action": "tap", "detail": "…",
             "stepScreenshot": {"path": "/tmp/trace/line-2.png", "pixelWidth": 828, "pixelHeight": 1792}}]}
 {"error": {"code": "textNotFound", "message": "…", "line": 3, "completedSteps": 2,
@@ -308,11 +308,11 @@ JSON 新增的键（都是可选，没有时不出现）：
    - 验收：只有单元测试 → `queued-build swift test --filter ScreenshotPixelsTests` 退出码 0
    - 证据：`queued-build swift test --filter ScreenshotPixelsTests` → 退出码 0，`Test run with 10 tests in 1 suite passed`
 
-2. **`screenshot --region`** —— 第 5、6、7、18 行
+2. **`screenshot --region`**（已完成） —— 第 5、6、7、18 行
    - 依赖：步骤 1
-   - 行为：`regionIsParsedFromFourIntegers`；`malformedRegionIsAUsageError`；`screenshotWithRegionSavesTheCrop`；`regionOutputNamesTheOffset`；`regionAppearsInJSON`；`regionPastTheScreenshotFailsAndWritesNothing`；`scriptScreenshotStepTakesRegion`
+   - 行为：`regionIsParsedFromFourIntegers`；`malformedRegionIsAUsageError`；`screenshotWithRegionSavesTheCrop`；`regionOutputNamesTheOffset`；`regionOfALandscapeScreenshotKeepsTheLandscapeHint`；`regionAppearsInJSON`；`regionPastTheScreenshotFailsAndWritesNothing`；`scriptScreenshotStepTakesRegion`
    - 验收：真机 `device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device <udid>` → 退出码 0，`magick identify` 报 `828x800`；`--region 0,992,828,801` → 退出码 1、`locationOutOfBounds`；`--region 0,0,0,5` → 退出码 64
-   - 证据：
+   - 证据：iPhone 11 主屏幕，`--region 0,992,828,800` → 退出码 0，`magick identify` → `828x800 16-bit sRGB`，图里是主屏幕下半截与程序坞；`0,992,828,801` → 退出码 1，`The region 0,992,828,801 reaches past the screenshot (828 × 1792 pixels).`，没写文件；`0,0,0,5` → 退出码 64
 
 3. **库：`waitForStableScreen` 与 `screenNotStable`** —— 第 3、4、15、17 行
    - 依赖：步骤 1
@@ -357,3 +357,4 @@ C1. **检查点：真机上等一个会变的画面** —— 依赖：步骤 2�
 | 2026-12-16 | 裁剪不进公开 API | `Screenshot` 承诺像素即坐标，裁过的图不满足；裁剪留在包内 |
 | 2026-12-16 | 插件过期只补文档 | 仓库与 GitHub 上已是 0.9.0，落后的是本机 marketplace 克隆；用户自己跑更新命令，README 补更新步骤，skill 预检加过期提示 |
 | 2026-12-16 | 用户批准，开始实现 | 状态改 Accepted；在当前会话里实现，照提案跑验收、写证据；用户一并授权验收时往测试机发输入（时钟秒表、Safari、设置里只看不改、`run` 脚本） |
+| 2026-12-16 | `screenshot --region` 的 JSON 区域放在结果顶层 | `screenshot` 命令的 JSON 原本没有截图记录，给它加一份会让人读输出重复一句；改为结果多一个 `region` 键 |

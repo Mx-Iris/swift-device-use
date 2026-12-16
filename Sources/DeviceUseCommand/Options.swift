@@ -412,3 +412,40 @@ enum TouchKeyframeArgument {
         return coordinates.map { pair in space.location(x: pair[0]!, y: pair[1]!, orientation: orientation) }
     }
 }
+
+/// `--region x,y,width,height`: a rectangle of whole pixels on a screenshot, measured from its top-left
+/// corner, as the screenshot shows the screen (landscape included).
+enum PixelRegionArgument {
+    /// How help text names the value.
+    static let valueName = "x,y,width,height"
+
+    /// Reads `x,y,width,height`; a usage error unless all four are whole numbers, x and y at least 0, and
+    /// width and height above 0. Whether the rectangle fits on the screenshot is known only once it is
+    /// taken.
+    static func parse(_ text: String) throws -> CGRect {
+        let parts = text.split(separator: ",", omittingEmptySubsequences: false).map { part in Int(part) }
+        guard parts.count == 4,
+              let left = parts[0], let top = parts[1], let width = parts[2], let height = parts[3],
+              left >= 0, top >= 0, width > 0, height > 0
+        else {
+            throw ValidationError(
+                "--region takes x,y,width,height in whole pixels, such as 0,992,828,800; width and height must be positive.")
+        }
+        return CGRect(x: left, y: top, width: width, height: height)
+    }
+}
+
+/// A region as results report it, in JSON as `{"x": …, "y": …, "width": …, "height": …}`.
+struct PixelRegionRecord: Encodable, Equatable {
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+
+    init(_ region: CGRect) {
+        x = Int(region.minX)
+        y = Int(region.minY)
+        width = Int(region.width)
+        height = Int(region.height)
+    }
+}

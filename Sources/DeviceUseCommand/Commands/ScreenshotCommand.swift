@@ -6,10 +6,21 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     static let configuration = CommandConfiguration(
         commandName: "screenshot",
         abstract: "Save a full-resolution screenshot of the device as a PNG.",
-        discussion: "Its pixels are the coordinates the other commands take by default. It sends no input.")
+        discussion: """
+            Its pixels are the coordinates the other commands take by default. With --region, only that \
+            part of the screenshot is saved, at full resolution; add the region's x and y to a pixel read \
+            off it to get the pixel on the screen. It sends no input.
+            """)
 
     @Argument(help: "Where to write the PNG. An existing file is replaced; the folder must exist.")
     var path: String
+
+    @Option(
+        help: ArgumentHelp(
+            "Save only this part of the screenshot: x,y,width,height in its pixels, from the top-left corner, such as 0,992,828,800. A region reaching past the screenshot fails with locationOutOfBounds.",
+            valueName: PixelRegionArgument.valueName),
+        transform: PixelRegionArgument.parse)
+    var region: CGRect?
 
     @OptionGroup var options: SessionOptions
 
@@ -18,21 +29,31 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     }
 
     /// Saves the screenshot. In a script this is all a `screenshot` step does: its result has no place for
-    /// the orientation, so it reads none.
+    /// the orientation, so it reads none. For a region, the description says how its pixels map to the
+    /// screen.
     func perform(on session: InputSession) async throws -> String {
-        try await ScreenshotDestination(path: path).capture(from: session).detail
+        let record = try await ScreenshotDestination(path: path).capture(from: session, region: region)
+        guard let regionNote = record.regionNote else {
+            return record.detail
+        }
+        return "\(record.detail). \(regionNote.dropLast())"
     }
 
     /// Saves the screenshot and reports the orientation the interface was in when the command started, and
     /// tells a caller who got a landscape picture of a portrait screen that coordinates read off it are
-    /// converted on their own.
+    /// converted on their own. For a region, it also says how the region's pixels map to the screen.
     ///
     /// The orientation costs nothing to report; for about a second after the interface turns it may
     /// disagree with the screenshot's shape.
     func report(on session: InputSession) async throws -> InputReport {
-        let record = try await ScreenshotDestination(path: path).capture(from: session)
+        let record = try await ScreenshotDestination(path: path).capture(from: session, region: region)
+        let notes = [record.regionNote, record.landscapeNote].compactMap { $0 }
         return InputReport(
-            detail: record.detail, note: record.landscapeNote, landscape: record.landscape, orientation: session.screenOrientationAtStart)
+            detail: record.detail,
+            note: notes.isEmpty ? nil : notes.joined(separator: " "),
+            landscape: record.landscape,
+            orientation: session.screenOrientationAtStart,
+            region: region.map(PixelRegionRecord.init))
     }
 
     func run() async throws {

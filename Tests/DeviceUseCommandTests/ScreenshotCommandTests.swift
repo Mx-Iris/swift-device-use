@@ -1,3 +1,4 @@
+import ArgumentParser
 import Foundation
 import Testing
 import DeviceUse
@@ -16,12 +17,13 @@ struct ScreenshotCommandTests {
         width: Int,
         height: Int,
         rotationFromNativeOrientation: Int = 0,
+        pngData: Data = DevicectlClient.pngSignature,
         recorded: RecordedStreams
     ) async throws {
         let step = try #require(try DeviceUseCommandLine.parseAsRoot(["screenshot"] + arguments) as? ScreenshotCommand)
         let clock = ImmediateClock()
         let transport = RecordingInputTransport(clock: clock)
-        let devicectl = DevicectlClient.capturingScreenshots(width: width, height: height)
+        let devicectl = DevicectlClient.capturingScreenshots(pngData, width: width, height: height)
         let screen = ScreenGeometry(pixelWidth: 828, pixelHeight: 1792, pointScale: 2, rotationFromNativeOrientation: rotationFromNativeOrientation)
         try await performInput(step, to: recorded.streams) {
             InputSession.recording(transport: transport, clock: clock, screen: screen, devicectl: devicectl)
@@ -102,6 +104,122 @@ struct ScreenshotCommandTests {
         _ = transport.takeEvents()
         #expect(try decodedData(try #require(recorded.standardOutput.only))["landscape"] == nil)
         #expect(try decodedData(try #require(recorded.standardOutput.only))["orientation"] == nil)
+    }
+
+    // MARK: - --region
+
+    @Test("--region reads x,y,width,height in whole pixels")
+    func regionIsParsedFromFourIntegers() throws {
+        let step = try #require(try DeviceUseCommandLine.parseAsRoot(["screenshot", "/tmp/screen.png", "--region", "0,992,828,800"]) as? ScreenshotCommand)
+
+        #expect(step.region == CGRect(x: 0, y: 992, width: 828, height: 800))
+    }
+
+    @Test("a malformed --region is a usage error", arguments: [
+        "0,0,0,5", "0,0,5,0", "-1,0,5,5", "0,0,5", "0,0,5,5,5", "0.5,0,5,5", "a,b,c,d", "0, 0,5,5",
+    ])
+    func malformedRegionIsAUsageError(region: String) {
+        #expect {
+            _ = try DeviceUseCommandLine.parseAsRoot(["screenshot", "/tmp/screen.png", "--region=\(region)"])
+        } throws: { error in
+            DeviceUseCommandLine.exitCode(for: error) == .validationFailure
+                && DeviceUseCommandLine.message(for: error).contains("--region takes x,y,width,height in whole pixels")
+        }
+    }
+
+    @Test("--region saves only that part of the screenshot, at full resolution")
+    func screenshotWithRegionSavesTheCrop() async throws {
+        let folder = try TemporaryFolder()
+        let marker = DrawnRectangle(CGRect(x: 30, y: 320, width: 5, height: 6), .red)
+        let screenshot = Screenshot.drawn(width: 200, height: 400, rectangles: [marker])
+
+        try await runScreenshot(
+            [folder.pngPath, "--region", "20,300,100,100"],
+            width: 200, height: 400, pngData: screenshot.pngRepresentation, recorded: RecordedStreams())
+
+        let saved = Screenshot(pngRepresentation: try Data(contentsOf: folder.url.appending(path: "screen.png")), pixelWidth: 100, pixelHeight: 100)
+        let expected = Screenshot.drawn(width: 100, height: 100, rectangles: [DrawnRectangle(CGRect(x: 10, y: 20, width: 5, height: 6), .red)])
+        #expect(try ScreenshotPixels(decoding: saved).difference(from: ScreenshotPixels(decoding: expected)).changedPixelCount == 0)
+        #expect(try ScreenshotPixels(decoding: saved).pixelWidth == 100)
+    }
+
+    @Test("the result names the region and how its pixels map to the screen")
+    func regionOutputNamesTheOffset() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+
+        try await runScreenshot(
+            [folder.pngPath, "--region", "0,250,200,150"],
+            width: 200, height: 400, pngData: Screenshot.drawn().pngRepresentation, recorded: recorded)
+
+        #expect(recorded.standardOutput == [
+            "Saved the region 0,250,200,150 of the screenshot (200 × 150 pixels) to \(folder.pngPath) on Test iPhone. A pixel (x, y) in it is (x + 0, y + 250) on the screen.",
+        ])
+        #expect(recorded.standardError.isEmpty)
+    }
+
+    @Test("a region of a landscape screenshot still carries the landscape hint")
+    func regionOfALandscapeScreenshotKeepsTheLandscapeHint() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+
+        try await runScreenshot(
+            [folder.pngPath, "--region", "100,10,50,20"],
+            width: 400, height: 200, rotationFromNativeOrientation: 270,
+            pngData: Screenshot.drawn(width: 400, height: 200).pngRepresentation, recorded: recorded)
+
+        #expect(recorded.standardOutput == [
+            "Saved the region 100,10,50,20 of the screenshot (50 × 20 pixels) to \(folder.pngPath) on Test iPhone. A pixel (x, y) in it is (x + 100, y + 10) on the screen. \(Self.landscapeHint)",
+        ])
+    }
+
+    @Test("with --json, the result carries the region")
+    func regionAppearsInJSON() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+
+        try await runScreenshot(
+            [folder.pngPath, "--region", "0,250,200,150", "--json"],
+            width: 200, height: 400, pngData: Screenshot.drawn().pngRepresentation, recorded: recorded)
+
+        let data = try decodedData(try #require(recorded.standardOutput.only))
+        let region = try #require(data["region"] as? [String: Int])
+        #expect(region == ["x": 0, "y": 250, "width": 200, "height": 150])
+    }
+
+    @Test("a region reaching past the screenshot fails with locationOutOfBounds and writes nothing")
+    func regionPastTheScreenshotFailsAndWritesNothing() async throws {
+        let folder = try TemporaryFolder()
+        let recorded = RecordedStreams()
+
+        await #expect(throws: ExitCode.failure) {
+            try await runScreenshot(
+                [folder.pngPath, "--region", "0,250,200,151"],
+                width: 200, height: 400, pngData: Screenshot.drawn().pngRepresentation, recorded: recorded)
+        }
+
+        #expect(recorded.standardError == [
+            "Error: The region 0,250,200,151 reaches past the screenshot (200 × 400 pixels).",
+        ])
+        #expect(!FileManager.default.fileExists(atPath: folder.pngPath))
+    }
+
+    @Test("a screenshot step in a script takes --region and says how its pixels map to the screen")
+    func scriptScreenshotStepTakesRegion() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(
+            transport: transport, clock: clock,
+            devicectl: .capturingScreenshots(Screenshot.drawn().pngRepresentation, width: 200, height: 400))
+        let script = try InputScript(parsing: "screenshot \(folder.pngPath) --region 10,20,30,40")
+
+        let results = try await ScriptRunner(session: session, clock: clock).run(script)
+
+        #expect(results.map(\.detail) == [
+            "Saved the region 10,20,30,40 of the screenshot (30 × 40 pixels) to \(folder.pngPath). A pixel (x, y) in it is (x + 10, y + 20) on the screen",
+        ])
+        #expect(transport.takeEvents().isEmpty)
     }
 }
 

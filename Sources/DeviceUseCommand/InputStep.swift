@@ -53,6 +53,8 @@ struct InputReport: Equatable {
     /// What became of the paste prompt and the pasteboard; only `paste --allow-prompt` and
     /// `paste --restore-pasteboard` set it.
     var pasteOutcome: PasteOutcomeRecord? = nil
+    /// The part of the screenshot `screenshot --region` saved; only that command sets it.
+    var region: PixelRegionRecord? = nil
 }
 
 extension InputStep {
@@ -111,7 +113,8 @@ func performInput(
             orientation: report.orientation?.description,
             screenshot: screenshotRecord,
             texts: report.texts,
-            pasteOutcome: report.pasteOutcome)
+            pasteOutcome: report.pasteOutcome,
+            region: report.region)
         var sentences = ["\(report.detail) on \(session.device.name)."]
         if let note = report.note {
             sentences.append(note)

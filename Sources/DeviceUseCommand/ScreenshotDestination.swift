@@ -13,19 +13,35 @@ struct ScreenshotDestination: Equatable {
         URL(filePath: path)
     }
 
-    /// Takes a screenshot through `session`, writes it to ``path`` and reports what was saved.
-    func capture(from session: InputSession) async throws -> ScreenshotRecord {
-        try save(try await session.screenshot(), of: session.screen)
+    /// Takes a screenshot through `session`, writes it, or only `region` of it, to ``path`` and reports what
+    /// was saved.
+    func capture(from session: InputSession, region: CGRect? = nil) async throws -> ScreenshotRecord {
+        try save(try await session.screenshot(), of: session.screen, region: region)
     }
 
-    /// Writes `screenshot`, already taken of `screen`, to ``path`` and reports what was saved.
-    func save(_ screenshot: Screenshot, of screen: ScreenGeometry) throws -> ScreenshotRecord {
-        try screenshot.pngRepresentation.write(to: url, options: .atomic)
+    /// Writes `screenshot`, already taken of `screen`, or only `region` of it, to ``path`` and reports what
+    /// was saved.
+    ///
+    /// - Throws: `.locationOutOfBounds` when `region` reaches past the screenshot; nothing is written then.
+    func save(_ screenshot: Screenshot, of screen: ScreenGeometry, region: CGRect? = nil) throws -> ScreenshotRecord {
+        let saved = try region.map { region in try screenshot.cropped(to: region) } ?? screenshot
+        try saved.pngRepresentation.write(to: url, options: .atomic)
         return ScreenshotRecord(
             path: path,
-            pixelWidth: screenshot.pixelWidth,
-            pixelHeight: screenshot.pixelHeight,
-            landscape: screenshot.isLandscape(on: screen))
+            pixelWidth: saved.pixelWidth,
+            pixelHeight: saved.pixelHeight,
+            landscape: screenshot.isLandscape(on: screen),
+            region: region)
+    }
+
+    /// Copies the PNG a step already saved, described by `record`, to ``path``, replacing a file there, and
+    /// reports the copy.
+    func copy(of record: ScreenshotRecord) throws -> ScreenshotRecord {
+        let data = try Data(contentsOf: URL(filePath: record.path))
+        try data.write(to: url, options: .atomic)
+        var copy = record
+        copy.path = path
+        return copy
     }
 }
 
@@ -91,6 +107,9 @@ struct ScreenshotRecord: Encodable, Equatable {
     /// Whether the screenshot came out landscape on a portrait screen. Results report it on their own, so
     /// it is not part of the JSON object.
     var landscape: Bool
+    /// The part of the screenshot that was saved, in its pixels; `nil` for the whole screenshot. Results
+    /// report it on their own, so it is not part of the JSON object.
+    var region: CGRect? = nil
 
     private enum CodingKeys: String, CodingKey {
         case path
@@ -98,9 +117,21 @@ struct ScreenshotRecord: Encodable, Equatable {
         case pixelHeight
     }
 
-    /// What was saved, such as "Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png".
+    /// What was saved, such as "Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png", or for a
+    /// region "Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png".
     var detail: String {
-        "Saved the screenshot (\(pixelWidth) × \(pixelHeight) pixels) to \(path)"
+        guard let region else {
+            return "Saved the screenshot (\(pixelWidth) × \(pixelHeight) pixels) to \(path)"
+        }
+        return "Saved the region \(region.regionDescription) of the screenshot (\(pixelWidth) × \(pixelHeight) pixels) to \(path)"
+    }
+
+    /// For a region, how a pixel read off the saved PNG maps to the screen, such as
+    /// "A pixel (x, y) in it is (x + 0, y + 992) on the screen."; `nil` for the whole screenshot.
+    var regionNote: String? {
+        region.map { region in
+            "A pixel (x, y) in it is (x + \(Int(region.minX)), y + \(Int(region.minY))) on the screen."
+        }
     }
 
     /// The hint that follows the result when ``landscape`` is true, `nil` otherwise.

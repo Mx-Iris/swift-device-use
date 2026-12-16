@@ -21,6 +21,9 @@ struct ActionResult: Encodable, Equatable {
     /// Whether the paste prompt appeared and was allowed, and whether the pasteboard was restored; set by
     /// `paste --allow-prompt` and `paste --restore-pasteboard`. `nil` leaves the key out.
     var pasteOutcome: PasteOutcomeRecord? = nil
+    /// The part of the screenshot `screenshot --region` saved, in the screenshot's pixels. `nil` leaves the
+    /// key out.
+    var region: PixelRegionRecord? = nil
 }
 
 /// The JSON object printed with `--json`: `{"ok": true, "data": …}` or `{"ok": false, "error": …}`, the
