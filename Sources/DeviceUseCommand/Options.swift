@@ -353,6 +353,11 @@ func secondsDuration(_ seconds: Double, optionName: String, allowingZero: Bool =
     return .seconds(seconds)
 }
 
+/// `duration` rounded to hundredths of a second, so the time a wait took reads as `2.35 seconds`.
+func roundedToHundredthsOfASecond(_ duration: Duration) -> Duration {
+    .milliseconds(Int((duration / .milliseconds(10)).rounded()) * 10)
+}
+
 /// Reads all of standard input as UTF-8 text.
 func readStandardInput() throws -> String {
     let data = FileHandle.standardInput.readDataToEndOfFile()

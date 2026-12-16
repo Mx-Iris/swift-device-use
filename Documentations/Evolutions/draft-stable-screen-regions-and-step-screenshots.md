@@ -321,11 +321,11 @@ JSON 新增的键（都是可选，没有时不出现）：
    - 验收：只有单元测试 → `queued-build swift test --filter InputSessionStableScreenTests` 退出码 0
    - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（10 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
 
-4. **`wait-for-stable-screen` 子命令与脚本步骤** —— 第 8、9、10、19 行
+4. **`wait-for-stable-screen` 子命令与脚本步骤**（已完成） —— 第 8、9、10、19 行
    - 依赖：步骤 3
-   - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`worksAsAScriptStep`
+   - 行为：`defaultsAreOneSecondAndTenSeconds`；`timeoutShorterThanForIsAUsageError`；`nonPositiveDurationsAreUsageErrors`；`malformedRegionAndMissingFolderAreUsageErrors`；`successSaysHowLongItHeldAndWaited`；`screenshotOptionSavesTheLastScreenshot`；`failureReportsScreenNotStable`；`regionLimitsWhatIsWatched`；`worksAsAScriptStep`
    - 验收：真机主屏幕 `device-use wait-for-stable-screen --device <udid>` → 退出码 0，约 1.5–2.5 秒；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）
-   - 证据：
+   - 证据：release 版本在静止的主屏幕上三次都是 `held still for 1.0 seconds after 1.86 seconds`，整条命令 2.5 秒，退出码 0（debug 版本逐像素比较慢，要 3–4.7 秒）；Safari 地址栏光标闪烁时 `after 2.06 seconds`、退出码 0，存下的截图里光标可见
 
 C1. **检查点：真机上等一个会变的画面** —— 依赖：步骤 2、4。**要往真机发输入，实现时先征得用户同意。**
    - 验收：「时钟」App 秒表开始计时后 `wait-for-stable-screen --timeout 3` → 退出码 1、`screenNotStable`，说明里的范围框住秒表数字；同一画面 `--region` 避开数字 → 退出码 0；Safari `open-url` 一个网页后 `wait-for-stable-screen --timeout 20 --screenshot …` → 截图是加载完的页面

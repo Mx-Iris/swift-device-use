@@ -52,7 +52,7 @@ device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <s
 device-use type <text> | --stdin
 device-use key <key> [--modifiers command,shift,option,control]
 device-use paste (<text> | --stdin) [--allow-prompt] [--restore-pasteboard]
-device-use screenshot <path>
+device-use screenshot <path> [--region <x,y,width,height>]
 device-use orientation [portrait|portrait-upside-down|landscape-left|landscape-right|face-up|face-down]
 device-use install <app-bundle>
 device-use launch <bundle-id> [--terminate-existing] [--environment <name=value> ...] [-- <argument> ...]
@@ -61,6 +61,7 @@ device-use uninstall <bundle-id>
 device-use open-url <url>
 device-use find-text [<text>] [--orientation <orientation>] [--language <code> ...] [--screenshot <path>]
 device-use wait-for-text <text> [--timeout <seconds>] [--gone] [--language <code> ...]
+device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x,y,width,height>] [--screenshot <path>]
 device-use run [<script> | -] [--device <id>] [--json]
 ```
 

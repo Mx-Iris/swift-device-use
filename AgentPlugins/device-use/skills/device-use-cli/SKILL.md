@@ -145,7 +145,7 @@ device-use button home|lock|siri|play-pause|volume-up|volume-down [--duration <s
 device-use type <text> | --stdin
 device-use key <key> [--modifiers command,shift,option,control]
 device-use paste <text> | --stdin [--allow-prompt] [--restore-pasteboard]   taps Allow Paste; puts the old pasteboard back
-device-use screenshot <path>                                         PNG; the folder must exist
+device-use screenshot <path> [--region <x>,<y>,<w>,<h>]              PNG; the folder must exist; --region saves one part
 device-use orientation [portrait|landscape-left|landscape-right|portrait-upside-down|face-up|face-down]
 device-use install <path/to/MyApp.app>                               a built .app; does not build
 device-use launch <bundle-id> [--terminate-existing] [--environment name=value ...] [-- <args>]
@@ -154,6 +154,7 @@ device-use uninstall <bundle-id>                                     deletes the
 device-use open-url <url>                                            with its scheme: https://…, myapp://…
 device-use find-text [<text>] [--screenshot <path>]                  lines of text on screen, with their pixels; sends no input
 device-use wait-for-text <text> [--timeout <s>] [--gone]            until the text appears (--gone: goes away); default 10 s
+device-use wait-for-stable-screen [--for <s>] [--timeout <s>] [--region <x>,<y>,<w>,<h>]   until the screen holds still; defaults 1, 10
 device-use run [<script-file> | -]                                   steps from a file or stdin
 ```
 
@@ -185,7 +186,7 @@ tap --text About --screenshot /tmp/screen.png
 EOF
 ```
 
-- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, `find-text`, `wait-for-text`, with the same arguments and options, including `--screenshot` and `--screenshot-delay` on the steps that send input. `wait <seconds>` pauses without sending input; prefer `wait-for-text` when the next screen shows a known text, so the script waits as long as the screen takes and stops (exit status 1, `textNotFound`) when it never comes.
+- Each line is a subcommand without the `device-use` prefix: `tap`, `double-tap`, `long-press`, `swipe`, `drag`, `pinch`, `rotate`, `touch`, `button`, `type`, `key`, `paste`, `screenshot`, `orientation`, `install`, `launch`, `terminate`, `uninstall`, `open-url`, `find-text`, `wait-for-text`, `wait-for-stable-screen`, with the same arguments and options, including `--screenshot` and `--screenshot-delay` on the steps that send input. `wait <seconds>` pauses without sending input; prefer `wait-for-text` when the next screen shows a known text, so the script waits as long as the screen takes and stops (exit status 1, `textNotFound`) when it never comes.
 - Words split like a shell, with no expansions: quote text that contains spaces, and an unquoted `#` at the start of a word begins a comment. `\n` inside quotes is not a newline; use `key return`.
 - `--device` and `--json` go on `run`, not on the lines, and `--stdin` is not available in a script. A script can also come from a file: `device-use run steps.txt --device <udid>`.
 - The whole script is checked before anything is sent: a mistake on any line exits with status 64 and `line N: ...`.

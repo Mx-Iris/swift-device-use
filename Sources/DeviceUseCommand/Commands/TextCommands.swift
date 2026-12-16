@@ -175,19 +175,14 @@ struct WaitForTextCommand: AsyncParsableCommand, InputStep {
         let elapsedTime = session.startStopwatch()
         if gone {
             try await session.waitForTextToDisappear(text, timeout: timeoutDuration, languages: recognition.languages)
-            return "\"\(text)\" is gone after \(Self.hundredthsOfASecond(elapsedTime()))"
+            return "\"\(text)\" is gone after \(roundedToHundredthsOfASecond(elapsedTime()))"
         }
         let line = try await session.waitForText(text, timeout: timeoutDuration, languages: recognition.languages)
-        return "Found \(line) after \(Self.hundredthsOfASecond(elapsedTime()))"
+        return "Found \(line) after \(roundedToHundredthsOfASecond(elapsedTime()))"
     }
 
     func run() async throws {
         try await performInput(self)
-    }
-
-    /// `duration` rounded to hundredths of a second, so the time a wait took reads as `2.35 seconds`.
-    private static func hundredthsOfASecond(_ duration: Duration) -> Duration {
-        .milliseconds(Int((duration / .milliseconds(10)).rounded()) * 10)
     }
 }
 
