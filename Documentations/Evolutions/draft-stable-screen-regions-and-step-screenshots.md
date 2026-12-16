@@ -53,10 +53,10 @@
 ### 等画面静止：`wait-for-stable-screen`
 
 - **用法**：`device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x>,<y>,<width>,<height>] [--screenshot <path>]`。画面连续 `--for` 秒（默认 1）没有变化时返回；`--timeout` 秒（默认 10，从命令开始算）内等不到就失败。`--timeout` 小于 `--for` 是用法错误（不可能成功）。不发任何输入。
-- **怎么判定「没变」**：连续截图（每张约 0.55 秒，不另加间隔），每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。
+- **怎么判定「没变」**：连续截图（真机上每张约 0.55 秒；两张之间至少隔 0.25 秒，截图更快时才会多等），每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。
 - **`--region`**：只比较这块区域里的像素，用来避开与结果无关、一直在动的东西（视频、跑马灯、计时器）。门槛仍按整张截图的像素数算，所以光标在区域里也不算变化。坐标是截图上的像素，横屏时就是横屏截图上的像素；区域超出截图时报 `locationOutOfBounds`。
 - **结果**：成功时说静止了多久、总共等了多久，例如 `The screen held still for 1.00 seconds after 4.37 seconds`。`--screenshot <path>` 把最后一张（已静止的那张）存下来，规则同 `find-text --screenshot`，省掉紧接着的一次截图。
-- **失败**：超时报新错误码 `screenNotStable`，退出码 1，说明里写最后一次变化覆盖的像素范围，提示用 `--region` 避开它或加大 `--timeout`。失败时不存截图。
+- **失败**：超时报新错误码 `screenNotStable`，退出码 1，说明里写最后一次变化覆盖的像素范围（写法与 `--region` 相同），提示只看要紧的区域或等更久。失败时不存截图。
 - **脚本**：可以作为 `run` 的一步，与 `wait-for-text` 一样，失败就让脚本停下。
 - **库**：`InputSession.waitForStableScreen(for:timeout:in:)`，返回最后一张 `Screenshot`；判定规则与命令行相同。
 
@@ -248,7 +248,8 @@ extension Screenshot {
 ```
 
 - 截图尺寸在静止期内变了（界面转向），算作变化：参考图换成新图，静止期重新开始。`region` 每次都按当前截图检查边界。
-- 计时用会话的时钟（`startStopwatch()`），测试里换成 `ImmediateClock`。
+- 计时用会话的时钟（`startStopwatch()`），测试里换成 `ImmediateClock`；测试里截图不花时间，靠两张之间至少 0.25 秒的间隔推进时间。
+- 门槛用整数比较：`changedPixelCount * 10_000 > pixelCount * 3`，避免浮点把 0.03% 舍成少一个像素。
 
 ### 命令行
 
@@ -267,7 +268,7 @@ $ device-use wait-for-stable-screen --timeout 30 --device <udid> --screenshot /t
 The screen held still for 1.00 seconds after 4.37 seconds on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
 
 $ device-use wait-for-stable-screen --timeout 5 --device <udid>
-Error: The screen of JH's Test iPhone kept changing for 5.00 seconds; the last change was inside pixels 120,640,588,340 (x, y, width, height). Pass --region to watch only the part that matters, or a longer --timeout.
+Error: The screen of JH's Test iPhone kept changing for 5.0 seconds; the last change was inside pixels 120,640,588,340 (x, y, width, height). Watch only the region that matters, or wait longer.
 
 $ device-use run steps.txt --device <udid> --screenshot-each /tmp/trace
 line 1: Launched com.example.app (pid 812). Saved the step screenshot to /tmp/trace/line-1.png
@@ -314,11 +315,11 @@ JSON 新增的键（都是可选，没有时不出现）：
    - 验收：真机 `device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device <udid>` → 退出码 0，`magick identify` 报 `828x800`；`--region 0,992,828,801` → 退出码 1、`locationOutOfBounds`；`--region 0,0,0,5` → 退出码 64
    - 证据：iPhone 11 主屏幕，`--region 0,992,828,800` → 退出码 0，`magick identify` → `828x800 16-bit sRGB`，图里是主屏幕下半截与程序坞；`0,992,828,801` → 退出码 1，`The region 0,992,828,801 reaches past the screenshot (828 × 1792 pixels).`，没写文件；`0,0,0,5` → 退出码 64
 
-3. **库：`waitForStableScreen` 与 `screenNotStable`** —— 第 3、4、15、17 行
+3. **库：`waitForStableScreen` 与 `screenNotStable`**（已完成） —— 第 3、4、15、17 行
    - 依赖：步骤 1
-   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`
+   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`
    - 验收：只有单元测试 → `queued-build swift test --filter InputSessionStableScreenTests` 退出码 0
-   - 证据：
+   - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（10 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
 
 4. **`wait-for-stable-screen` 子命令与脚本步骤** —— 第 8、9、10、19 行
    - 依赖：步骤 3

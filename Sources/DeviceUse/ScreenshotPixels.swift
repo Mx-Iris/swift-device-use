@@ -132,15 +132,7 @@ extension Screenshot {
     /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past the screenshot,
     ///   ``DeviceUseError/Code/devicectlFailed`` when the PNG cannot be decoded or encoded.
     package func cropped(to region: CGRect) throws -> Screenshot {
-        precondition(region == region.integral && region.width > 0 && region.height > 0,
-                     "A region is a non-empty rectangle of whole pixels.")
-        guard region.minX >= 0, region.minY >= 0,
-              region.maxX <= CGFloat(pixelWidth), region.maxY <= CGFloat(pixelHeight)
-        else {
-            throw DeviceUseError(
-                .locationOutOfBounds,
-                "The region \(region.regionDescription) reaches past the screenshot (\(pixelWidth) × \(pixelHeight) pixels).")
-        }
+        try checkContains(region)
         // CGImage crops in the image's own pixels, measured from the top-left corner.
         guard let croppedImage = try decodedImage().cropping(to: region) else {
             throw DeviceUseError(.devicectlFailed, "The screenshot could not be cropped to \(region.regionDescription).")
@@ -154,6 +146,22 @@ extension Screenshot {
             throw DeviceUseError(.devicectlFailed, "The cropped screenshot could not be encoded as a PNG.")
         }
         return Screenshot(pngRepresentation: pngData as Data, pixelWidth: croppedImage.width, pixelHeight: croppedImage.height)
+    }
+
+    /// Throws unless `region`, a non-empty rectangle of whole pixels measured from the top-left corner, lies
+    /// on the screenshot.
+    ///
+    /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past the screenshot.
+    package func checkContains(_ region: CGRect) throws {
+        precondition(region == region.integral && region.width > 0 && region.height > 0,
+                     "A region is a non-empty rectangle of whole pixels.")
+        guard region.minX >= 0, region.minY >= 0,
+              region.maxX <= CGFloat(pixelWidth), region.maxY <= CGFloat(pixelHeight)
+        else {
+            throw DeviceUseError(
+                .locationOutOfBounds,
+                "The region \(region.regionDescription) reaches past the screenshot (\(pixelWidth) × \(pixelHeight) pixels).")
+        }
     }
 
     /// The PNG decoded as an image.

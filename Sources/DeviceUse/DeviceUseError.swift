@@ -45,6 +45,8 @@ public struct DeviceUseError: Error, Sendable, CustomStringConvertible {
         public static let multipleTextsMatched = Code("multipleTextsMatched")
         /// Vision could not recognize text on the screenshot.
         public static let textRecognitionFailed = Code("textRecognitionFailed")
+        /// The screen kept changing until the timeout, so it never held still long enough.
+        public static let screenNotStable = Code("screenNotStable")
 
         /// Lets `catch DeviceUseError.Code.someCode` match a thrown `DeviceUseError`.
         public static func ~= (code: Code, error: any Error) -> Bool {

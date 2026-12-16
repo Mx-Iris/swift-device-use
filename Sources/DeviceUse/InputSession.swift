@@ -342,6 +342,109 @@ public actor InputSession {
         #log(.info, "Text disappeared")
     }
 
+    // MARK: - Still screen
+
+    /// How much a channel of a pixel may differ, in levels of 255, and the pixel still count as unchanged.
+    /// Translucent materials render with noise below one level from frame to frame.
+    private static let stableScreenChannelTolerance: UInt8 = 2
+
+    /// How many of every 10,000 pixels of a screenshot may change while the screen still counts as
+    /// unchanged: 0.03%. A blinking text cursor changes about 0.012% and the status bar clock about 0.013% of
+    /// an iPhone screen.
+    private static let stableScreenChangedPixelsPerTenThousand = 3
+
+    /// The least time from one screenshot to the next. A screenshot takes about 0.55 seconds on a device, so
+    /// this only paces screenshots that come back faster.
+    private static let stableScreenPollingInterval: Duration = .milliseconds(250)
+
+    /// Takes screenshots until the screen stays unchanged for `stableDuration`, and returns the last one.
+    ///
+    /// Each screenshot is compared with the first of the current still period, so a slow fade adds up to
+    /// a change. A pixel counts as changed when a channel differs by more than 2 of 255 levels; the screen
+    /// counts as unchanged while at most 0.03% of the screenshot's pixels changed, so a blinking text cursor,
+    /// the status bar clock and rendering noise in translucent materials do not count. `region`, a rectangle
+    /// of whole pixels on the screenshot measured from its top-left corner, limits the comparison to that
+    /// rectangle; the threshold stays a share of the whole screenshot. A screenshot of another size (the
+    /// interface turned) counts as a change.
+    ///
+    /// - Precondition: `stableDuration` is positive, `timeout` is at least `stableDuration`, and `region`
+    ///   is a non-empty rectangle of whole pixels.
+    /// - Throws: ``DeviceUseError/Code/screenNotStable`` when the screen still changed after `timeout`,
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past a screenshot.
+    public func waitForStableScreen(
+        for stableDuration: Duration = .seconds(1),
+        timeout: Duration = .seconds(10),
+        in region: CGRect? = nil
+    ) async throws -> Screenshot {
+        precondition(stableDuration > .zero, "The screen has to hold still for a positive duration.")
+        precondition(timeout >= stableDuration, "The timeout cannot be shorter than the time the screen has to hold still.")
+        let elapsedTime = startStopwatch()
+
+        var lastCaptureStarted = elapsedTime()
+        var reference = try await stableScreenSample(in: region)
+        var stillSince = elapsedTime()
+        var lastChange: CGRect?
+        while true {
+            let sinceLastCapture = elapsedTime() - lastCaptureStarted
+            if sinceLastCapture < Self.stableScreenPollingInterval {
+                try await clock.sleep(for: Self.stableScreenPollingInterval - sinceLastCapture)
+            }
+            lastCaptureStarted = elapsedTime()
+            let latest = try await stableScreenSample(in: region)
+            let now = elapsedTime()
+
+            let change = Self.change(from: reference, to: latest, in: region)
+            if let change {
+                reference = latest
+                stillSince = now
+                lastChange = change
+            } else if now - stillSince >= stableDuration {
+                #log(.info, "The screen held still for \(String(describing: stableDuration), privacy: .public) after \(String(describing: now), privacy: .public)")
+                return latest.screenshot
+            }
+            guard now < timeout else {
+                let changeLocation = lastChange.map { change in
+                    "; the last change was inside pixels \(change.regionDescription) (x, y, width, height)"
+                } ?? ""
+                throw DeviceUseError(
+                    .screenNotStable,
+                    "The screen of \(device.name) kept changing for \(timeout)\(changeLocation). Watch only the region that matters, or wait longer.")
+            }
+        }
+    }
+
+    /// A screenshot and its pixels, for comparing with the next.
+    private struct StableScreenSample {
+        var screenshot: Screenshot
+        var pixels: ScreenshotPixels
+    }
+
+    /// Takes a screenshot, checks that `region` lies on it and decodes its pixels.
+    private func stableScreenSample(in region: CGRect?) async throws -> StableScreenSample {
+        let screenshot = try await screenshot()
+        if let region {
+            try screenshot.checkContains(region)
+        }
+        return StableScreenSample(screenshot: screenshot, pixels: try ScreenshotPixels(decoding: screenshot))
+    }
+
+    /// Where `latest` changed from `reference` inside `region`, or `nil` when the change is too small to
+    /// count. A screenshot of another size changed everywhere.
+    private static func change(from reference: StableScreenSample, to latest: StableScreenSample, in region: CGRect?) -> CGRect? {
+        let latestPixels = latest.pixels
+        guard latestPixels.pixelWidth == reference.pixels.pixelWidth,
+              latestPixels.pixelHeight == reference.pixels.pixelHeight
+        else {
+            return CGRect(x: 0, y: 0, width: latestPixels.pixelWidth, height: latestPixels.pixelHeight)
+        }
+        let difference = latestPixels.difference(
+            from: reference.pixels, within: region, channelTolerance: stableScreenChannelTolerance)
+        // In whole numbers, so 24 of 80,000 pixels is exactly the 0.03% that still counts as unchanged.
+        let pixelCount = latestPixels.pixelWidth * latestPixels.pixelHeight
+        let changedTooMuch = difference.changedPixelCount * 10_000 > pixelCount * stableScreenChangedPixelsPerTenThousand
+        return changedTooMuch ? difference.changedBounds : nil
+    }
+
     /// Takes a screenshot, reads the orientation the interface is in and recognizes the lines of text on the
     /// screenshot, so their frames can be converted to the native portrait orientation.
     ///

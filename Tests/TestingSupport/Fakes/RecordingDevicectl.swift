@@ -59,6 +59,29 @@ extension RecordingDevicectl {
         }
     }
 
+    /// A devicectl whose n-th `device capture screenshot` writes `screenshots[n]`'s PNG and reports its size;
+    /// the last one repeats once the list runs out. `device info displays` reports a portrait iPhone 11
+    /// display. Every other command fails the test.
+    package static func capturingScreenshots(_ screenshots: [Screenshot]) -> RecordingDevicectl {
+        precondition(!screenshots.isEmpty, "A screenshot sequence needs a screenshot.")
+        let remainingScreenshots = Mutex(screenshots)
+        return RecordingDevicectl { arguments in
+            if arguments.starts(with: DevicectlClient.displaysCommand) {
+                return DevicectlFixtures.displayListDocument(currentOrientation: "rot0")
+            }
+            guard arguments.starts(with: ["device", "capture", "screenshot"]),
+                  let destinationIndex = arguments.firstIndex(of: "--destination"),
+                  arguments.indices.contains(destinationIndex + 1)
+            else {
+                throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+            }
+            let screenshot = remainingScreenshots.withLock { values in values.count > 1 ? values.removeFirst() : values[0] }
+            try screenshot.pngRepresentation.write(to: URL(filePath: arguments[destinationIndex + 1]))
+            let result: [String: Any] = ["width": screenshot.pixelWidth, "height": screenshot.pixelHeight, "imageFormat": "png"]
+            return try JSONSerialization.data(withJSONObject: ["info": ["outcome": "success"], "result": result])
+        }
+    }
+
     /// How many of the commands so far start with `prefix`, such as ``DevicectlClient/displaysCommand``.
     package func commandCount(startingWith prefix: [String]) -> Int {
         commands.filter { arguments in arguments.starts(with: prefix) }.count

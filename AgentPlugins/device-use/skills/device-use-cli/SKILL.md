@@ -227,6 +227,7 @@ EOF
 | `textNotFound` | No line on the screen reads the text (`find-text`, `--text`); `wait-for-text` timed out; `paste --allow-prompt` saw the prompt but no Allow label | Run `find-text` to see what was read and use the text as recognized, or coordinates; raise `--timeout`. For `paste`, the text was sent: tap Allow yourself, do not paste again |
 | `multipleTextsMatched` | Several lines read the text; the message lists each with its pixel | Use longer text that only one line reads, or the pixel from the message as coordinates. Nothing was touched |
 | `textRecognitionFailed` | Vision could not read the screenshot | Retry once; if it repeats, report the message and work from the screenshot |
+| `screenNotStable` | `wait-for-stable-screen` saw the screen keep changing until `--timeout`; the message gives the last change's pixels as `x,y,width,height` | Take a screenshot to see what moves. If it is unrelated (a video, a timer, an animated banner), pass `--region` around the part that matters; if it is still loading, raise `--timeout` |
 
 More symptoms and their causes are in `references/troubleshooting.md`.
 
