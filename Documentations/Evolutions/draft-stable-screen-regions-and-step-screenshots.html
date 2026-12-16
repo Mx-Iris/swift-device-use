@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</title>
+<style>
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   Copy this whole <style> block verbatim. Page-specific rules, if any, go only
+   in the marked block at the end. Must render in WebKit (Safari, Xcode preview,
+   Quick Look): no JavaScript, no external resources. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+
+/* ===== Page-specific styles (only for elements the shared style lacks, e.g. UI mockups) ===== */
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 真机走查反馈：等画面静止、截图截一块、脚本逐步截图</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-16</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-stable-screen-regions-and-step-screenshots.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p>一个 agent 在 FormMaster 上用 device-use 0.9.0 走了约 45 步界面流程，提了六条反馈。本提案落实其中要改代码的三条：新增 <code>wait-for-stable-screen</code>，等画面在一段时间内不再变化（等 AI 回答这类事先不知道会出现什么文字的结果）；<code>screenshot --region</code> 只截一块；<code>run --screenshot-each</code> 与 <code>--screenshot-on-failure</code> 在脚本每一步之后、失败时各留一张截图。其余三条只改文档：粘贴确认框每次都弹、拼音输入法下用 Control-空格切到英文、插件过期时怎么更新。命令行与插件升到 0.10.0。</p>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout">
+    <p class="callout-title">轻量档：看过简报点头即可开工</p>
+    <ol>
+      <li>批准这份提案，按落地步骤实现（C1 检查点与第 6 步核对设置路径时要往真机发输入，届时再征得同意）。</li>
+    </ol>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 360" role="img" aria-label="Architecture">
+    <rect class="group" x="10" y="10" width="470" height="340" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceUse</text>
+    <rect class="box-changed" x="25" y="44" width="440" height="44" rx="6"/><text x="35" y="62">Screenshot</text><text class="caption" x="35" y="79">+ cropped(to: CGRect) throws -&gt; Screenshot · package</text>
+    <rect class="box-added" x="25" y="96" width="440" height="44" rx="6"/><text x="35" y="114">ScreenshotPixels</text><text class="caption" x="35" y="131">package · 8-bit sRGB RGBA · difference(from:within:)</text>
+    <rect class="box-added" x="25" y="148" width="440" height="44" rx="6"/><text x="35" y="166">ScreenDifference</text><text class="caption" x="35" y="183">package · changedPixelCount, changedBounds</text>
+    <rect class="box-changed" x="25" y="200" width="440" height="44" rx="6"/><text x="35" y="218">InputSession</text><text class="caption" x="35" y="235">+ waitForStableScreen(for:timeout:in:) -&gt; Screenshot · public</text>
+    <rect class="box-changed" x="25" y="252" width="440" height="44" rx="6"/><text x="35" y="270">DeviceUseError.Code</text><text class="caption" x="35" y="287">+ screenNotStable · public</text>
+
+    <rect class="group" x="520" y="10" width="470" height="340" rx="10"/>
+    <text class="group-label" x="532" y="30">DeviceUseCommand</text>
+    <rect class="box-changed" x="535" y="44" width="440" height="44" rx="6"/><text x="545" y="62">ScreenshotCommand</text><text class="caption" x="545" y="79">+ --region x,y,width,height</text>
+    <rect class="box-added" x="535" y="96" width="440" height="44" rx="6"/><text x="545" y="114">WaitForStableScreenCommand</text><text class="caption" x="545" y="131">--for · --timeout · --region · --screenshot</text>
+    <rect class="box-changed" x="535" y="148" width="440" height="44" rx="6"/><text x="545" y="166">ScriptStepParser</text><text class="caption" x="545" y="183">+ WaitForStableScreenCommand</text>
+    <rect class="box-changed" x="535" y="200" width="440" height="44" rx="6"/><text x="545" y="218">RunCommand</text><text class="caption" x="545" y="235">+ --screenshot-each &lt;folder&gt; · + --screenshot-on-failure &lt;path&gt;</text>
+    <rect class="box-changed" x="535" y="252" width="440" height="44" rx="6"/><text x="545" y="270">ScriptRunner</text><text class="caption" x="545" y="287">+ line-NN.png after each step · + failure screenshot</text>
+    <rect class="box-changed" x="535" y="304" width="440" height="36" rx="6"/><text x="545" y="327">CommandOutput  (+ failureScreenshot)</text>
+
+    <path class="arrow" d="M 535 66 L 465 66"/>
+    <path class="arrow" d="M 535 118 L 465 222"/>
+    <path class="arrow" d="M 755 244 L 755 252"/>
+  </svg>
+  </div>
+  <p class="figure-caption">ScreenshotCommand 经 Screenshot.cropped(to:) 裁图；WaitForStableScreenCommand 调 InputSession.waitForStableScreen，后者用 ScreenshotPixels 比较；RunCommand 把两个选项交给 ScriptRunner。</p>
+  <h3>等画面静止的流程</h3>
+<pre><code>waitForStableScreen(for: 1 s, timeout: 10 s, in: region)
+  screenshot() -&gt; reference, stableSince = now
+  loop
+    screenshot() -&gt; latest
+    ScreenshotPixels(latest).difference(from: reference, within: region)
+      changed pixels &gt; 0.03% of screenshot pixels
+        -&gt; reference = latest, stableSince = now, lastChange = changedBounds
+      else if now - stableSince &gt;= 1 s
+        -&gt; return latest
+    elapsed &gt;= timeout -&gt; throw screenNotStable(lastChange)</code></pre>
+  <h3>脚本逐步截图的流程</h3>
+<pre><code>ScriptRunner.run(script)  with --screenshot-each /tmp/trace
+  line 3: tap 414 1676 --screenshot /tmp/a.png
+    perform -&gt; input delivered -&gt; --screenshot after 0.5 s -&gt; /tmp/a.png
+    copy /tmp/a.png -&gt; /tmp/trace/line-03.png
+  line 4: type abc
+    perform -&gt; sleep 0.5 s -&gt; screenshot -&gt; /tmp/trace/line-04.png
+  line 5: wait-for-text 完成 --timeout 0       (fails: textNotFound)
+    screenshot at once -&gt; /tmp/trace/line-05-failed.png
+    throw ScriptFailure(line 5, failureScreenshot)</code></pre>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Sources/DeviceUse/ScreenshotPixels.swift</code> · <code>ScreenshotPixels</code>、<code>ScreenDifference</code></td><td><span class="tag tag-added">新增</span></td><td><code>package</code>：把 PNG 解码成 8 位 sRGB RGBA；<code>difference(from:within:)</code> 统计变了的像素数与范围</td><td>判定画面静止的基础，命令行与库共用</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/Screenshot.swift</code> · <code>Screenshot</code></td><td><span class="tag tag-changed">修改</span></td><td><code>package func cropped(to:)</code>：用 ImageIO 裁出像素矩形、写回 PNG，越界抛 <code>locationOutOfBounds</code></td><td><code>screenshot --region</code> 用；解码与 PNG 编码和比较放在同一层</td><td class="numeric">1</td></tr>
+      <tr><td><code>Sources/DeviceUse/DeviceUseError.swift</code> · <code>DeviceUseError.Code</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>screenNotStable</code>；解码失败沿用 <code>devicectlFailed</code></td><td>等不到静止要有自己的码，agent 才能区分</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUse/InputSession.swift</code> · <code>InputSession</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>waitForStableScreen(for:timeout:in:)</code> 与两个门槛常量</td><td>库与命令行同一套判定</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Options.swift</code> · <code>PixelRegionArgument</code></td><td><span class="tag tag-added">新增</span></td><td><code>--region</code> 的解析：四个逗号分隔的非负整数，宽高大于 0</td><td><code>screenshot</code> 与 <code>wait-for-stable-screen</code> 共用</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift</code> · <code>ScreenshotCommand</code></td><td><span class="tag tag-changed">修改</span></td><td><code>--region</code>；人读输出写偏移与换算</td><td>只截一块</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/ScreenshotDestination.swift</code> · <code>ScreenshotDestination</code>、<code>ScreenshotRecord</code></td><td><span class="tag tag-changed">修改</span></td><td><code>save</code> 接受区域；记录多 <code>region</code>；新增复制到另一路径的方法</td><td>结果与 JSON 报出区域；逐步截图复制已有的那张</td><td class="numeric">2、5</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/WaitForStableScreenCommand.swift</code> · <code>WaitForStableScreenCommand</code></td><td><span class="tag tag-added">新增</span></td><td>子命令与脚本步骤：<code>--for</code>、<code>--timeout</code>、<code>--region</code>、<code>--screenshot</code></td><td>等画面静止</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code> · <code>DeviceUseCommandLine</code></td><td><span class="tag tag-changed">修改</span></td><td>加子命令；<code>version</code> 0.9.0 → 0.10.0</td><td>新子命令要登记；skill 依赖新选项</td><td class="numeric">4、6</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Script/InputScript.swift</code> · <code>ScriptStepParser</code></td><td><span class="tag tag-changed">修改</span></td><td>加 <code>WaitForStableScreenCommand</code></td><td>让它能作为脚本的一步</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/RunCommand.swift</code> · <code>RunCommand</code></td><td><span class="tag tag-changed">修改</span></td><td><code>--screenshot-each</code>、<code>--screenshot-on-failure</code>，连接前检查文件夹与路径</td><td>逐步截图与失败截图</td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Script/ScriptRunner.swift</code> · <code>ScriptRunner</code>、<code>StepResult</code>、<code>ScriptFailure</code></td><td><span class="tag tag-changed">修改</span></td><td>每步后存 <code>line-&lt;N&gt;.png</code>；失败时截图；<code>StepResult.stepScreenshot</code>、<code>ScriptFailure.failureScreenshot</code></td><td>同上</td><td class="numeric">5</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/CommandOutput.swift</code> · <code>CommandEnvelope.Failure</code>、<code>render(scriptFailure:…)</code></td><td><span class="tag tag-changed">修改</span></td><td>失败信封加 <code>failureScreenshot</code>；人读失败信息加一句</td><td>同上</td><td class="numeric">5</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fixtures/ScreenshotImages.swift</code></td><td><span class="tag tag-added">新增</span></td><td>现画测试用 PNG（纯色底加若干矩形，可选 16 位）</td><td>比较与裁剪要真图；不提交真机截图</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fakes/RecordingDevicectl.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>按顺序返回一串 PNG 的截图替身</td><td>等待静止要一串会变的截图</td><td class="numeric">3</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/ScreenshotPixelsTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>两道门槛、区域、范围、裁剪与越界</td><td>回归</td><td class="numeric">1</td></tr>
+      <tr><td><code>Tests/DeviceUseTests/InputSessionStableScreenTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>静止、先变后静、一直在变、区域、慢渐变</td><td>回归</td><td class="numeric">3</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/ScreenshotCommandTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>--region</code> 的输出、JSON、越界、用法错误</td><td>回归</td><td class="numeric">2</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/WaitForStableScreenCommandTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>参数校验、输出、失败、脚本步骤</td><td>回归</td><td class="numeric">4</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/ScriptRunnerTests.swift</code>、<code>RunCommandTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>逐步截图的命名、复制、延迟，失败截图的路径与信封</td><td>回归</td><td class="numeric">5</td></tr>
+      <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新命令与选项、错误码、预检版本与过期提示、粘贴确认框、Control-空格、守卫写法、裁图改用 <code>--region</code></td><td>插件是 agent 读到的唯一说明</td><td class="numeric">6</td></tr>
+      <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>拼音、裁图、<code>screenNotStable</code>、插件过期</td><td>同上</td><td class="numeric">6</td></tr>
+      <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td><code>version</code> 0.9.0 → 0.10.0</td><td>skill 改了必须升版本，客户端才会更新</td><td class="numeric">6</td></tr>
+      <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>子命令列表、需要 0.10.0、插件更新步骤</td><td>测试核对列表与版本；补更新说明</td><td class="numeric">6</td></tr>
+      <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新命令与选项的契约；粘贴确认框每次都弹；Control-空格</td><td>使用指南</td><td class="numeric">6</td></tr>
+      <tr><td><code>Documentations/Internal/CoreDeviceBinding.md</code></td><td><span class="tag tag-changed">修改</span></td><td>像素比较的两道门槛与依据、裁剪不公开的理由</td><td>实现说明</td><td class="numeric">6</td></tr>
+      <tr><td><code>Documentations/Glossary.md</code></td><td><span class="tag tag-changed">修改</span></td><td>新术语「画面静止」，注明与「稳定时间」无关</td><td>两个词容易混</td><td class="numeric">6</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <h3>等画面静止：<code>wait-for-stable-screen</code></h3>
+  <ul>
+    <li><strong>用法</strong>：<code>device-use wait-for-stable-screen [--for &lt;seconds&gt;] [--timeout &lt;seconds&gt;] [--region &lt;x&gt;,&lt;y&gt;,&lt;width&gt;,&lt;height&gt;] [--screenshot &lt;path&gt;]</code>。画面连续 <code>--for</code> 秒（默认 1）没有变化时返回；<code>--timeout</code> 秒（默认 10，从命令开始算）内等不到就失败。<code>--timeout</code> 小于 <code>--for</code> 是用法错误（不可能成功）。不发任何输入。</li>
+    <li><strong>怎么判定「没变」</strong>：连续截图（每张约 0.55 秒，不另加间隔），每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。</li>
+    <li><strong><code>--region</code></strong>：只比较这块区域里的像素，用来避开与结果无关、一直在动的东西（视频、跑马灯、计时器）。门槛仍按整张截图的像素数算，所以光标在区域里也不算变化。坐标是截图上的像素，横屏时就是横屏截图上的像素；区域超出截图时报 <code>locationOutOfBounds</code>。</li>
+    <li><strong>结果</strong>：成功时说静止了多久、总共等了多久，例如 <code>The screen held still for 1.00 seconds after 4.37 seconds</code>。<code>--screenshot &lt;path&gt;</code> 把最后一张（已静止的那张）存下来，规则同 <code>find-text --screenshot</code>，省掉紧接着的一次截图。</li>
+    <li><strong>失败</strong>：超时报新错误码 <code>screenNotStable</code>，退出码 1，说明里写最后一次变化覆盖的像素范围，提示用 <code>--region</code> 避开它或加大 <code>--timeout</code>。失败时不存截图。</li>
+    <li><strong>脚本</strong>：可以作为 <code>run</code> 的一步，与 <code>wait-for-text</code> 一样，失败就让脚本停下。</li>
+    <li><strong>库</strong>：<code>InputSession.waitForStableScreen(for:timeout:in:)</code>，返回最后一张 <code>Screenshot</code>；判定规则与命令行相同。</li>
+  </ul>
+  <h3>只截一块：<code>screenshot --region</code></h3>
+  <ul>
+    <li><strong>用法</strong>：<code>device-use screenshot &lt;path&gt; --region &lt;x&gt;,&lt;y&gt;,&lt;width&gt;,&lt;height&gt;</code>，四个非负整数，宽高大于 0；写错是用法错误（退出码 64），在连接设备前报出。坐标是这次截图上的像素（横屏时就是横屏截图上的）。</li>
+    <li><strong>越界</strong>：区域超出截图报 <code>locationOutOfBounds</code>，什么都不写；横竖要等截到图才知道，所以这一条在截图之后检查。</li>
+    <li><strong>结果</strong>：存下的 PNG 就是那一块，保持原始像素，不缩放。输出写明区域和换算方法，例如 <code>Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png. A pixel (x, y) in it is (x + 0, y + 992) on the screen.</code>；JSON 的 <code>screenshot</code> 记录多一个 <code>region: {x, y, width, height}</code>。横屏截图照旧附横屏提示：加上偏移后的坐标就是横屏截图上的像素，device-use 会自己换算。</li>
+    <li>在 <code>run</code> 里同样可用。库不新增公开 API：裁剪是包内能力，<code>Screenshot</code> 文档承诺「它的像素就是坐标」，裁过的图不再满足这一条，所以不公开。</li>
+  </ul>
+  <h3>脚本逐步截图：<code>run --screenshot-each</code> 与 <code>--screenshot-on-failure</code></h3>
+  <ul>
+    <li><strong><code>--screenshot-each &lt;folder&gt;</code></strong>：文件夹必须已存在（用法错误，在连接前报出）。除 <code>wait</code> 以外的每一步结束后，在文件夹里留一张 <code>line-&lt;N&gt;.png</code>，N 是脚本行号，按最后一个步骤行号的位数补零（14 行的脚本写 <code>line-03.png</code>），方便按名字排序。已有的同名文件被覆盖。
+      <ul>
+        <li>那一行自己带了 <code>--screenshot</code> 的，把它存的那张复制过去，不再截第二次。</li>
+        <li>其余发输入的步骤，等 0.5 秒（同 <code>--screenshot-delay</code> 的默认值）再截；不发输入的步骤（<code>screenshot</code>、<code>find-text</code>、<code>wait-for-text</code>、<code>wait-for-stable-screen</code>）立刻截。</li>
+        <li>代价：每步多约 0.55 秒截图，发输入的步骤再加 0.5 秒等待。</li>
+        <li>结果：人读输出那一行后面多一句 <code>Saved the step screenshot to /tmp/trace/line-03.png</code>；JSON 的每个步骤多一个 <code>stepScreenshot</code> 记录。</li>
+        <li>逐步截图本身失败（截图或写文件出错）时，整份脚本按那一步失败处理：退出码 1，说明里写那一步的输入已送达，沿用 0007 的 <code>inputDelivered</code>，不计入 <code>completedSteps</code>。</li>
+      </ul>
+    </li>
+    <li><strong><code>--screenshot-on-failure &lt;path&gt;</code></strong>：某一步失败时，立刻截一张存到这个路径（规则同 <code>screenshot &lt;path&gt;</code>）。只给了 <code>--screenshot-each</code> 时，失败截图写进同一个文件夹，名为 <code>line-&lt;N&gt;-failed.png</code>；两个都给时只写 <code>--screenshot-on-failure</code> 的路径。
+      <ul>
+        <li>失败信息末尾多一句 <code>Saved a screenshot taken after the failure to &lt;path&gt;.</code>，JSON 错误对象多一个 <code>failureScreenshot</code> 记录；失败截图本身也失败时改成一句 <code>The screenshot after the failure failed too: &lt;原因&gt;.</code>，不改原错误码与退出码。</li>
+        <li>脚本还没连上设备就失败的（连接失败），不截图。</li>
+      </ul>
+    </li>
+  </ul>
+  <h3>只改文档的三条</h3>
+  <ul>
+    <li><strong>粘贴确认框</strong>：skill 与使用指南写明确认框每次 <code>paste</code> 都会弹（文字总是经 <code>dtpasteboardd</code> 写进剪贴板，对 App 来说每次都是从别的 App 粘贴），弹出期间键盘会收起再升起；要彻底不弹，由用户在设备的「设置 › App › &lt;App 名&gt; › 从其他 App 粘贴」里选「允许」。agent 不替用户改这个设置。设置路径落地时在真机上核对。</li>
+    <li><strong>拼音输入法</strong>：skill 写明 <code>key space --modifiers control</code> 切到上一个用过的输入法（实验里是 English (US)），打完再按一次切回；切之前用 <code>key escape</code> 清掉未上屏的组字；从截图里空格键的角标看当前是哪个（「拼」或「A」）。troubleshooting 里「不要切换键盘」那句改成：临时切换不改设置，用完切回。</li>
+    <li><strong>插件过期</strong>：README 的插件一节加更新步骤（Claude Code 与 Codex 各一组命令）。skill 的预检多一句：<code>device-use --version</code> 比 skill 写的版本新时，插件可能过期，告诉用户更新命令，然后照常继续。</li>
+    <li><strong>其他顺带的改动</strong>：skill 里坐标点击前的守卫写法——在关键的坐标点击前插一行 <code>wait-for-text "&lt;能证明界面没变的字&gt;" --timeout 0</code>，界面不对时脚本停在这一行；能用 <code>tap --text</code> 的地方本身就有这个效果。裁图示例从 sips 换成 <code>screenshot --region</code>。</li>
+  </ul>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong>不给动作的 <code>--screenshot</code> 加区域</strong>：在 <code>run</code> 里补一行 <code>screenshot --region</code> 只多约 0.55 秒；等真有需要再加。</li>
+    <li><strong>不让 <code>type</code> 自动切换输入法</strong>：device-use 读不到当前是哪个输入法，而 Control-空格是在最近两个之间来回切，自动按一次可能反而从英文切到拼音。</li>
+    <li><strong>不消除粘贴确认框</strong>：这是系统行为，devicectl 写剪贴板只能经 <code>dtpasteboardd</code>；只有用户在设置里能关掉。</li>
+    <li><strong>单条命令不加失败截图</strong>：agent 在单条命令失败后的下一步本来就是截图。</li>
+    <li><strong>不开放像素门槛选项</strong>：两道门槛已经覆盖光标、时钟和渲染噪声；剩下一直在动的东西用 <code>--region</code> 避开。</li>
+    <li><strong><code>wait-for-stable-screen</code> 失败时不存截图</strong>：错误说明给出变化的范围，足够决定下一步怎么做。</li>
+    <li><strong>不改插件的分发方式</strong>：客户端何时更新第三方 marketplace 不由本仓库决定，只能写清楚更新命令。</li>
+  </ul>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details>
+    <summary>库：签名</summary>
+    <div class="details-body">
+<pre><code><span class="token-keyword">extension</span> <span class="token-type">DeviceUseError</span>.<span class="token-type">Code</span> {
+    <span class="token-comment">/// The screen kept changing until the timeout.</span>
+    <span class="token-keyword">public static let</span> screenNotStable = <span class="token-type">Code</span>(<span class="token-string">"screenNotStable"</span>)
+}
+
+<span class="token-keyword">extension</span> <span class="token-type">InputSession</span> {
+    <span class="token-comment">/// Takes screenshots until the screen stays unchanged for `stableDuration`, and returns the last one.
+    ///
+    /// Each screenshot is compared with the first of the current still period. A pixel counts as changed
+    /// when a channel differs by more than 2 of 255 levels; the screen counts as unchanged while at most
+    /// 0.03% of the screenshot's pixels changed, so a blinking text cursor, the status bar clock and
+    /// rendering noise in translucent materials do not count. `region`, in the screenshot's pixels, limits
+    /// the comparison to that rectangle; the threshold stays a share of the whole screenshot.
+    ///
+    /// - Precondition: `stableDuration` is positive and `timeout` is at least `stableDuration`.
+    /// - Throws: ``DeviceUseError/Code/screenNotStable`` when the screen still changed after `timeout`,
+    ///   ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past the screenshot.</span>
+    <span class="token-keyword">public func</span> waitForStableScreen(
+        for stableDuration: <span class="token-type">Duration</span> = .seconds(<span class="token-number">1</span>),
+        timeout: <span class="token-type">Duration</span> = .seconds(<span class="token-number">10</span>),
+        in region: <span class="token-type">CGRect</span>? = <span class="token-keyword">nil</span>
+    ) <span class="token-keyword">async throws</span> -&gt; <span class="token-type">Screenshot</span>
+}
+
+<span class="token-comment">/// A screenshot decoded to 8-bit sRGB RGBA, for comparing two screenshots pixel by pixel.</span>
+<span class="token-keyword">package struct</span> <span class="token-type">ScreenshotPixels</span>: <span class="token-type">Sendable</span> {
+    <span class="token-keyword">package let</span> pixelWidth: <span class="token-type">Int</span>
+    <span class="token-keyword">package let</span> pixelHeight: <span class="token-type">Int</span>
+    <span class="token-comment">/// - Throws: ``DeviceUseError/Code/devicectlFailed`` when the PNG cannot be decoded.</span>
+    <span class="token-keyword">package init</span>(decoding screenshot: <span class="token-type">Screenshot</span>) <span class="token-keyword">throws</span>
+    <span class="token-comment">/// The pixels inside `region` (the whole screenshot when `nil`) whose channels differ from `other`'s by
+    /// more than `channelTolerance` levels. Both must have the same size.</span>
+    <span class="token-keyword">package func</span> difference(
+        from other: <span class="token-type">ScreenshotPixels</span>,
+        within region: <span class="token-type">CGRect</span>?,
+        channelTolerance: <span class="token-type">UInt8</span> = <span class="token-number">2</span>
+    ) -&gt; <span class="token-type">ScreenDifference</span>
+}
+
+<span class="token-keyword">package struct</span> <span class="token-type">ScreenDifference</span>: <span class="token-type">Sendable</span>, <span class="token-type">Equatable</span> {
+    <span class="token-keyword">package var</span> changedPixelCount: <span class="token-type">Int</span>
+    <span class="token-comment">/// The smallest rectangle holding every changed pixel; `nil` when none changed.</span>
+    <span class="token-keyword">package var</span> changedBounds: <span class="token-type">CGRect</span>?
+}
+
+<span class="token-keyword">extension</span> <span class="token-type">Screenshot</span> {
+    <span class="token-comment">/// The pixels inside `region`, a rectangle of whole pixels, as a PNG of their own. The bit depth and
+    /// color space are kept.
+    ///
+    /// - Throws: ``DeviceUseError/Code/locationOutOfBounds`` when `region` reaches past the screenshot.</span>
+    <span class="token-keyword">package func</span> cropped(to region: <span class="token-type">CGRect</span>) <span class="token-keyword">throws</span> -&gt; <span class="token-type">Screenshot</span>
+}</code></pre>
+      <ul>
+        <li>截图尺寸在静止期内变了（界面转向），算作变化：参考图换成新图，静止期重新开始。<code>region</code> 每次都按当前截图检查边界。</li>
+        <li>计时用会话的时钟（<code>startStopwatch()</code>），测试里换成 <code>ImmediateClock</code>。</li>
+      </ul>
+    </div>
+  </details>
+  <details>
+    <summary>命令行：用法、样例输出与 JSON</summary>
+    <div class="details-body">
+<pre><code>device-use screenshot &lt;path&gt; [--region &lt;x&gt;,&lt;y&gt;,&lt;width&gt;,&lt;height&gt;]
+device-use wait-for-stable-screen [--for &lt;seconds&gt;] [--timeout &lt;seconds&gt;]
+                                  [--region &lt;x&gt;,&lt;y&gt;,&lt;width&gt;,&lt;height&gt;] [--screenshot &lt;path&gt;]
+device-use run [&lt;script-file&gt; | -] [--screenshot-each &lt;folder&gt;] [--screenshot-on-failure &lt;path&gt;]</code></pre>
+<pre><code>$ device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device &lt;udid&gt;
+Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png on JH's Test iPhone. A pixel (x, y) in it is (x + 0, y + 992) on the screen.
+
+$ device-use wait-for-stable-screen --timeout 30 --device &lt;udid&gt; --screenshot /tmp/screen.png
+The screen held still for 1.00 seconds after 4.37 seconds on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
+
+$ device-use wait-for-stable-screen --timeout 5 --device &lt;udid&gt;
+Error: The screen of JH's Test iPhone kept changing for 5.00 seconds; the last change was inside pixels 120,640,588,340 (x, y, width, height). Pass --region to watch only the part that matters, or a longer --timeout.
+
+$ device-use run steps.txt --device &lt;udid&gt; --screenshot-each /tmp/trace
+line 1: Launched com.example.app (pid 812). Saved the step screenshot to /tmp/trace/line-1.png
+line 2: Tapped pixel (414.0, 1676.0). Saved the step screenshot to /tmp/trace/line-2.png
+Error: line 3: No text on the screen of JH's Test iPhone reads "完成". (2 of 3 steps ran.) Saved a screenshot taken after the failure to /tmp/trace/line-3-failed.png.</code></pre>
+      <p>JSON 新增的键（都是可选，没有时不出现）：</p>
+<pre><code>{"screenshot": {"path": "/tmp/bottom.png", "pixelWidth": 828, "pixelHeight": 800,
+                "region": {"x": 0, "y": 992, "width": 828, "height": 800}}}
+{"steps": [{"line": 2, "action": "tap", "detail": "…",
+            "stepScreenshot": {"path": "/tmp/trace/line-2.png", "pixelWidth": 828, "pixelHeight": 1792}}]}
+{"error": {"code": "textNotFound", "message": "…", "line": 3, "completedSteps": 2,
+           "failureScreenshot": {"path": "/tmp/trace/line-3-failed.png", "pixelWidth": 828, "pixelHeight": 1792}}}</code></pre>
+      <ul>
+        <li><code>--region</code> 的解析错误信息：<code>--region takes x,y,width,height in whole pixels, such as 0,992,828,800; width and height must be positive.</code></li>
+        <li><code>--timeout</code> 小于 <code>--for</code>：<code>--timeout (0.5) must be at least --for (1.0): the screen has to hold still that long.</code></li>
+        <li><code>--screenshot-each</code> 的文件夹不存在：<code>The folder /tmp/trace for --screenshot-each does not exist.</code></li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <details>
+    <summary>六条反馈各自卡在哪里</summary>
+    <div class="details-body">
+      <p>反馈来自 2026-12-16 的一次走查：JH's Test iPhone（iPhone 11，iOS 27.2.1），FormMaster Debug 包，用到 <code>install</code>、<code>launch</code>、<code>screenshot</code>、<code>tap</code>、<code>double-tap</code>、<code>long-press</code>、<code>drag --hold</code>、<code>swipe</code>、<code>type</code>、<code>paste</code>、<code>key</code> 与 <code>run</code>。逐条看：</p>
+      <ul>
+        <li><strong>等网络结果只能猜秒数。</strong>等 AI 回答时，结果里会出现什么字事先不知道，<code>wait-for-text</code> 用不上，只能写 <code>wait &lt;秒&gt;</code> 或加大 <code>--screenshot-delay</code>：猜短了截到加载中，猜长了白等。现有工具里没有「等画面不再变」的办法。</li>
+        <li><strong>看局部要自己裁图，还会裁错。</strong>skill 教的是 <code>sips -c &lt;高&gt; &lt;宽&gt; --cropOffset &lt;上&gt; &lt;左&gt;</code>（<code>SKILL.md:78-84</code>）。对方在 macOS 27.2 上复现了 sips 的边界问题：起点加高度正好等于图高时（<code>-c 800 828 --cropOffset 992 0</code>，992 + 800 = 1792），sips 不报错、输出整张图；差一个像素（991 或 799）就正常。agent 想省 token 只看一块，却拿回整张图。</li>
+        <li><strong><code>run</code> 中途界面变了，后面的步骤会接着错，事后也查不出是哪一步。</strong>走查中一个按钮从 ✓ 变成了返回键，脚本照坐标点下去，弹出「放弃编辑」。这一步本身没有失败，<code>run</code> 只报每步做了什么；要看当时的画面，只能事先在每行写 <code>--screenshot</code>。步骤真的失败时，也没有失败那一刻的截图。</li>
+        <li><strong>粘贴确认框每次都弹。</strong>对方加载的是 0.4.0 的 skill，写着确认框只在「第一次」出现；实际上六次 <code>paste</code> 次次都弹。0.9.0 的 <code>paste --allow-prompt</code> 已能自动点「允许粘贴」，但确认框弹出期间键盘会收起再升起，测跟随键盘的界面时，中间状态会被打乱。现行 skill 没写确认框每次都弹，也没写这个副作用，只用一句话提到可以在设置里关掉（<code>SKILL.md:211</code>）。</li>
+        <li><strong>拼音输入法下 <code>type</code> 打不出英文字母。</strong>字母进了候选（<code>SKILL.md:204</code>），对方只好全程改用 <code>paste</code>，也就躲不开上一条。</li>
+        <li><strong>插件版本落后。</strong>本机 Claude Code 的插件缓存只有 <code>device-use/0.4.0</code>（<code>~/.claude/plugins/installed_plugins.json</code>，安装于 2026-12-04）；marketplace 克隆停在改名那次提交，而仓库与 GitHub 上的插件早已是 0.9.0。第三方 marketplace 不会自动更新，README 也没写怎么更新。因为插件落后，对方不知道 0.9.0 已有的 <code>--allow-prompt</code>、<code>wait-for-text</code>、<code>find-text</code>，反馈里的一部分其实已经解决了。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details>
+    <summary>现状代码、截图耗时、两个小实验、sips 的边界问题、插件更新命令</summary>
+    <div class="details-body">
+      <h4>现状代码</h4>
+      <ul>
+        <li><code>Sources/DeviceUse/InputSession.swift:203</code> <code>screenshot()</code>：经 <code>devicectl device capture screenshot</code> 写临时文件再读回，返回 <code>Screenshot { pngRepresentation, pixelWidth, pixelHeight }</code>（<code>Sources/DeviceUse/Screenshot.swift</code>）。库里没有任何解码或比较像素的代码。</li>
+        <li><code>Sources/DeviceUse/InputSession.swift:304-343</code> <code>waitForText</code> / <code>waitForTextToDisappear</code>：经 <code>repeatUntilFound(timeout:)</code> 轮询，间隔 250 ms，至少读一次；超时抛 <code>textNotFound</code>。新的等待照这个形状写。</li>
+        <li><code>Sources/DeviceUse/DeviceUseError.swift</code>：<code>Code</code> 是带静态成员的 struct，文档写明「New kinds may be added」，加一个码不破坏调用方。</li>
+        <li><code>Sources/DeviceUseCommand/ScreenshotDestination.swift</code>：<code>ScreenshotDestination(validating:)</code> 在连接前检查文件夹；<code>ScreenshotRecord { path, pixelWidth, pixelHeight, landscape }</code> 是结果与 JSON 里的截图记录。</li>
+        <li><code>Sources/DeviceUseCommand/Script/ScriptRunner.swift</code>：逐步执行，带 <code>--screenshot</code> 的行在输入送达后截图；第一步失败即抛 <code>ScriptFailure { lineNumber, underlyingError, completedSteps }</code>。<code>Sources/DeviceUseCommand/CommandOutput.swift:91</code> 把它渲染成 <code>Error: line N: … (k of n steps ran.)</code>，JSON 失败信封已有可选键 <code>line</code>、<code>completedSteps</code>、<code>inputDelivered</code>。</li>
+        <li><code>Sources/DeviceUseCommand/Script/InputScript.swift</code> 的 <code>ScriptStepParser</code> 列出脚本能用的子命令；<code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code> 会核对 skill 与 README 列全了每个子命令、每个脚本步骤与每个错误码，插件两份清单版本一致，skill 写的最低版本不高于命令行版本。</li>
+      </ul>
+      <h4>截图</h4>
+      <ul>
+        <li><strong>截图耗时</strong>（2026-12-16，iPhone 11，只截图）：单条 <code>device-use screenshot</code> 1.27 秒；<code>run</code> 里连续五张共 3.73 秒，扣掉约 0.9 秒建连接，每张约 0.55 秒。画面没变时，连续六张 PNG 的 MD5 完全相同。</li>
+        <li><strong>截图是 16 位 sRGB PNG</strong>：<code>magick identify</code> → <code>828x1792 16-bit sRGB</code>。</li>
+      </ul>
+      <h4>小实验：Control-空格能否在拼音与英文之间切换</h4>
+      <p>做法：在 Safari 地址栏打 <code>abc</code>（拼音下进候选），<code>key escape</code> 清掉组字，<code>key space --modifiers control</code>，再打 <code>abc</code>；清空后再按一次 Control-空格，紧接着打 <code>ni</code>。结论：第一次切到 English (US)，屏幕中央弹出输入法列表（English (US)、简体拼音、表情符号），空格键角标由「拼」变「A」，<code>abc</code> 直接上屏；第二次切回简体拼音，紧接着打的 <code>ni</code> 进了候选，不用等列表消失。它在最近用过的两个输入法之间来回切，不是按列表轮流。<code>key escape</code> 能清掉未上屏的组字。证据：<code>device-use key space --modifiers control --device &lt;udid&gt; --screenshot …</code> → 截图里的列表与「A」角标；随后 <code>type abc</code> 的截图里地址栏是 <code>abc</code>、没有候选栏。实验后设备已切回拼音。</p>
+      <h4>小实验：哪些画面变化不该算「画面在变」</h4>
+      <p>做法：Safari 地址栏获得焦点、按右方向键取消选中，让光标闪烁，在 <code>run</code> 里连续截 8 张；另在主屏幕上跨一次整分钟截两张；用 <code>magick … -compose difference -composite</code> 统计逐像素差。结论：</p>
+      <ul>
+        <li>闪烁的光标：每次变化 4 × 44 像素，占全屏 0.0119%，色差很大（最多 185/255）。</li>
+        <li>状态栏时钟跳一位数字：18 × 25 像素，占 0.0131%。</li>
+        <li>毛玻璃区域的渲染噪声：一块 812 × 1035 的区域里有约 0.045% 的像素变化，但每个通道最多变 144/65535，不到 8 位里的一个色阶。</li>
+        <li>主屏幕跨整分钟：时钟与小组件一起变，占 0.144%，色差可达 239/255，这是真变化。</li>
+      </ul>
+      <p>所以判定要两道门槛：先忽略每个通道不超过 2/255 的色差（滤掉渲染噪声），再允许一小块变化（滤掉光标，门槛取 0.03%，是光标的 2.5 倍）。证据：<code>magick blink-4.png blink-5.png -compose difference -composite -threshold 0 -format "%@ %[fx:mean*100]" info:</code> → <code>4x44+414+1010 0.0118616</code>。实验在 <code>/tmp/spikes/stable-screen/</code>，与项目代码无关，没有建分支。</p>
+      <h4>其他</h4>
+      <ul>
+        <li><strong>sips 的边界问题</strong>（对方会话在 macOS 27.2 上复现）：<code>sips -c 800 828 --cropOffset 992 0</code> 与 <code>-c 300 828 --cropOffset 1492 0</code>（起点加高度都等于 1792）输出 828 × 1792 整张图、不报错；<code>--cropOffset 991</code> 或 <code>-c 799</code> 正常；超出 1 到 108 像素时反而按要求的高度输出。</li>
+        <li><strong>裁剪与解码的先例</strong>：ImageIO 的 <code>CGImageSourceCreateWithData</code> 解码 PNG，<code>CGImage.cropping(to:)</code> 取像素矩形，<code>CGImageDestinationCreateWithData</code> 写回 PNG；<code>Tests/DeviceUseTests/TextRecognitionTests.swift:238</code> 已用 <code>CGContext</code> 现画测试图，测试里造 PNG 有先例。</li>
+        <li><strong>插件更新命令</strong>：<code>claude plugin marketplace update [name]</code> 从源头更新 marketplace，<code>claude plugin update &lt;plugin&gt;</code> 把插件更新到最新版、重启后生效（<code>claude plugin --help</code>）；Codex 有 <code>codex plugin marketplace upgrade</code>（「Refresh configured Git marketplace snapshots」）。Codex 升级 marketplace 后已安装的插件会不会跟着更新，要在落地时实测【推测：要重新 <code>codex plugin add</code>】。</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性</h3>
+  <p>纯新增：库多一个公开方法、一个错误码；命令行多一个子命令、四个选项，JSON 只增可选键。现有调用点与脚本不变。</p>
+  <h3>下游影响</h3>
+  <p>本仓库的 <code>DeviceUseCommand</code> 与插件随同更新。没有已知的下游仓库依赖 <code>DeviceUse</code> 库。已安装插件的用户要更新插件才能读到新 skill，README 写明命令。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong>截图像素：解码、比较与裁剪</strong> —— 改动地图第 1、2、14、16 行
+      <ul>
+        <li>依赖：无</li>
+        <li>行为：<code>identicalScreenshotsHaveNoDifference</code>；<code>subLevelNoiseInSixteenBitPNGIsIgnored</code>；<code>changeBelowThresholdIsCounted</code>（门槛判定留给调用方，这里只数）；<code>differenceWithinRegionCountsOnlyThatRegion</code>；<code>changedBoundsCoverEveryChangedPixel</code>；<code>croppedScreenshotHasRegionSizeAndPixels</code>；<code>croppingPastTheEdgeThrowsLocationOutOfBounds</code>（含起点加高度正好等于图高、不越界的情形）</li>
+        <li>验收：只有单元测试 → <code>queued-build swift test --filter ScreenshotPixelsTests</code> 退出码 0</li>
+      </ul>
+    </li>
+    <li><strong><code>screenshot --region</code></strong> —— 第 5、6、7、18 行
+      <ul>
+        <li>依赖：步骤 1</li>
+        <li>行为：<code>regionIsParsedFromFourIntegers</code>；<code>malformedRegionIsAUsageError</code>；<code>screenshotWithRegionSavesTheCrop</code>；<code>regionOutputNamesTheOffset</code>；<code>regionAppearsInJSON</code>；<code>regionPastTheScreenshotFailsAndWritesNothing</code>；<code>scriptScreenshotStepTakesRegion</code></li>
+        <li>验收：真机 <code>device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device &lt;udid&gt;</code> → 退出码 0，<code>magick identify</code> 报 <code>828x800</code>；<code>--region 0,992,828,801</code> → 退出码 1、<code>locationOutOfBounds</code>；<code>--region 0,0,0,5</code> → 退出码 64</li>
+      </ul>
+    </li>
+    <li><strong>库：<code>waitForStableScreen</code> 与 <code>screenNotStable</code></strong> —— 第 3、4、15、17 行
+      <ul>
+        <li>依赖：步骤 1</li>
+        <li>行为：<code>stillScreenReturnsAfterStableDuration</code>；<code>changingThenStillScreenWaitsForTheStillPeriod</code>；<code>cursorSizedChangeDoesNotResetTheStillPeriod</code>；<code>slowFadeAccumulatesAgainstTheFirstStillScreenshot</code>；<code>keepsChangingThrowsScreenNotStableWithTheLastChange</code>；<code>regionIgnoresChangesOutsideIt</code>；<code>regionPastTheScreenshotThrowsLocationOutOfBounds</code>；<code>sizeChangeRestartsTheStillPeriod</code></li>
+        <li>验收：只有单元测试 → <code>queued-build swift test --filter InputSessionStableScreenTests</code> 退出码 0</li>
+      </ul>
+    </li>
+    <li><strong><code>wait-for-stable-screen</code> 子命令与脚本步骤</strong> —— 第 8、9、10、19 行
+      <ul>
+        <li>依赖：步骤 3</li>
+        <li>行为：<code>defaultsAreOneSecondAndTenSeconds</code>；<code>timeoutShorterThanForIsAUsageError</code>；<code>successSaysHowLongItHeldAndWaited</code>；<code>screenshotOptionSavesTheLastScreenshot</code>；<code>failureReportsScreenNotStable</code>；<code>worksAsAScriptStep</code></li>
+        <li>验收：真机主屏幕 <code>device-use wait-for-stable-screen --device &lt;udid&gt;</code> → 退出码 0，约 1.5–2.5 秒；Safari 地址栏光标闪烁时同一命令 → 退出码 0（光标不算变化）</li>
+      </ul>
+    </li>
+  </ol>
+  <div class="callout callout-warning">
+    <p class="callout-title">C1. 检查点：真机上等一个会变的画面 —— 依赖：步骤 2、4。要往真机发输入，实现时先征得用户同意。</p>
+    <p>验收：「时钟」App 秒表开始计时后 <code>wait-for-stable-screen --timeout 3</code> → 退出码 1、<code>screenNotStable</code>，说明里的范围框住秒表数字；同一画面 <code>--region</code> 避开数字 → 退出码 0；Safari <code>open-url</code> 一个网页后 <code>wait-for-stable-screen --timeout 20 --screenshot …</code> → 截图是加载完的页面</p>
+  </div>
+  <ol start="5">
+    <li><strong><code>run --screenshot-each</code> 与 <code>--screenshot-on-failure</code></strong> —— 第 7、11、12、13、20 行
+      <ul>
+        <li>依赖：无（与步骤 2–4 互不依赖，可并行）</li>
+        <li>行为：<code>missingEachFolderIsAUsageError</code>；<code>stepScreenshotsAreNamedByPaddedLineNumber</code>；<code>lineWithOwnScreenshotIsCopiedNotRetaken</code>；<code>inputStepsWaitHalfASecondBeforeTheStepScreenshot</code>；<code>readingStepsAreCapturedAtOnce</code>；<code>waitStepsHaveNoStepScreenshot</code>；<code>failureScreenshotGoesToItsPath</code>；<code>failureScreenshotFallsBackToTheEachFolder</code>；<code>failedFailureScreenshotKeepsTheOriginalCode</code>；<code>connectionFailureTakesNoScreenshot</code>；<code>stepScreenshotFailureCountsAsDeliveredInput</code></li>
+        <li>验收：真机四行脚本（<code>launch</code> 设置、<code>wait-for-text 通用</code>、<code>tap --text 通用</code>、<code>button home</code>）加 <code>--screenshot-each /tmp/trace</code> → 退出码 0，<code>/tmp/trace</code> 下有 <code>line-1.png</code> 到 <code>line-4.png</code>；把第二行换成 <code>wait-for-text 不存在 --timeout 0</code> 并加 <code>--json --screenshot-on-failure /tmp/failed.png</code> → 退出码 1，JSON 有 <code>failureScreenshot</code>，文件存在</li>
+      </ul>
+    </li>
+    <li><strong>文档、skill 与版本</strong> —— 第 9、21–27 行
+      <ul>
+        <li>依赖：步骤 2、4、5</li>
+        <li>行为：<code>AgentPluginTests</code> 全部通过（子命令、脚本步骤、错误码列全，版本一致）；skill 预检写 0.10.0；README 有插件更新步骤</li>
+        <li>验收：<code>queued-build swift test</code> 退出码 0；<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>claude-isolated plugin validate .claude-plugin/marketplace.json --strict</code> 通过；skill 里每条新命令对照 <code>device-use &lt;subcommand&gt; --help</code> 核过；「从其他 App 粘贴」的设置路径在真机上核对（只看不改，需用户同意）</li>
+      </ul>
+    </li>
+  </ol>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+  <p>实现后填写。</p>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>6 条，最近一条：插件过期只补文档</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-16</td><td>Created as Draft</td><td>起因是另一个 agent 会话用 device-use 0.9.0 走完 FormMaster 界面流程后的六条反馈；用户选定全部四项改进（等画面静止、截图截一块、脚本逐步截图、文档修补），并同意在测试机上试 Control-空格</td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>可选工序</td><td>用了带验收、做小实验；没用独立方案对比（轻量档，方向明确）</td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>拼音输入法只改文档</td><td>真机实验证实 Control-空格在最近两个输入法之间来回切；device-use 读不到当前输入法，自动切换可能切反，所以不改 <code>type</code></td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>判定画面静止用两道门槛</td><td>实验量到光标约 0.012%、时钟数字约 0.013%、毛玻璃噪声不到一个色阶；取色差大于 2/255、变化超过整屏 0.03% 才算变，门槛不开放成选项，避开动画用 <code>--region</code></td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>裁剪不进公开 API</td><td><code>Screenshot</code> 承诺像素即坐标，裁过的图不满足；裁剪留在包内</td></tr>
+          <tr><td class="numeric">2026-12-16</td><td>插件过期只补文档</td><td>仓库与 GitHub 上已是 0.9.0，落后的是本机 marketplace 克隆；用户自己跑更新命令，README 补更新步骤，skill 预检加过期提示</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
