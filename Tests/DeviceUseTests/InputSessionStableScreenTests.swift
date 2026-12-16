@@ -144,6 +144,25 @@ struct InputSessionStableScreenTests {
         #expect(clock.elapsed == .milliseconds(1250))
     }
 
+    @Test("when each screenshot takes 0.55 seconds, as on a device, a still screen meets a timeout equal to the still duration")
+    func slowScreenshotsStillMeetATimeoutEqualToTheStillDuration() async throws {
+        let clock = ImmediateClock()
+        let screenshots = RecordingDevicectl.capturingScreenshots([Self.blank])
+        let devicectl = DevicectlClient { arguments, standardInput in
+            if arguments.starts(with: ["device", "capture", "screenshot"]) {
+                clock.advance(by: .milliseconds(550))
+            }
+            return try await screenshots.client.runJSONCommand(arguments, standardInput)
+        }
+        let session = InputSession.recording(transport: RecordingInputTransport(clock: clock), clock: clock, devicectl: devicectl)
+
+        _ = try await session.waitForStableScreen(for: .seconds(1), timeout: .seconds(1))
+
+        // The still period starts when the first screenshot starts, as the timeout does, so the second
+        // screenshot, done at 1.1 seconds, ends it.
+        #expect(clock.elapsed == .milliseconds(1100))
+    }
+
     @Test("the screen is read even when the timeout equals the still duration")
     func timeoutEqualToStillDurationCanSucceed() async throws {
         let clock = ImmediateClock()

@@ -21,7 +21,7 @@ struct RunCommand: AsyncParsableCommand {
     @Option(
         name: .customLong("screenshot-each"),
         help: ArgumentHelp(
-            "Save a screenshot after every step but wait into this folder, as line-<N>.png: a copy of the step's own --screenshot, else taken 0.5 seconds after a step that sends input and at once after one that only reads the screen. A failing step leaves line-<N>-failed.png. The folder must exist.",
+            "Save a screenshot after every step but wait into this folder, as line-<N>.png: a copy of a full screenshot the step saved itself, else taken 0.5 seconds after a step that sends input and at once after one that only reads the screen. A failing step leaves line-<N>-failed.png. The folder must exist.",
             valueName: "folder"))
     var screenshotEachFolder: String?
 

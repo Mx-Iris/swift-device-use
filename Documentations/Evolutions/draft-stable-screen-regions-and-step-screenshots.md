@@ -55,7 +55,7 @@
 - **用法**：`device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x>,<y>,<width>,<height>] [--screenshot <path>]`。画面连续 `--for` 秒（默认 1）没有变化时返回；`--timeout` 秒（默认 10，从命令开始算）内等不到就失败。`--timeout` 小于 `--for` 是用法错误（不可能成功）。不发任何输入。
 - **怎么判定「没变」**：连续截图（真机上每张约 0.55 秒；两张之间至少隔 0.25 秒，截图更快时才会多等），每张都和「静止期的第一张」比，而不是和上一张比，这样缓慢的渐变也能累积成变化。比较时把两张图都转成 8 位 sRGB：某个像素任一通道差超过 2 个色阶，就算这个像素变了；变了的像素不超过整张截图像素数的 0.03%（iPhone 11 上约 445 个），就算画面没变。闪烁的光标（约 0.012%）、时钟跳一位数字（约 0.013%）、毛玻璃渲染噪声都不算变化；一行新文字、转圈的加载图标都算。门槛固定，不开放成选项。
 - **`--region`**：只比较这块区域里的像素，用来避开与结果无关、一直在动的东西（视频、跑马灯、计时器）。门槛仍按整张截图的像素数算，所以光标在区域里也不算变化。坐标是截图上的像素，横屏时就是横屏截图上的像素；区域超出截图时报 `locationOutOfBounds`。
-- **结果**：成功时说静止了多久、总共等了多久，例如 `The screen held still for 1.00 seconds after 4.37 seconds`。`--screenshot <path>` 把最后一张（已静止的那张）存下来，规则同 `find-text --screenshot`，省掉紧接着的一次截图。
+- **结果**：成功时说静止了多久、总共等了多久，例如 `The screen held still for 1.0 seconds after 4.37 seconds`。`--screenshot <path>` 把最后一张（已静止的那张）存下来，规则同 `find-text --screenshot`，省掉紧接着的一次截图。
 - **失败**：超时报新错误码 `screenNotStable`，退出码 1，说明里写最后一次变化覆盖的像素范围（写法与 `--region` 相同），提示只看要紧的区域或等更久。失败时不存截图。
 - **脚本**：可以作为 `run` 的一步，与 `wait-for-text` 一样，失败就让脚本停下。
 - **库**：`InputSession.waitForStableScreen(for:timeout:in:)`，返回最后一张 `Screenshot`；判定规则与命令行相同。
@@ -70,11 +70,11 @@
 ### 脚本逐步截图：`run --screenshot-each` 与 `--screenshot-on-failure`
 
 - **`--screenshot-each <folder>`**：文件夹必须已存在（用法错误，在连接前报出）。除 `wait` 以外的每一步结束后，在文件夹里留一张 `line-<N>.png`，N 是脚本行号，按最后一个步骤行号的位数补零（14 行的脚本写 `line-03.png`），方便按名字排序。已有的同名文件被覆盖。
-  - 那一行自己带了 `--screenshot` 的，把它存的那张复制过去，不再截第二次。
+  - 那一行自己存了整张截图的，把那张复制过去，不再截第二次：发输入的步骤带的 `--screenshot`，不带 `--region` 的 `screenshot`，带 `--screenshot` 的 `find-text` 与 `wait-for-stable-screen`。
   - 其余发输入的步骤，等 0.5 秒（同 `--screenshot-delay` 的默认值）再截；不发输入的步骤（`screenshot`、`find-text`、`wait-for-text`、`wait-for-stable-screen`）立刻截。
   - 代价：每步多约 0.55 秒截图，发输入的步骤再加 0.5 秒等待。
   - 结果：人读输出那一行后面多一句 `Saved the step screenshot to /tmp/trace/line-03.png`；JSON 的每个步骤多一个 `stepScreenshot` 记录。
-  - 逐步截图本身失败（截图或写文件出错）时，整份脚本按那一步失败处理：退出码 1，说明里写那一步的输入已送达，沿用 0007 的 `inputDelivered`，不计入 `completedSteps`。
+  - 逐步截图本身失败（截图或写文件出错）时，整份脚本按那一步失败处理：退出码 1，说明里写那一步已经做了什么（`…, but the screenshot failed: …`），不计入 `completedSteps`；那一步发过输入的，沿用 0007 的 `inputDelivered: true`，只读屏幕的步骤不带这个键。
 - **`--screenshot-on-failure <path>`**：某一步失败时，立刻截一张存到这个路径（规则同 `screenshot <path>`）。只给了 `--screenshot-each` 时，失败截图写进同一个文件夹，名为 `line-<N>-failed.png`；两个都给时只写 `--screenshot-on-failure` 的路径。
   - 失败信息末尾多一句 `Saved a screenshot taken after the failure to <path>.`，JSON 错误对象多一个 `failureScreenshot` 记录；失败截图本身也失败时改成一句 `The screenshot after the failure failed too: <原因>.`，不改原错误码与退出码。
   - 脚本还没连上设备就失败的（连接失败），不截图。
@@ -101,7 +101,7 @@
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
 | `Sources/DeviceUse/ScreenshotPixels.swift` · `ScreenshotPixels`、`ScreenDifference` | 新增 | `package`：把 PNG 解码成 8 位 sRGB RGBA；`difference(from:within:)` 统计变了的像素数与范围 | 判定画面静止的基础，命令行与库共用 | 1 |
-| `Sources/DeviceUse/Screenshot.swift` · `Screenshot` | 修改 | `package func cropped(to:)`：用 ImageIO 裁出像素矩形、写回 PNG，越界抛 `locationOutOfBounds` | `screenshot --region` 用；解码与 PNG 编码和比较放在同一层 | 1 |
+| `Sources/DeviceUse/ScreenshotPixels.swift` · `Screenshot` 的扩展 | 新增 | `package func cropped(to:)`：用 ImageIO 裁出像素矩形、写回 PNG；`checkContains(_:)` 越界抛 `locationOutOfBounds` | `screenshot --region` 用；解码与 PNG 编码和比较放在同一个文件 | 1 |
 | `Sources/DeviceUse/DeviceUseError.swift` · `DeviceUseError.Code` | 修改 | 加 `screenNotStable`；解码失败沿用 `devicectlFailed` | 等不到静止要有自己的码，agent 才能区分 | 3 |
 | `Sources/DeviceUse/InputSession.swift` · `InputSession` | 修改 | 加 `waitForStableScreen(for:timeout:in:)` 与两个门槛常量 | 库与命令行同一套判定 | 3 |
 | `Sources/DeviceUseCommand/Options.swift` · `PixelRegionArgument` | 新增 | `--region` 的解析：四个逗号分隔的非负整数，宽高大于 0 | `screenshot` 与 `wait-for-stable-screen` 共用 | 2 |
@@ -112,14 +112,18 @@
 | `Sources/DeviceUseCommand/Script/InputScript.swift` · `ScriptStepParser` | 修改 | 加 `WaitForStableScreenCommand` | 让它能作为脚本的一步 | 4 |
 | `Sources/DeviceUseCommand/Commands/RunCommand.swift` · `RunCommand` | 修改 | `--screenshot-each`、`--screenshot-on-failure`，连接前检查文件夹与路径 | 逐步截图与失败截图 | 5 |
 | `Sources/DeviceUseCommand/Script/ScriptRunner.swift` · `ScriptRunner`、`StepResult`、`ScriptFailure` | 修改 | 每步后存 `line-<N>.png`；失败时截图；`StepResult.stepScreenshot`、`ScriptFailure.failureScreenshot` | 同上 | 5 |
-| `Sources/DeviceUseCommand/CommandOutput.swift` · `CommandEnvelope.Failure`、`render(scriptFailure:…)` | 修改 | 失败信封加 `failureScreenshot`；人读失败信息加一句 | 同上 | 5 |
+| `Sources/DeviceUseCommand/InputStep.swift` · `InputStep`、`ScriptLineOutcome` | 修改 | 加 `performAsScriptLine(on:)`，默认只交回描述；`ScriptLineOutcome` 带上步骤自己存的整张截图 | 逐步截图要知道哪些步骤已经存了图，复制而不再截 | 5 |
+| `Sources/DeviceUseCommand/Commands/TextCommands.swift`、`WaitForStableScreenCommand.swift`、`ScreenshotCommand.swift` | 修改 | 实现 `performAsScriptLine(on:)`，交回 `--screenshot` 或 `screenshot` 存的图（带 `--region` 的不交） | 同上 | 5 |
+| `Sources/DeviceUseCommand/ScreenshotDestination.swift` · `ScreenshotAfterInputFailure` | 修改 | 加 `inputWasSent`，只读屏幕的步骤逐步截图失败时不报 `inputDelivered` | 这类步骤没发输入 | 5 |
+| `Sources/DeviceUseCommand/CommandOutput.swift` · `CommandEnvelope.Failure`、`render(scriptFailure:…)` | 修改 | 失败信封加 `failureScreenshot`；人读失败信息加一句；`inputDelivered` 看 `inputWasSent` | 同上 | 5 |
+| `Tests/TestingSupport/Clocks/ImmediateClock.swift` · `ImmediateClock` | 修改 | 加 `advance(by:)` | 模拟真机上每张截图要花的时间 | 3 |
 | `Tests/TestingSupport/Fixtures/ScreenshotImages.swift` | 新增 | 现画测试用 PNG（纯色底加若干矩形，可选 16 位） | 比较与裁剪要真图；不提交真机截图 | 1 |
 | `Tests/TestingSupport/Fakes/RecordingDevicectl.swift` | 修改 | 按顺序返回一串 PNG 的截图替身 | 等待静止要一串会变的截图 | 3 |
 | `Tests/DeviceUseTests/ScreenshotPixelsTests.swift` | 新增 | 两道门槛、区域、范围、裁剪与越界 | 回归 | 1 |
 | `Tests/DeviceUseTests/InputSessionStableScreenTests.swift` | 新增 | 静止、先变后静、一直在变、区域、慢渐变 | 回归 | 3 |
 | `Tests/DeviceUseCommandTests/ScreenshotCommandTests.swift` | 修改 | `--region` 的输出、JSON、越界、用法错误 | 回归 | 2 |
 | `Tests/DeviceUseCommandTests/WaitForStableScreenCommandTests.swift` | 新增 | 参数校验、输出、失败、脚本步骤 | 回归 | 4 |
-| `Tests/DeviceUseCommandTests/ScriptRunnerTests.swift`、`RunCommandTests.swift` | 修改 | 逐步截图的命名、复制、延迟，失败截图的路径与信封 | 回归 | 5 |
+| `Tests/DeviceUseCommandTests/RunCommandTests.swift` | 修改 | 逐步截图的命名、复制、延迟，失败截图的路径与信封 | 回归 | 5 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md` | 修改 | 新命令与选项、错误码、预检版本与过期提示、粘贴确认框、Control-空格、守卫写法、裁图改用 `--region` | 插件是 agent 读到的唯一说明 | 6 |
 | `AgentPlugins/device-use/skills/device-use-cli/references/troubleshooting.md` | 修改 | 拼音、裁图、`screenNotStable`、插件过期 | 同上 | 6 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | `version` 0.9.0 → 0.10.0 | skill 改了必须升版本，客户端才会更新 | 6 |
@@ -265,7 +269,7 @@ $ device-use screenshot /tmp/bottom.png --region 0,992,828,800 --device <udid>
 Saved the region 0,992,828,800 of the screenshot (828 × 800 pixels) to /tmp/bottom.png on JH's Test iPhone. A pixel (x, y) in it is (x + 0, y + 992) on the screen.
 
 $ device-use wait-for-stable-screen --timeout 30 --device <udid> --screenshot /tmp/screen.png
-The screen held still for 1.00 seconds after 4.37 seconds on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
+The screen held still for 1.0 seconds after 4.37 seconds on JH's Test iPhone. Saved the screenshot (828 × 1792 pixels) to /tmp/screen.png.
 
 $ device-use wait-for-stable-screen --timeout 5 --device <udid>
 Error: The screen of JH's Test iPhone kept changing for 5.0 seconds; the last change was inside pixels 120,640,588,340 (x, y, width, height). Watch only the region that matters, or wait longer.
@@ -317,7 +321,7 @@ JSON 新增的键（都是可选，没有时不出现）：
 
 3. **库：`waitForStableScreen` 与 `screenNotStable`**（已完成） —— 第 3、4、15、17 行
    - 依赖：步骤 1
-   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`
+   - 行为：`stillScreenReturnsAfterStableDuration`；`changingThenStillScreenWaitsForTheStillPeriod`；`cursorSizedChangeDoesNotResetTheStillPeriod`；`thresholdIsThreeTenThousandthsOfTheScreenshot`（80,000 像素里 24 个不算、25 个算）；`slowFadeAccumulatesAgainstTheFirstStillScreenshot`；`keepsChangingThrowsScreenNotStableWithTheLastChange`；`regionIgnoresChangesOutsideIt`；`regionPastTheScreenshotThrowsLocationOutOfBounds`；`sizeChangeRestartsTheStillPeriod`；`timeoutEqualToStillDurationCanSucceed`；`slowScreenshotsStillMeetATimeoutEqualToTheStillDuration`（每张截图 0.55 秒时，`--timeout` 等于 `--for` 也能成功）
    - 验收：只有单元测试 → `queued-build swift test --filter InputSessionStableScreenTests` 退出码 0
    - 证据：`queued-build swift test` → 退出码 0，`Suite "Waiting for a still screen" passed`（10 个测试）；skill 错误表同批加了 `screenNotStable` 一行，插件测试要求列全错误码
 
@@ -333,7 +337,7 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 
 5. **`run --screenshot-each` 与 `--screenshot-on-failure`**（已完成） —— 第 7、11、12、13、20 行
    - 依赖：无（与步骤 2–4 互不依赖，可并行）
-   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`
+   - 行为：`missingEachFolderIsAUsageError`；`stepScreenshotsAreNamedByPaddedLineNumber`；`lineWithOwnScreenshotIsCopiedNotRetaken`；`stepScreenshotTiming`（发输入的步骤等 0.5 秒、只读屏幕的立刻截、`wait` 不截）；`stepsThatSaveTheirOwnScreenshotAreCopied`（`screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot`）；`regionScreenshotStepIsNotCopied`；`stepScreenshotIsReported`；`failureScreenshotGoesToItsPath`；`failureScreenshotFallsBackToTheEachFolder`；`failedFailureScreenshotKeepsTheOriginalCode`；`connectionFailureTakesNoScreenshot`；`stepScreenshotFailureCountsAsDeliveredInput`；`readingStepScreenshotFailureDoesNotClaimDeliveredInput`
    - 验收：真机四行脚本（`launch` 设置、`wait-for-text 通用`、`tap --text 通用`、`button home`）加 `--screenshot-each /tmp/trace` → 退出码 0，`/tmp/trace` 下有 `line-1.png` 到 `line-4.png`；把第二行换成 `wait-for-text 不存在 --timeout 0` 并加 `--json --screenshot-on-failure /tmp/failed.png` → 退出码 1，JSON 有 `failureScreenshot`，文件存在
    - 证据：四行脚本退出码 0，每行末尾 `Saved the step screenshot to …/line-N.png`，`line-1.png` 到 `line-4.png` 都在，`line-3.png` 是「通用」页面；失败的脚本退出码 1，JSON `"code":"textNotFound","completedSteps":1,"failureScreenshot":{"path":"/tmp/device-use-acceptance/failed.png",…}`，文件存在
 
@@ -363,3 +367,6 @@ C1. **检查点：真机上等一个会变的画面**（已完成） —— 依�
 | 2026-12-16 | 门槛用整数比较 | `0.0003` 乘像素数会被浮点舍成少一个像素，24/80000 这种正好在门槛上的会判错 |
 | 2026-12-16 | 错误信息不提命令行选项 | `screenNotStable` 的说明出自库，写成“只看要紧的区域，或等更久”，由 skill 对应到 `--region` 与 `--timeout` |
 | 2026-12-16 | 插件更新写命令行命令 | skill 与 README 写 `claude plugin marketplace update` / `claude plugin update`（`claude plugin --help` 里核实过），不写没核实的斜杠命令；Codex 写 `codex plugin marketplace upgrade` 加重新 `add`，本机没装 Codex 版插件，没有实测 |
+| 2026-12-16 | 审查后：静止期从截图开始拍的时刻算起 | 原来从第一张拍完才算、超时却从命令开始算，真机上 `--timeout` 等于 `--for` 时静止的画面也必定失败；两者改用同一个起点 |
+| 2026-12-16 | 审查后：自己存了整张截图的步骤也复制 | `screenshot`（不带 `--region`）、`find-text --screenshot`、`wait-for-stable-screen --screenshot` 原来会被逐步截图再截一张，与提案“复制那一行自己存的图”不符；步骤协议加 `performAsScriptLine(on:)` 交回这张图 |
+| 2026-12-16 | 审查后：只读屏幕的步骤不报 `inputDelivered` | 这类步骤没发输入，逐步截图失败时只说步骤做了什么，不再声称输入已送达 |

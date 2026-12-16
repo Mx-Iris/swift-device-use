@@ -380,9 +380,12 @@ public actor InputSession {
         precondition(timeout >= stableDuration, "The timeout cannot be shorter than the time the screen has to hold still.")
         let elapsedTime = startStopwatch()
 
+        // A still period starts when the screenshot that begins it starts, the moment the timeout also counts
+        // from for the first one; a screenshot takes about 0.55 seconds on a device, so counting from its end
+        // would make a timeout equal to the still duration fail on a screen that never moved.
         var lastCaptureStarted = elapsedTime()
         var reference = try await stableScreenSample(in: region)
-        var stillSince = elapsedTime()
+        var stillSince = lastCaptureStarted
         var lastChange: CGRect?
         while true {
             let sinceLastCapture = elapsedTime() - lastCaptureStarted
@@ -396,7 +399,7 @@ public actor InputSession {
             let change = Self.change(from: reference, to: latest, in: region)
             if let change {
                 reference = latest
-                stillSince = now
+                stillSince = lastCaptureStarted
                 lastChange = change
             } else if now - stillSince >= stableDuration {
                 #log(.info, "The screen held still for \(String(describing: stableDuration), privacy: .public) after \(String(describing: now), privacy: .public)")

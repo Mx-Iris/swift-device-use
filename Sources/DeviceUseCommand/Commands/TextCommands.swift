@@ -43,6 +43,12 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
 
     /// Describes the lines found, each with where it is, for a script's result.
     func perform(on session: InputSession) async throws -> String {
+        try await performAsScriptLine(on: session).detail
+    }
+
+    /// Describes the lines found, and hands over the screenshot `--screenshot` saved, which
+    /// `run --screenshot-each` copies.
+    func performAsScriptLine(on session: InputSession) async throws -> ScriptLineOutcome {
         let reading = try await read(on: session)
         var detail = reading.summary
         if !reading.lines.isEmpty {
@@ -54,7 +60,7 @@ struct FindTextCommand: AsyncParsableCommand, InputStep {
         if let screenshotRecord = reading.screenshotRecord {
             detail += ". \(screenshotRecord.detail)"
         }
-        return detail
+        return ScriptLineOutcome(detail: detail, savedScreenshot: reading.screenshotRecord)
     }
 
     /// Lists the lines found one per row, before the summary, and in JSON as `texts`.

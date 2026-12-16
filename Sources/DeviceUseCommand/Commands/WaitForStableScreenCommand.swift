@@ -55,11 +55,16 @@ struct WaitForStableScreenCommand: AsyncParsableCommand, InputStep {
 
     /// Says how long the screen held still and how long the wait took, then what `--screenshot` saved.
     func perform(on session: InputSession) async throws -> String {
+        try await performAsScriptLine(on: session).detail
+    }
+
+    /// Hands over the still screenshot `--screenshot` saved, which `run --screenshot-each` copies.
+    func performAsScriptLine(on session: InputSession) async throws -> ScriptLineOutcome {
         let waited = try await wait(on: session)
         guard let screenshotRecord = waited.screenshotRecord else {
-            return waited.detail
+            return ScriptLineOutcome(detail: waited.detail)
         }
-        return "\(waited.detail). \(screenshotRecord.detail)"
+        return ScriptLineOutcome(detail: "\(waited.detail). \(screenshotRecord.detail)", savedScreenshot: screenshotRecord)
     }
 
     /// Reports the saved screenshot as `screenshot`, so it follows the description and appears in JSON.

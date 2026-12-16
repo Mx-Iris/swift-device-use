@@ -32,11 +32,17 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     /// the orientation, so it reads none. For a region, the description says how its pixels map to the
     /// screen.
     func perform(on session: InputSession) async throws -> String {
+        try await performAsScriptLine(on: session).detail
+    }
+
+    /// Hands over the screenshot it saved, which `run --screenshot-each` copies; a region is only part of the
+    /// screen, so it hands over none then.
+    func performAsScriptLine(on session: InputSession) async throws -> ScriptLineOutcome {
         let record = try await ScreenshotDestination(path: path).capture(from: session, region: region)
         guard let regionNote = record.regionNote else {
-            return record.detail
+            return ScriptLineOutcome(detail: record.detail, savedScreenshot: record)
         }
-        return "\(record.detail). \(regionNote.dropLast())"
+        return ScriptLineOutcome(detail: "\(record.detail). \(regionNote.dropLast())")
     }
 
     /// Saves the screenshot and reports the orientation the interface was in when the command started, and

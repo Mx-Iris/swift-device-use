@@ -85,11 +85,14 @@ struct ScriptRunner {
         case .input(let inputStep):
             // The interface may have turned since the session started, as after launching a landscape app, so
             // a step reading coordinates with `--orientation auto` reads the orientation afresh.
-            let detail = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
-                try await inputStep.perform(on: session)
+            let outcome = try await InputStepContext.$readsScreenOrientationFreshly.withValue(true) {
+                try await inputStep.performAsScriptLine(on: session)
             }
+            let detail = outcome.detail
             var result = StepResult(line: step.lineNumber, action: type(of: inputStep).actionName, detail: detail)
+            // Only steps that send input take --screenshot and --screenshot-delay.
             let screenshotAfterInput = inputStep.screenshotAfterInput
+            let sendsInput = screenshotAfterInput != nil
             if let screenshotRequest = screenshotAfterInput?.request {
                 result.screenshot = try await screenshotRequest.capture(
                     afterInputDescribedAs: detail, from: session, clock: clock)
@@ -98,18 +101,18 @@ struct ScriptRunner {
                 let destination = ScreenshotDestination(
                     path: Self.screenshotPath(in: stepScreenshotFolder, lineNumber: step.lineNumber, lastLineNumber: lastLineNumber))
                 do {
-                    if let ownScreenshot = result.screenshot {
+                    if let ownScreenshot = result.screenshot ?? outcome.savedScreenshot {
                         result.stepScreenshot = try destination.copy(of: ownScreenshot)
                     } else {
                         // A step that sent input gets the time an animation takes, as --screenshot does; a step
                         // that only read the screen is pictured as it left it.
-                        if screenshotAfterInput != nil {
+                        if sendsInput {
                             try await clock.sleep(for: ScreenshotAfterInputOptions.defaultDelay)
                         }
                         result.stepScreenshot = try await destination.capture(from: session)
                     }
                 } catch {
-                    throw ScreenshotAfterInputFailure(actionDetail: detail, underlyingError: error)
+                    throw ScreenshotAfterInputFailure(actionDetail: detail, underlyingError: error, inputWasSent: sendsInput)
                 }
             }
             return result

@@ -40,6 +40,14 @@ package final class ImmediateClock: Clock {
         currentOffset.withLock { $0 }
     }
 
+    /// Moves the clock's time forward by `duration`, as if work outside a sleep took that long, such as a
+    /// screenshot on a device.
+    package func advance(by duration: Duration) {
+        currentOffset.withLock { offset in
+            offset += duration
+        }
+    }
+
     package func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         try Task.checkCancellation()
         currentOffset.withLock { offset in

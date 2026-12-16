@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import Synchronization
 import Testing
 import DeviceUse
 import TestingSupport
@@ -397,8 +398,87 @@ struct RunCommandTests {
         #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-1.png")))
         #expect(!FileManager.default.fileExists(atPath: folder.path(of: "line-2.png")))
         #expect(FileManager.default.fileExists(atPath: folder.path(of: "line-3.png")))
-        // The screenshot step's own screenshot, then one after it for the folder, then one after key return.
-        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 3)
+        // One after key return, and the screenshot step's own, which the folder gets a copy of.
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 2)
+    }
+
+    @Test("a step that saved a screenshot of its own has it copied", arguments: [
+        "screenshot '<own>'",
+        "find-text --screenshot '<own>'",
+        "wait-for-stable-screen --screenshot '<own>'",
+    ])
+    func stepsThatSaveTheirOwnScreenshotAreCopied(line: String) async throws {
+        let folder = try TemporaryFolder()
+        let ownPath = folder.path(of: "own.png")
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let plainClock = ImmediateClock()
+        let plainTransport = RecordingInputTransport(clock: plainClock)
+        let screenshot = Screenshot.drawn()
+        let devicectl = RecordingDevicectl.capturingScreenshots([screenshot])
+        let plainDevicectl = RecordingDevicectl.capturingScreenshots([screenshot])
+        let script = line.replacingOccurrences(of: "<own>", with: ownPath)
+
+        #expect(try await execute(
+            script, transport: plainTransport, clock: plainClock, devicectl: plainDevicectl.client, recorded: RecordedStreams()) == nil)
+        #expect(try await execute(
+            script, arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)], transport: transport, clock: clock,
+            devicectl: devicectl.client, recorded: RecordedStreams()) == nil)
+
+        _ = plainTransport.takeEvents()
+        _ = transport.takeEvents()
+        let capture = ["device", "capture", "screenshot"]
+        #expect(devicectl.commandCount(startingWith: capture) == plainDevicectl.commandCount(startingWith: capture))
+        #expect(try Data(contentsOf: URL(filePath: folder.path(of: "line-1.png"))) == Data(contentsOf: URL(filePath: ownPath)))
+    }
+
+    @Test("a region screenshot step is pictured whole, not copied")
+    func regionScreenshotStepIsNotCopied() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = RecordingDevicectl.capturingScreenshots([Screenshot.drawn()])
+
+        #expect(try await execute(
+            "screenshot '\(folder.path(of: "part.png"))' --region 0,0,10,10",
+            arguments: ["--screenshot-each", folder.url.path(percentEncoded: false)], transport: transport, clock: clock,
+            devicectl: devicectl.client, recorded: RecordedStreams()) == nil)
+
+        _ = transport.takeEvents()
+        #expect(devicectl.commandCount(startingWith: ["device", "capture", "screenshot"]) == 2)
+    }
+
+    @Test("a step that only reads the screen does not claim delivered input when its step screenshot fails")
+    func readingStepScreenshotFailureDoesNotClaimDeliveredInput() async throws {
+        let folder = try TemporaryFolder()
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let json = RecordedStreams()
+        // find-text's own screenshot succeeds; the step screenshot after it fails.
+        let screenshots = RecordingDevicectl.capturingScreenshots([Screenshot.drawn()])
+        let captureCount = Mutex(0)
+        let devicectl = DevicectlClient { arguments, standardInput in
+            if arguments.starts(with: ["device", "capture", "screenshot"]) {
+                let count = captureCount.withLock { count in
+                    count += 1
+                    return count
+                }
+                if count > 1 {
+                    throw DeviceUseError(.devicectlFailed, "devicectl could not capture the screen.")
+                }
+            }
+            return try await screenshots.client.runJSONCommand(arguments, standardInput)
+        }
+
+        _ = try await execute(
+            "find-text", arguments: ["--screenshot-each", folder.url.path(percentEncoded: false), "--json"],
+            transport: transport, clock: clock, devicectl: devicectl, recorded: json)
+
+        _ = transport.takeEvents()
+        let failure = try errorObject(in: json)
+        #expect((failure["message"] as? String)?.hasPrefix("Found no text, but the screenshot failed: devicectl could not capture the screen.") == true)
+        #expect(failure["inputDelivered"] == nil)
+        #expect(failure["completedSteps"] as? Int == 0)
     }
 
     @Test("each step's line and JSON name the step screenshot")

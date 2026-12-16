@@ -24,6 +24,21 @@ protocol InputStep: ParsableCommand {
     /// Sends the step's input through `session` when it runs as a command on its own, and describes what it
     /// did. By default this is what ``perform(on:)`` returns; a step with more to tell overrides it.
     func report(on session: InputSession) async throws -> InputReport
+
+    /// Runs the step as a line of a script: what ``perform(on:)`` does, plus the full screenshot the step
+    /// saved of its own accord, which `run --screenshot-each` copies instead of taking another. By default a
+    /// step saves none; `screenshot` (without `--region`), `find-text --screenshot` and
+    /// `wait-for-stable-screen --screenshot` do.
+    func performAsScriptLine(on session: InputSession) async throws -> ScriptLineOutcome
+}
+
+/// What a step reports when it runs as a line of a script.
+struct ScriptLineOutcome: Equatable {
+    /// What the step did, as ``InputStep/perform(on:)`` describes it.
+    var detail: String
+    /// A full screenshot the step saved of its own accord after it acted; `nil` when it saved none. Not the
+    /// screenshot `--screenshot` takes after a step's input, which the runner takes itself.
+    var savedScreenshot: ScreenshotRecord? = nil
 }
 
 /// What the caller of a step tells it beyond the session, for the duration of the step.
@@ -68,6 +83,10 @@ extension InputStep {
 
     func report(on session: InputSession) async throws -> InputReport {
         InputReport(detail: try await perform(on: session))
+    }
+
+    func performAsScriptLine(on session: InputSession) async throws -> ScriptLineOutcome {
+        ScriptLineOutcome(detail: try await perform(on: session))
     }
 
     /// The name results report, the same as the subcommand's name.

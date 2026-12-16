@@ -163,11 +163,15 @@ extension ScreenshotRequest {
     }
 }
 
-/// A step whose input reached the device but whose screenshot after it failed. Results tell the caller the
-/// input was delivered, so it is not sent again.
+/// A step that ran, usually one whose input reached the device, but whose screenshot after it failed.
+/// Results tell the caller the step ran, and that its input was delivered when it sent any, so it is not
+/// sent again.
 struct ScreenshotAfterInputFailure: Error {
     /// What the step did, such as "Tapped pixel (509.0, 818.0)".
     var actionDetail: String
     /// Why the screenshot failed; its code is the code the failure reports.
     var underlyingError: any Error
+    /// Whether the step sent input to the device. A step that only read the screen, pictured for
+    /// `run --screenshot-each`, sent none, so its failure does not claim delivered input.
+    var inputWasSent = true
 }

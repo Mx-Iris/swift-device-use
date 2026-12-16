@@ -103,7 +103,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 `Screenshot` 的文档承诺“它的像素就是坐标”，裁过的图不再满足，所以 `Screenshot.cropped(to:)` 是 `package` 级，只给命令行的 `screenshot --region` 用；它用 ImageIO 的 `CGImage.cropping(to:)`，保留 16 位与色彩空间，不缩放。命令行的 JSON 把区域放在结果顶层的 `region` 键：`screenshot` 命令的结果本来就没有截图记录，加一份会让人读输出多一句重复的话。
 
 **逐步截图复用那一行自己的截图。**
-`ScriptRunner` 在每步之后存 `line-<N>.png`：那一行带了 `--screenshot` 就复制它存的文件，否则发输入的步骤（`screenshotAfterInput` 不为 `nil` 的那些）等 0.5 秒再截，只读屏幕的步骤立刻截。逐步截图失败包成 `ScreenshotAfterInputFailure`，沿用“输入已送达、不要重发”的说法。失败截图在 `run(_:)` 捕获到步骤错误之后立刻截，失败了只记下原因、附进说明，不改原错误码；会话没建起来时根本走不到这里，所以连接失败不截图。
+`ScriptRunner` 在每步之后存 `line-<N>.png`：那一行自己存了整张截图（`--screenshot`，或经 `performAsScriptLine(on:)` 交回的 `screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot` 存的图）就复制那个文件，否则发输入的步骤（`screenshotAfterInput` 不为 `nil` 的那些）等 0.5 秒再截，只读屏幕的步骤立刻截。逐步截图失败包成 `ScreenshotAfterInputFailure`，沿用“这一步已经做了、不要重发”的说法；`inputWasSent` 只对发输入的步骤为真，只读屏幕的步骤不报 `inputDelivered`。失败截图在 `run(_:)` 捕获到步骤错误之后立刻截，失败了只记下原因、附进说明，不改原错误码；会话没建起来时根本走不到这里，所以连接失败不截图。
 
 **日志不记屏幕上的文字与粘贴的内容。**
 识别与找字的日志只记行数、截图尺寸、耗时与位置，粘贴只记字符数与确认框、恢复的结果，不写识别出的文字和要粘贴的文字：屏幕与剪贴板上可能有用户的私人内容。

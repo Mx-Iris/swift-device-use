@@ -124,7 +124,7 @@ enum CommandOutput {
         if let screenshotFailure = error as? ScreenshotAfterInputFailure {
             var failure: CommandEnvelope<Payload>.Failure = failureFields(for: screenshotFailure.underlyingError)
             failure.message = "\(screenshotFailure.actionDetail), but the screenshot failed: \(failure.message)"
-            failure.inputDelivered = true
+            failure.inputDelivered = screenshotFailure.inputWasSent ? true : nil
             return failure
         }
         return if let inputError = error as? DeviceUseError {
