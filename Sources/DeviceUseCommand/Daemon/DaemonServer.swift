@@ -13,31 +13,50 @@ protocol DaemonRunHandling: Sendable {
 }
 
 /// The background process: listens on its socket and answers each connection's one request until it is
-/// stopped, then removes the files that are still its own.
+/// stopped or has been idle for ``idleTimeout``, then removes the files that are still its own.
 @Loggable(subsystem: loggingSubsystem)
 actor DaemonServer {
+    /// How long the background process waits after its last request before it exits by default.
+    static let defaultIdleTimeout: Duration = .seconds(600)
+
     private let files: DaemonFiles
     private let runHandler: any DaemonRunHandling
+    /// How long after the last request ended the process exits; `nil` keeps it running until stopped.
+    private let idleTimeout: Duration?
     private let startDate: Date
     private var lastRequestEndDate: Date?
+    private var lastActivity = ContinuousClock.now
     private var runningRequestCount = 0
     private var listener: DaemonListener?
     private var isStopping = false
 
-    init(files: DaemonFiles, runHandler: any DaemonRunHandling, startDate: Date = Date()) {
+    init(
+        files: DaemonFiles,
+        runHandler: any DaemonRunHandling,
+        idleTimeout: Duration? = DaemonServer.defaultIdleTimeout,
+        startDate: Date = Date()
+    ) {
         self.files = files
         self.runHandler = runHandler
+        self.idleTimeout = idleTimeout
         self.startDate = startDate
     }
 
-    /// Listens at the socket, writes the process identifier file and serves until ``stop()``. Requests
-    /// still running then are cancelled and awaited before it returns.
+    /// Listens at the socket, writes the process identifier file and serves until ``stop()`` or until it
+    /// has been idle for ``idleTimeout``. Requests still running then are cancelled and awaited before it
+    /// returns.
     func serve() async throws {
         let listener = try DaemonListener(socketURL: files.socketURL)
         self.listener = listener
+        lastActivity = .now
         try Data("\(getpid())\n".utf8).write(to: files.processIdentifierURL, options: .atomic)
         #log(.info, "Serving at \(self.files.socketURL.path(percentEncoded: false), privacy: .public)")
         await withDiscardingTaskGroup { group in
+            if let idleTimeout {
+                group.addTask {
+                    await self.stopWhenIdle(for: idleTimeout)
+                }
+            }
             for await channel in listener.connections {
                 group.addTask {
                     await self.handle(channel)
@@ -47,6 +66,26 @@ actor DaemonServer {
         }
         removeProcessIdentifierFileIfOwn()
         #log(.info, "Stopped")
+    }
+
+    /// Stops once no request has run for `idleTimeout`. A request that is running counts as activity until
+    /// it ends, however long it takes.
+    private func stopWhenIdle(for idleTimeout: Duration) async {
+        while !isStopping, !Task.isCancelled {
+            try? await Task.sleep(until: lastActivity + idleTimeout, clock: .continuous)
+            guard !Task.isCancelled else {
+                return
+            }
+            if runningRequestCount == 0, ContinuousClock.now >= lastActivity + idleTimeout {
+                #log(.info, "Idle for \(idleTimeout, privacy: .public); stopping")
+                stop()
+                return
+            }
+            if runningRequestCount > 0 {
+                // Look again once the running requests may have ended.
+                try? await Task.sleep(for: min(idleTimeout, .seconds(1)))
+            }
+        }
     }
 
     /// Stops accepting connections and ends ``serve()``. Calling it again does nothing.
@@ -105,6 +144,7 @@ actor DaemonServer {
             return
         }
         runningRequestCount += 1
+        lastActivity = .now
         let runHandler = runHandler
         // Whichever ends first, the command or the client's connection, cancels the other: a client that
         // goes away cancels its command, whose failure path lifts any finger it held down.
@@ -123,6 +163,7 @@ actor DaemonServer {
         }
         runningRequestCount -= 1
         lastRequestEndDate = Date()
+        lastActivity = .now
     }
 
     private func removeProcessIdentifierFileIfOwn() {

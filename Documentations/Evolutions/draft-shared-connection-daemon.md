@@ -326,11 +326,12 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 行为：`usageErrorsStayLocalWithExitStatus64`；`theFirstCommandStartsTheDaemonAndTheSecondReusesIt`；`twoClientsStartingAtOnceStartOneDaemon`；`anUnreachableDaemonIsReportedUnavailable`；`aConnectionLostAfterTheRequestReportsResultUnknownAndIsNotRetried`；`noDaemonEnvironmentVariableRunsInProcess`；`aDifferentExecutableGetsItsOwnDaemon`；`inputAndScreenCommandsUseTheDaemon`；`standardInputIsReadOnlyWhenTheCommandTakesIt`；`clientFailuresFollowJSON`
    - 验收：编出的 `device-use` 在没有设备时跑 `screenshot /tmp/x.png --device 不存在的名字` 两次 → 两次都 `deviceNotFound`、退出码 1，`/tmp/device-use-<uid>/` 里有一个常驻进程的 socket 与 pid 文件、pid 对应的进程在跑（`daemon status` 第 7 步才有）；`DEVICE_USE_NO_DAEMON=1` 时照样报错、常驻进程不变
    - 证据：两次退出码 1、`Error: No physical device matches "不存在的名字".`，耗时 0.29 秒（含拉起）与 0.22 秒；目录里一组 `.sock/.pid/.lock/.log`，`ps` 显示 `device-use daemon serve`；`DEVICE_USE_NO_DAEMON=1 … --json` 输出 `{"error":{"code":"deviceNotFound",…},"ok":false}`、退出码 1；全部测试 `241 tests in 22 suites passed`
-5. **生命周期：空闲退出、SIGTERM、残留文件** —— `DaemonServer` 的计时与信号、`DaemonServeCommand`
+5. **生命周期：空闲退出、SIGTERM、残留文件**（已完成） —— `DaemonServer` 的计时、`DaemonServeCommand` 的 `--idle-timeout` 与信号
    - 依赖：步骤 4
-   - 行为：`theDaemonExitsTenMinutesAfterTheLastRequestEnds`；`aRunningRequestKeepsTheDaemonAlive`；`sigtermCancelsTheRunningRequestAndExits`；`staleSocketAndProcessFilesAreClearedBeforeStarting`；`anExitingDaemonLeavesItsSuccessorsFilesAlone`
+   - 行为：`theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest`；`aRunningRequestKeepsTheDaemonAlive`；`noIdleTimeoutKeepsTheDaemonRunning`；`staleSocketAndProcessFilesAreClearedBeforeStarting`；`anExitingDaemonLeavesItsSuccessorsFilesAlone`；SIGTERM 与 SIGINT 经 `DaemonServer.stop()` 有序退出（停止时取消正在执行的请求，见第 2 步的 `stoppingCancelsARunningCommand`）
    - 验收：`daemon serve --idle-timeout 2` 起一个常驻进程，3 秒后 `daemon status` → 没有常驻进程，目录里没有它的文件
-   - 证据：（实现时填）
+   - 证据：0.5 秒时目录里有 `.pid`、`.sock`，3 秒时都没了、`pgrep` 找不到进程，`serve exit 0`；另拉起一个后 `kill -TERM` → 0.5 秒内退出，`.sock`、`.pid` 删除（`.lock`、`.log` 照设计保留）；全部测试 `246 tests in 23 suites passed`
+
 6. **连接失效与客户端断开** —— `InputServiceCheck`、`DevicectlClient.processIdentifier(ofExecutableNamed:ofDevice:)`、客户端断开时取消
    - 依赖：步骤 1、3
    - 行为：`aChangedInputServiceProcessReplacesTheSessionBeforeTheInputIsSent`；`theInputServiceIsRecheckedAtMostEveryThirtySeconds`；`aFailedInputServiceCheckDropsTheSession`；`requestsThatSendNoInputSkipTheCheck`；`aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger`

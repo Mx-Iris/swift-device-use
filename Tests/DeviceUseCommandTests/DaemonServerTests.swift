@@ -30,14 +30,22 @@ final class ScriptedRunHandler: DaemonRunHandling {
     let exitCode: Int32
     let devices: [String]
     let waitsUntilCancelled: Bool
+    let runsFor: Duration?
     private let recordedRequests = Mutex<[DaemonRunRequest]>([])
     private let cancellations = Mutex(0)
 
-    init(outputLines: [String] = [], exitCode: Int32 = 0, devices: [String] = [], waitsUntilCancelled: Bool = false) {
+    init(
+        outputLines: [String] = [],
+        exitCode: Int32 = 0,
+        devices: [String] = [],
+        waitsUntilCancelled: Bool = false,
+        runsFor: Duration? = nil
+    ) {
         self.outputLines = outputLines
         self.exitCode = exitCode
         self.devices = devices
         self.waitsUntilCancelled = waitsUntilCancelled
+        self.runsFor = runsFor
     }
 
     var requests: [DaemonRunRequest] {
@@ -59,6 +67,12 @@ final class ScriptedRunHandler: DaemonRunHandling {
             }
             cancellations.withLock { $0 += 1 }
         }
+        if let runsFor {
+            try? await Task.sleep(for: runsFor)
+            if Task.isCancelled {
+                cancellations.withLock { $0 += 1 }
+            }
+        }
         return exitCode
     }
 
@@ -73,8 +87,12 @@ struct RunningDaemonServer {
     let files: DaemonFiles
     let serving: Task<Void, any Error>
 
-    static func start(in folder: TemporaryDaemonFolder, handler: any DaemonRunHandling) async throws -> RunningDaemonServer {
-        let server = DaemonServer(files: folder.files, runHandler: handler)
+    static func start(
+        in folder: TemporaryDaemonFolder,
+        handler: any DaemonRunHandling,
+        idleTimeout: Duration? = DaemonServer.defaultIdleTimeout
+    ) async throws -> RunningDaemonServer {
+        let server = DaemonServer(files: folder.files, runHandler: handler, idleTimeout: idleTimeout)
         let serving = Task { try await server.serve() }
         let deadline = ContinuousClock.now + .seconds(5)
         while !FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)) {
@@ -100,6 +118,20 @@ struct RunningDaemonServer {
 
     func stopAndWait() async throws {
         await server.stop()
+        try await serving.value
+    }
+
+    /// Waits until the server returns on its own, failing the test after `limit`.
+    func waitUntilItStops(within limit: Duration) async throws {
+        let deadline = ContinuousClock.now + limit
+        while FileManager.default.fileExists(atPath: files.processIdentifierURL.path(percentEncoded: false)) {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("The server did not stop within \(limit)")
+                try await stopAndWait()
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
         try await serving.value
     }
 }
@@ -307,5 +339,85 @@ struct DaemonServerTests {
         try await running.stopAndWait()
 
         #expect(handler.cancellationCount == 1)
+    }
+}
+
+@Suite("Background process lifetime")
+struct DaemonLifetimeTests {
+    private func runRequest() -> DaemonRequest {
+        .run(DaemonRunRequest(arguments: ["tap", "1", "2"], workingDirectory: "/tmp", standardInput: nil, clientDigest: TemporaryDaemonFolder.testIdentity.digest))
+    }
+
+    @Test("the background process exits once its idle timeout has passed since the last request ended")
+    func theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(), idleTimeout: .milliseconds(300))
+        _ = try await running.events(answering: runRequest())
+        let requestEnded = ContinuousClock.now
+
+        try await running.waitUntilItStops(within: .seconds(5))
+
+        #expect(ContinuousClock.now - requestEnded >= .milliseconds(250))
+        #expect(!FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)))
+    }
+
+    @Test("a request that runs longer than the idle timeout keeps the background process alive until it ends")
+    func aRunningRequestKeepsTheDaemonAlive() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(exitCode: 0, runsFor: .milliseconds(700))
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler, idleTimeout: .milliseconds(200))
+
+        let events = try await running.events(answering: runRequest())
+
+        #expect(events == [.finished(exitCode: 0)])
+        #expect(handler.cancellationCount == 0)
+        try await running.waitUntilItStops(within: .seconds(5))
+    }
+
+    @Test("without an idle timeout the background process keeps running until it is stopped")
+    func noIdleTimeoutKeepsTheDaemonRunning() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(), idleTimeout: nil)
+
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+        try await running.stopAndWait()
+    }
+
+    @Test("a socket and process identifier file left by a background process that died are cleared before a new one starts")
+    func staleSocketAndProcessFilesAreClearedBeforeStarting() async throws {
+        let folder = try TemporaryDaemonFolder()
+        try Data("99999\n".utf8).write(to: folder.files.processIdentifierURL)
+        try Data().write(to: folder.files.socketURL)
+        let starter = InProcessDaemonStarter(handler: ScriptedRunHandler(exitCode: 0))
+        let client = DaemonClient(files: folder.files, startDaemon: starter.start)
+
+        let outcome = try await client.run(
+            DaemonRunRequest(arguments: ["tap", "1", "2"], workingDirectory: "/tmp", standardInput: nil, clientDigest: TemporaryDaemonFolder.testIdentity.digest),
+            streams: RecordedStreams().streams)
+
+        #expect(outcome == .finished(exitCode: 0))
+        #expect(starter.startCount == 1)
+        let processIdentifier = try String(contentsOf: folder.files.processIdentifierURL, encoding: .utf8)
+        #expect(processIdentifier.trimmingCharacters(in: .whitespacesAndNewlines) == "\(getpid())")
+        await starter.stopAll()
+    }
+
+    @Test("a background process that exits leaves the socket and process identifier file of its successor alone")
+    func anExitingDaemonLeavesItsSuccessorsFilesAlone() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(), idleTimeout: nil)
+        // A successor took over the same files: it bound the socket path again and wrote its own pid.
+        let successor = try DaemonListener(socketURL: folder.files.socketURL)
+        try Data("99999\n".utf8).write(to: folder.files.processIdentifierURL, options: .atomic)
+
+        try await running.stopAndWait()
+
+        #expect(FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+        #expect(try String(contentsOf: folder.files.processIdentifierURL, encoding: .utf8) == "99999\n")
+        successor.close()
+        #expect(!FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
     }
 }
