@@ -8,7 +8,7 @@ import Foundation
 struct DaemonRequestRunner: DaemonRunHandling {
     let sessionPool: DeviceSessionPool
 
-    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32 {
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> DaemonRunResult {
         let streams = OutputStreams(
             standardOutput: { line in emit(.output(stream: .standardOutput, line: line)) },
             standardError: { line in emit(.output(stream: .standardError, line: line)) })
@@ -28,22 +28,23 @@ struct DaemonRequestRunner: DaemonRunHandling {
         await sessionPool.deviceNames()
     }
 
-    /// Parses `arguments` and runs the command, returning its exit status. Parsing happens here again, in
-    /// the request's environment, so relative paths are checked against the client's working directory.
-    private func execute(_ arguments: [String], streams: OutputStreams) async -> Int32 {
+    /// Parses `arguments` and runs the command. Parsing happens here again, in the request's environment,
+    /// so relative paths are checked against the client's working directory.
+    private func execute(_ arguments: [String], streams: OutputStreams) async -> DaemonRunResult {
         let command: any ParsableCommand
         do {
             command = try DeviceUseCommandLine.parseAsRoot(arguments)
         } catch {
-            return report(error, to: streams)
+            return .finished(exitCode: report(error, to: streams))
         }
         let failureRecorder = CommandFailureRecorder()
+        let outcome: PooledCommandOutcome<Bool>
         do {
-            try await CommandEnvironment.$failureRecorder.withValue(failureRecorder) {
+            outcome = try await CommandEnvironment.$failureRecorder.withValue(failureRecorder) {
                 switch command {
                 case let runCommand as RunCommand:
                     let scriptText = try runCommand.readScriptText()
-                    try await sessionPool.withSession(
+                    return try await sessionPool.withSession(
                         device: runCommand.options.device,
                         configuration: runCommand.options.configuration,
                         sendsInput: true,
@@ -51,9 +52,10 @@ struct DaemonRequestRunner: DaemonRunHandling {
                     ) { startSession in
                         try await runCommand.execute(
                             scriptText: scriptText, startSession: startSession, clock: ContinuousClock(), streams: streams)
+                        return true
                     }
                 case let step as any InputStep:
-                    try await sessionPool.withSession(
+                    return try await sessionPool.withSession(
                         device: step.options.device,
                         configuration: step.options.configuration,
                         // Only screenshot, find-text, wait-for-text and wait-for-stable-screen have no
@@ -62,14 +64,23 @@ struct DaemonRequestRunner: DaemonRunHandling {
                         failureRecorder: failureRecorder
                     ) { startSession in
                         try await performInput(step, to: streams, startSession: startSession)
+                        return true
                     }
                 default:
                     throw ValidationError("device-use \(arguments.first ?? "") does not run in the background process.")
                 }
             }
-            return ExitCode.success.rawValue
         } catch {
-            return report(error, to: streams)
+            let exitCode = report(error, to: streams)
+            let connectionLost = failureRecorder.codes.contains(where: DeviceSessionPool.connectionLossCodes.contains)
+            return connectionLost ? .finishedNeedingRestart(exitCode: exitCode) : .finished(exitCode: exitCode)
+        }
+        switch outcome {
+        case .ran(_, let connectionLost):
+            let exitCode = ExitCode.success.rawValue
+            return connectionLost ? .finishedNeedingRestart(exitCode: exitCode) : .finished(exitCode: exitCode)
+        case .connectionStale(let reason):
+            return .declinedNeedingRestart(reason: reason)
         }
     }
 

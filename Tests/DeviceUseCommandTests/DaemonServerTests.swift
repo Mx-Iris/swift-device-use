@@ -30,6 +30,8 @@ final class ScriptedRunHandler: DaemonRunHandling {
     let exitCode: Int32
     let devices: [String]
     let waitsUntilCancelled: Bool
+    /// What the command reports besides its exit status: `nil` for an ordinary finish.
+    let restartResult: DaemonRunResult?
     private let gate: AsyncStream<Void>?
     private let gateOpener: AsyncStream<Void>.Continuation?
     private let started: AsyncStream<Void>
@@ -44,12 +46,14 @@ final class ScriptedRunHandler: DaemonRunHandling {
         exitCode: Int32 = 0,
         devices: [String] = [],
         waitsUntilCancelled: Bool = false,
-        waitsForGate: Bool = false
+        waitsForGate: Bool = false,
+        restartResult: DaemonRunResult? = nil
     ) {
         self.outputLines = outputLines
         self.exitCode = exitCode
         self.devices = devices
         self.waitsUntilCancelled = waitsUntilCancelled
+        self.restartResult = restartResult
         if waitsForGate {
             let (gate, gateOpener) = AsyncStream.makeStream(of: Void.self)
             self.gate = gate
@@ -81,7 +85,7 @@ final class ScriptedRunHandler: DaemonRunHandling {
         cancellations.withLock { $0 }
     }
 
-    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32 {
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> DaemonRunResult {
         recordedRequests.withLock { $0.append(request) }
         startedSignal.yield()
         for line in outputLines {
@@ -99,7 +103,7 @@ final class ScriptedRunHandler: DaemonRunHandling {
                 cancellations.withLock { $0 += 1 }
             }
         }
-        return exitCode
+        return restartResult ?? .finished(exitCode: exitCode)
     }
 
     func deviceNames() async -> [String] {
@@ -355,6 +359,30 @@ struct DaemonServerTests {
         }
         #expect(handler.cancellationCount == 1)
         try await running.stopAndWait()
+    }
+
+    @Test("a command that lost a device connection is answered, then the server stops so a fresh process takes over")
+    func aCommandThatLostTheConnectionIsAnsweredThenTheServerStops() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: ScriptedRunHandler(outputLines: ["Error: lost"], restartResult: .finishedNeedingRestart(exitCode: 1)))
+
+        let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
+
+        #expect(events == [.output(stream: .standardOutput, line: "Error: lost"), .finished(exitCode: 1)])
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
+    @Test("a command declined because a connection went stale is rejected, so its client runs it, and the server stops")
+    func aDeclinedCommandIsRejectedThenTheServerStops() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: ScriptedRunHandler(restartResult: .declinedNeedingRestart(reason: "dtuhidd restarted")))
+
+        let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
+
+        #expect(events == [.rejected(reason: "dtuhidd restarted")])
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
     }
 
     @Test("stopping cancels a command that is still running before the server returns")

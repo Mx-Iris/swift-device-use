@@ -3,8 +3,24 @@ import Foundation
 import FoundationToolbox
 import Synchronization
 
+/// What became of a request that used the pool.
+enum PooledCommandOutcome<Result>: Sendable where Result: Sendable {
+    /// The command ran. `connectionLost` when it failed in a way that leaves the device connection
+    /// untrustworthy, so the background process must restart.
+    case ran(Result, connectionLost: Bool)
+    /// The command did not run, because the device's connection in this process went stale; the reason
+    /// says why. The background process must restart.
+    case connectionStale(reason: String)
+}
+
 /// The background process's sessions: one per device and session configuration, used by one request at a
 /// time, kept between requests so the device's remote HID service does not get a new session per command.
+///
+/// A connection that goes bad is never replaced here: CoreDevice caches each capability's implementation
+/// in the process for good, so a new `InputSession` in the same process would get the same dead connection
+/// back (seen on a device: after `dtuhidd` restarted, a new session in the process logged "Returning cached
+/// implementation" and its touches were dropped). Instead the slot is marked stale and the process
+/// restarts, see ``DaemonRunResult``.
 @Loggable(subsystem: loggingSubsystem)
 actor DeviceSessionPool {
     /// Finds the device a `--device` argument names (`nil`: the only connected one), as
@@ -13,8 +29,7 @@ actor DeviceSessionPool {
     /// Starts a session with a device already found.
     typealias SessionStart = @Sendable (_ device: DeviceDescription, _ configuration: InputSession.Configuration) async throws -> InputSession
 
-    /// The failures after which a session's connection cannot be trusted, so it is dropped and the next
-    /// request starts a new one.
+    /// The failures after which a device connection cannot be trusted any more.
     static let connectionLossCodes: Set<DeviceUseError.Code> = [.coreDeviceFailed, .deviceNotConnected, .inputUnavailable]
 
     private struct SlotKey: Hashable {
@@ -54,39 +69,48 @@ actor DeviceSessionPool {
             inputServiceCheck: .live)
     }
 
-    /// Runs `body` with a way to get the session for `deviceArgument`, for commands that call it when they
-    /// start, so a failure to find the device or to connect is reported like any other.
+    /// Runs `body` with a way to get the session for `deviceArgument`, which the command calls when it
+    /// starts, so a failure to connect is reported like any other.
     ///
-    /// Getting the session waits until the requests before it on the same device are done, and starts the
-    /// session when there is none. For a command that `sendsInput`, a session whose device's remote HID
-    /// service has restarted since is replaced first (see ``InputServiceCheck``). When `body` ends, the
-    /// device is free for the next request; a session whose command failed with one of
-    /// ``connectionLossCodes`` (recorded in `failureRecorder`) is dropped.
-    nonisolated func withSession<Result>(
+    /// The request waits until the requests before it on the same device are done. Then, for a command
+    /// that `sendsInput`, the device's connection is checked first (see ``InputServiceCheck``); a stale
+    /// one returns ``PooledCommandOutcome/connectionStale(reason:)`` without running `body`. A device that
+    /// cannot be found is left to the command to report: getting the session throws that error.
+    nonisolated func withSession<Result: Sendable>(
         device deviceArgument: String?,
         configuration: InputSession.Configuration,
         sendsInput: Bool,
         failureRecorder: CommandFailureRecorder,
         _ body: (_ startSession: @escaping @Sendable () async throws -> InputSession) async throws -> Result
-    ) async throws -> Result {
-        let turn = SessionTurn()
-        let provideSession: @Sendable () async throws -> InputSession = {
-            let device = try await self.device(named: deviceArgument)
-            let slot = await self.slot(for: device, configuration: configuration)
-            await slot.waitForTurn()
-            turn.hold(slot)
-            return try await slot.session(
-                checking: sendsInput ? self.inputServiceCheck : nil,
-                startingWith: { try await self.startSession(device, configuration) })
-        }
+    ) async throws -> PooledCommandOutcome<Result> {
+        let device: DeviceDescription
         do {
-            let result = try await body(provideSession)
-            await finish(turn, failureRecorder: failureRecorder)
-            return result
+            device = try await self.device(named: deviceArgument)
         } catch {
-            await finish(turn, failureRecorder: failureRecorder)
+            let resolutionError = error
+            return .ran(try await body { throw resolutionError }, connectionLost: false)
+        }
+        let slot = await self.slot(for: device, configuration: configuration)
+        await slot.waitForTurn()
+        if let reason = await slot.staleReason(checking: sendsInput ? inputServiceCheck : nil) {
+            await slot.endTurn()
+            return .connectionStale(reason: reason)
+        }
+        let check = sendsInput ? inputServiceCheck : nil
+        let provideSession: @Sendable () async throws -> InputSession = {
+            try await slot.session(recordingInputServiceWith: check) {
+                try await self.startSession(device, configuration)
+            }
+        }
+        let result: Result
+        do {
+            result = try await body(provideSession)
+        } catch {
+            await finish(slot, failureRecorder: failureRecorder)
             throw error
         }
+        let connectionLost = await finish(slot, failureRecorder: failureRecorder)
+        return .ran(result, connectionLost: connectionLost)
     }
 
     /// The names of the devices with a session open now.
@@ -124,17 +148,17 @@ actor DeviceSessionPool {
         return slot
     }
 
-    private func finish(_ turn: SessionTurn, failureRecorder: CommandFailureRecorder) async {
-        guard let slot = turn.release() else {
-            return
-        }
-        if failureRecorder.codes.contains(where: Self.connectionLossCodes.contains) {
-            #log(.info, "Dropping the session with \(slot.device.name, privacy: .public) after a connection failure")
-            await slot.dropSession()
-            let identifier = slot.device.coreDeviceIdentifier
-            devicesByArgument = devicesByArgument.filter { _, device in device.coreDeviceIdentifier != identifier }
+    /// Frees the device for the next request, after marking it stale when the command lost the connection.
+    /// Returns whether it did.
+    @discardableResult
+    private func finish(_ slot: DeviceSessionSlot, failureRecorder: CommandFailureRecorder) async -> Bool {
+        let connectionLost = failureRecorder.codes.contains(where: Self.connectionLossCodes.contains)
+        if connectionLost {
+            #log(.info, "The connection to \(slot.device.name, privacy: .public) was lost; this process will restart")
+            await slot.markStale(reason: "The connection to \(slot.device.name) was lost; device-use starts a new background process.")
         }
         await slot.endTurn()
+        return connectionLost
     }
 }
 
@@ -143,7 +167,7 @@ actor DeviceSessionPool {
 /// CoreDevice does not report it: a session whose `dtuhidd` exited goes on accepting input and every touch
 /// is dropped without an error. So the pool reads `dtuhidd`'s process identifier when a session starts and,
 /// before a command that sends input, again once ``recheckInterval`` has passed since the last reading; a
-/// different one, or a reading that fails, replaces the session.
+/// different one, or a reading that fails, marks the connection stale.
 struct InputServiceCheck: Sendable {
     /// Reads `dtuhidd`'s process identifier on a device; `nil` when it is not running.
     var processIdentifier: @Sendable (_ coreDeviceIdentifier: String) async throws -> Int32?
@@ -161,6 +185,8 @@ struct InputServiceCheck: Sendable {
 actor DeviceSessionSlot {
     nonisolated let device: DeviceDescription
     private var session: InputSession?
+    /// Why the session's connection cannot be used any more; `nil` while it can.
+    private var stale: String?
     /// `dtuhidd`'s process identifier when the session was last known good; `nil` when not known yet, as
     /// when it was not running before the session's first input started it.
     private var inputServiceProcessIdentifier: Int32?
@@ -198,35 +224,41 @@ actor DeviceSessionSlot {
         }
     }
 
-    /// The open session, or a new one from `start` when there is none or, with `inputServiceCheck`, when the
-    /// device's remote HID service has restarted since the session last used it.
+    /// Why the open session's connection cannot be used, after checking `dtuhidd` with
+    /// `inputServiceCheck` when a reading is due; `nil` when it can, or when there is no session yet.
+    func staleReason(checking inputServiceCheck: InputServiceCheck?) async -> String? {
+        if let stale {
+            return stale
+        }
+        guard session != nil, let inputServiceCheck, isCheckDue(inputServiceCheck) else {
+            return nil
+        }
+        lastInputServiceCheck = .now
+        do {
+            let current = try await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
+            if let known = inputServiceProcessIdentifier, current != known {
+                markStale(reason: "The remote input service on \(device.name) restarted (dtuhidd \(known) → \(current.map(String.init) ?? "not running")); device-use starts a new background process.")
+                return stale
+            }
+            inputServiceProcessIdentifier = current
+            return nil
+        } catch {
+            markStale(reason: "Could not check the remote input service on \(device.name); device-use starts a new background process.")
+            return stale
+        }
+    }
+
+    /// The open session, or a new one from `start`; a new session records `dtuhidd`'s process identifier
+    /// with `inputServiceCheck` as the one it is good for.
     func session(
-        checking inputServiceCheck: InputServiceCheck?,
+        recordingInputServiceWith inputServiceCheck: InputServiceCheck?,
         startingWith start: @Sendable () async throws -> InputSession
     ) async throws -> InputSession {
-        if let session, let inputServiceCheck, isCheckDue(inputServiceCheck) {
-            lastInputServiceCheck = .now
-            do {
-                let current = try await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
-                if let known = inputServiceProcessIdentifier, current != known {
-                    #log(.info, "dtuhidd on \(self.device.name, privacy: .public) changed from \(known) to \(current.map(String.init) ?? "none", privacy: .public); starting a new session")
-                    dropSession()
-                    let started = try await startNewSession(with: start)
-                    inputServiceProcessIdentifier = current
-                    return started
-                }
-                inputServiceProcessIdentifier = current
-                return session
-            } catch {
-                #log(.info, "Could not read dtuhidd on \(self.device.name, privacy: .public); starting a new session")
-                dropSession()
-                return try await startNewSession(with: start)
-            }
-        }
         if let session {
             return session
         }
-        let started = try await startNewSession(with: start)
+        let started = try await start()
+        session = started
         if let inputServiceCheck {
             lastInputServiceCheck = .now
             inputServiceProcessIdentifier = try? await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
@@ -234,16 +266,12 @@ actor DeviceSessionSlot {
         return started
     }
 
-    func dropSession() {
-        session = nil
-        inputServiceProcessIdentifier = nil
-        lastInputServiceCheck = nil
-    }
-
-    private func startNewSession(with start: @Sendable () async throws -> InputSession) async throws -> InputSession {
-        let started = try await start()
-        session = started
-        return started
+    func markStale(reason: String) {
+        guard stale == nil else {
+            return
+        }
+        #log(.info, "\(reason, privacy: .public)")
+        stale = reason
     }
 
     private func isCheckDue(_ inputServiceCheck: InputServiceCheck) -> Bool {
@@ -251,22 +279,5 @@ actor DeviceSessionSlot {
             return true
         }
         return ContinuousClock.now - lastInputServiceCheck >= inputServiceCheck.recheckInterval
-    }
-}
-
-/// The slot a request is holding, if it got that far.
-final class SessionTurn: Sendable {
-    private let heldSlot = Synchronization.Mutex<DeviceSessionSlot?>(nil)
-
-    func hold(_ slot: DeviceSessionSlot) {
-        heldSlot.withLock { $0 = slot }
-    }
-
-    /// The held slot, no longer held.
-    func release() -> DeviceSessionSlot? {
-        heldSlot.withLock { slot in
-            defer { slot = nil }
-            return slot
-        }
     }
 }

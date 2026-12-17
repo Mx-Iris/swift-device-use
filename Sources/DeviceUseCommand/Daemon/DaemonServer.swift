@@ -2,11 +2,24 @@ import Darwin
 import Foundation
 import FoundationToolbox
 
+/// What became of a command line the background process was asked to run.
+enum DaemonRunResult: Equatable, Sendable {
+    /// The command ran and ended with this exit status.
+    case finished(exitCode: Int32)
+    /// The command ran and ended with this exit status, but a device connection of this process can no
+    /// longer be trusted. CoreDevice keeps one connection per capability for the life of a process, so the
+    /// process exits after answering and the next command starts a fresh one.
+    case finishedNeedingRestart(exitCode: Int32)
+    /// The command did not run, because a device connection of this process went stale: its client runs
+    /// it in its own process, and this process exits.
+    case declinedNeedingRestart(reason: String)
+}
+
 /// Runs the command lines the background process receives.
 protocol DaemonRunHandling: Sendable {
-    /// Runs `request`, sending each output line through `emit`, and returns the command's exit status.
-    /// Runs on a task that is cancelled when the client goes away or the background process stops.
-    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32
+    /// Runs `request`, sending each output line through `emit`, and says how it ended. Runs on a task that
+    /// is cancelled when the client goes away or the background process stops.
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> DaemonRunResult
 
     /// The names of the devices it holds a session with, for `device-use daemon status`.
     func deviceNames() async -> [String]
@@ -39,6 +52,8 @@ actor DaemonServer {
         case requested
         /// Nobody connected for the idle timeout: connections that arrive meanwhile are still answered.
         case idle
+        /// A device connection went stale: other open connections are still answered, new requests rejected.
+        case restarting
     }
 
     private let files: DaemonFiles
@@ -69,9 +84,9 @@ actor DaemonServer {
     }
 
     /// Listens at the socket, writes the process identifier file and serves until ``stop()`` or until it
-    /// has been idle for its idle timeout. After ``stop()``, running commands are cancelled and awaited;
-    /// after an idle timeout, a connection that arrived meanwhile is still answered (its request is
-    /// rejected, so its client runs the command itself) for up to five seconds.
+    /// has been idle for its idle timeout or a command found a device connection stale. After ``stop()``,
+    /// running commands are cancelled and awaited; otherwise the connections still open are answered (a
+    /// request that arrives now is rejected, so its client runs the command itself) for up to five seconds.
     func serve() async throws {
         let listener = try DaemonListener(socketURL: files.socketURL)
         self.listener = listener
@@ -89,7 +104,7 @@ actor DaemonServer {
                     await self.handle(channel)
                 }
             }
-            if stopReason == .idle {
+            if stopReason != .requested {
                 await waitForOpenConnections(upTo: .seconds(5))
             }
             group.cancelAll()
@@ -202,21 +217,36 @@ actor DaemonServer {
         let runHandler = runHandler
         // Whichever ends first, the command or the client's connection, cancels the other: a client that
         // goes away cancels its command, whose failure path lifts any finger it held down.
-        await withTaskGroup(of: Void.self) { group in
+        let result = await withTaskGroup(of: DaemonRunResult?.self) { group in
             group.addTask {
-                let exitCode = await runHandler.run(request) { event in
+                let result = await runHandler.run(request) { event in
                     try? channel.write(event)
                 }
-                try? channel.write(DaemonEvent.finished(exitCode: exitCode))
+                switch result {
+                case .finished(let exitCode), .finishedNeedingRestart(let exitCode):
+                    try? channel.write(DaemonEvent.finished(exitCode: exitCode))
+                case .declinedNeedingRestart(let reason):
+                    try? channel.write(DaemonEvent.rejected(reason: reason))
+                }
+                return result
             }
             group.addTask {
                 await channel.waitUntilClosed()
+                return nil
             }
-            await group.next()
+            let first = await group.next() ?? nil
             group.cancelAll()
+            return first
         }
         runningRequestCount -= 1
         lastRequestEndDate = Date()
+        switch result {
+        case .finishedNeedingRestart?, .declinedNeedingRestart?:
+            #log(.info, "A device connection went stale; exiting so the next command starts afresh")
+            stop(because: .restarting)
+        case .finished?, nil:
+            break
+        }
     }
 
     private func removeProcessIdentifierFileIfOwn() {

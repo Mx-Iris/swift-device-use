@@ -39,6 +39,7 @@
 - **小实验：持有连接时 `dtuhidd` 退出会怎样** —— 做法：`tap` → `button home` → `wait 40`，第 15 秒用 `devicectl device process signal --signal SIGTERM` 结束 `dtuhidd`，再 `tap` → `button home`。结论：第二次 `tap` 报成功、退出码 0，截图仍是主屏幕，触摸被静默丢弃，设备也没有重新拉起 `dtuhidd`。Mac 侧客户端日志在同一时刻有 `com.apple.xpc.remote` 的 “Connection Disconnected … Socket is not connected” 与 “delivering XPC_ERROR_CONNECTION_INVALID”，`HIDDigitizer.send` 却不抛错。所以常驻进程必须自己察觉服务连接失效。
 - **小实验：持有连接时拔插数据线** —— 做法：`device-use run` 里点“搜索” → `button home` → `wait 300`，其间用户拔下测试机的数据线约 13 秒再插回，再点“搜索” → `button home`。结论：拔线期间 Mac 的 `remotepairingd` 记下 “Migrating primary connection … due to failure of previous primary”，隧道迁到网络上；设备上两个 `dtuhidd` 会话没有中断，插回后同一条连接照常点开了搜索。所以拔插数据线不用重连（Mac 与设备在同一网络时）。证据：设备日志 `locationd` 的 “adapter details” 在 15:11:24–15:11:37 为 `none`、其余为 `usb charger`；逐步截图第二张是搜索界面。
 - **逆向：CoreDevice 有没有记下连接失效** —— 做法：读 `/Volumes/RE/CoreDevice/689.2/CoreDevice/SwiftInterfaces/CoreDevice.swiftinterface`（swift-section 0.28.0 导出，Mach-O UUID `4B7CF0B7-61D7-37B2-9A3A-1FA4170D095B`，与本机装的 CoreDevice 一致），再用 `swift-section interface` 导出 CoreDevice 实际链接的 `/Library/Apple/System/Library/PrivateFrameworks/Mercury.framework`（`ProjectName` `SwiftXPC_host`）。结论：`HIDXPCService`（`IndigoHIDDigitizer`、`IndigoHIDButton` 的父类）只有 `_connection: any Mercury.XPCPeerConnection` 与 `_featureIdentifier` 两个字段，扩展里只有协议一致性；`Mercury.RemoteXPCPeerConnection` 只把失效错误交给 `setEventHandler(_:)` 设的回调，没有状态属性。调用方读不到失效，只能自己核对 `dtuhidd`。
+- **实现中实测：CoreDevice 在一个进程里只建一次能力实现**（第 6 步真机验收）—— 常驻进程察觉 `dtuhidd` 变了、在同一进程里新建 `InputSession` 之后，Mac 侧日志是 “Returning cached implementation (CoreDevice.IndigoHIDDigitizer)”，设备上没有新的 `dtuhidd` 会话，点按照样被丢。`RemoteDevice` 把每个能力的实现缓存到进程结束，所以失效的连接在进程内换不掉，只能换进程。
 - **推测（未验证）**：隧道多久关、关了以后持有的能力会不会同样静默失效没有测出来；Mac 与设备不在同一网络时拔线、设备锁屏、与 Xcode Device Hub 同时使用都没有测。
 
 ## 提议方案
@@ -53,7 +54,12 @@
 
 **每台设备一个会话。** 常驻进程里每台设备一个 actor，持有一个 `InputSession`（连接、三种能力、屏幕尺寸），同一台设备的请求排队按到达顺序执行，不同设备可以并行。带 `--device` 的请求按这个参数复用解析过的设备；不带的每次重新挑设备（“唯一一台连着的”会变）。界面方向每条命令都重读（`readsScreenOrientationFreshly`），截图的 `orientation` 也用重读的值。`--settle-duration` 不同的请求用各自的会话。
 
-**会话失效就丢掉重建。** 发送失败（`coreDeviceFailed`、`deviceNotConnected`、建连接时的 `devicectlFailed`）后丢掉这台设备的会话，下一条请求重建。`dtuhidd` 退出这类静默失效，CoreDevice 不告诉调用方（见前期调研的逆向），所以发输入的请求先核对 `dtuhidd` 的进程号（`devicectl device info processes`，约 0.43 秒）：与会话建立时记下的不同就重建会话；核对本身失败也丢掉会话、重建后再发；距上次核对不到 30 秒时跳过。拔插数据线不用处理：隧道迁到网络上，连接照常（见前期调研）。
+**连接失效就换进程。** CoreDevice 把能力实现缓存到进程结束（见前期调研），失效的连接在进程内换不掉，所以常驻进程不重建会话，而是退出、让下一条命令拉起新的：
+- 命令因丢连接失败（`coreDeviceFailed`、`deviceNotConnected`、`inputUnavailable`）：照常把失败答给客户端，之后常驻进程退出；
+- `dtuhidd` 退出这类静默失效，CoreDevice 不告诉调用方（见前期调研的逆向）：发输入的请求先核对 `dtuhidd` 的进程号（`devicectl device info processes`，约 0.43 秒，距上次核对不到 30 秒时跳过），与会话建立时记下的不同、或核对本身失败，就拒收这条请求（客户端写一行提示后自己执行），常驻进程退出；
+- 设备标为失效后，排在后面的同一设备的请求也直接拒收，不再走旧连接；
+- 拔插数据线不用处理：隧道迁到网络上，连接照常（见前期调研）。
+退出时其余打开的连接照常作答（新请求一律拒收、客户端自己执行），不取消别的设备上正在执行的命令。30 秒的核对间隔内 `dtuhidd` 重启察觉不到，那期间的触摸会丢，记作已知限制。
 
 **绝不重复执行。** 客户端把请求完整写出之前失败（连不上、拉不起、写一半断开），就退回本进程执行这条命令，并往标准错误写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`；请求写出之后常驻进程断开，就报新错误码 `resultUnknown`（退出码 1），说明输入可能已经发出、先截图再决定，绝不自动重发。客户端断开（被杀、Ctrl-C）时，常驻进程取消这条请求的 `Task`，`InputSession` 的失败收尾抬起已按下的手指与按键。
 
@@ -78,12 +84,12 @@
 | `Sources/DeviceUseCommand/Daemon/DaemonFiles.swift` · `DaemonFiles`、`DaemonIdentity` | 新增 | `/tmp/device-use-<uid>/` 目录的创建与校验（拒收符号链接与别人的属主、0700）；身份散列；socket、pid、lock、log 路径 | 路径短于 104 字节；多个二进制互不干扰 | 2 |
 | `Sources/DeviceUseCommand/Daemon/DaemonProtocol.swift` · `DaemonRequest`、`DaemonEvent` | 新增 | 一行一个 JSON 的请求与事件：执行命令、ping、停止；输出行、结束、拒收 | 客户端与常驻进程之间的线路格式 | 2 |
 | `Sources/DeviceUseCommand/Daemon/DaemonSocket.swift` · `DaemonChannel`、`DaemonListener` | 新增 | POSIX Unix socket：监听与接受连接，按行读（`DispatchSource`，可取消的 `nextLine()`、`waitUntilClosed()`），整行写（`SO_NOSIGPIPE`）；关闭时只删仍属于自己的 socket 文件 | 常驻进程与客户端共用的收发 | 2 |
-| `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `DaemonServer`、`DaemonRunHandling`、`DaemonConnection` | 新增 | 每个连接读一个请求、分派、逐个写回事件；请求与“对端断开”谁先结束就取消另一个；`status`、`stop`；进程号文件；空闲计时与退出、SIGTERM（步骤 5）；客户端一侧的单次连接 | 常驻进程本体 | 2、5 |
+| `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `DaemonServer`、`DaemonRunHandling`、`DaemonRunResult`、`DaemonTimeSource`、`DaemonConnection` | 新增 | 每个连接读一个请求、分派、逐个写回事件；请求与“对端断开”谁先结束就取消另一个；`status`、`stop`；进程号文件；空闲计时（打开的连接算活动，时间源可注入）与退出、SIGTERM（步骤 5）；命令要求重启时答完即退出（步骤 6）；客户端一侧的单次连接 | 常驻进程本体 | 2、5、6 |
 | `Sources/DeviceUseCommand/Logging.swift`、`Package.swift` | 新增、修改 | 命令行目标依赖 FrameworkToolbox 的 `FoundationToolbox`，日志与库同一个子系统 | 常驻进程要打日志 | 2 |
 | `Sources/DeviceUseCommand/CommandEnvironment.swift` · `CommandEnvironment`、`CommandFailureRecorder` | 新增 | `@TaskLocal` 的工作目录、标准输入与失败记录；`resolvedURL(forPath:)`、`standardInputText()`、`recordFailure(_:)` | 常驻进程不能为每个请求 `chdir`，路径与标准输入都要按请求解析；命令自己写出失败后，会话池仍要知道错误码 | 3 |
 | `Sources/DeviceUseCommand/ScreenshotDestination.swift`、`Script/ScriptRunner.swift`、`Commands/RunCommand.swift`、`Commands/ApplicationCommands.swift`、`Options.swift` | 修改 | 路径经 `CommandEnvironment.resolvedURL(forPath:)`，标准输入经 `CommandEnvironment.standardInputText()` | 同上；本进程执行时结果不变 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DaemonRequestRunner.swift` · `DaemonRequestRunner` | 新增 | 在请求的环境里解析参数，取设备会话，执行 `performInput` / `RunCommand.execute`，经转发的 `OutputStreams` 写回，换算退出码 | 整条命令在常驻进程里执行 | 3 |
-| `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionPool`、`DeviceSessionSlot` | 新增 | 每台设备一个 actor：缓存 `InputSession`、请求排队、失败后丢弃、失效检查 | 共用连接的核心；同设备串行 | 3、6 |
+| `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionPool`、`DeviceSessionSlot`、`PooledCommandOutcome`、`InputServiceCheck` | 新增 | 每台设备一个 actor：缓存 `InputSession`、请求排队；丢连接或 `dtuhidd` 变了就把设备标成失效、要求进程重启 | 共用连接的核心；同设备串行 | 3、6 |
 | `Sources/DeviceUseCommand/InputStep.swift` · `performInput`、`Commands/RunCommand.swift` · `execute` | 修改 | 失败时经 `CommandEnvironment.recordFailure(_:)` 记下错误（`run` 记步骤底层的错误）；会话照旧经 `startSession` 取 | 会话池据此判断连接是否丢了 | 3 |
 | `Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift` | 修改 | `readsScreenOrientationFreshly` 为真时 `--json` 的 `orientation` 重读 | 同上 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient`、`FileLock` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起（新会话、信号恢复默认、只留 0/1/2 三个描述符）、等 socket、发请求、转写事件、`resultUnknown` | 命令行这一端 | 4 |
@@ -233,38 +239,52 @@ enum CommandEnvironment {
 }
 ```
 
-会话池：
+会话池与重启：
 
 ```swift
+/// What became of a command line the background process was asked to run.
+enum DaemonRunResult: Equatable, Sendable {
+    case finished(exitCode: Int32)
+    /// Answered, then the process exits: a device connection can no longer be trusted.
+    case finishedNeedingRestart(exitCode: Int32)
+    /// Not run (the client runs it itself), then the process exits: a device connection went stale.
+    case declinedNeedingRestart(reason: String)
+}
+
+enum PooledCommandOutcome<Result: Sendable>: Sendable {
+    case ran(Result, connectionLost: Bool)
+    case connectionStale(reason: String)
+}
+
 actor DeviceSessionPool {
-    /// Finds the device a `--device` argument names (`nil`: the only connected one).
     typealias DeviceResolution = @Sendable (_ deviceArgument: String?) async throws -> DeviceDescription
     typealias SessionStart = @Sendable (_ device: DeviceDescription, _ configuration: InputSession.Configuration) async throws -> InputSession
 
-    /// coreDeviceFailed, deviceNotConnected, inputUnavailable: the session is dropped after them.
+    /// coreDeviceFailed, deviceNotConnected, inputUnavailable: the device is marked stale after them.
     static let connectionLossCodes: Set<DeviceUseError.Code>
 
-    init(resolveDevice: @escaping DeviceResolution, startSession: @escaping SessionStart)
+    init(resolveDevice: @escaping DeviceResolution, startSession: @escaping SessionStart, inputServiceCheck: InputServiceCheck? = nil)
     static func live() -> DeviceSessionPool
 
-    /// Runs `body` with a way to get the device's session, which the command calls when it starts, so a
-    /// failure to find the device or to connect is reported like any other. Getting it waits for the
-    /// requests before it on that device; when `body` ends the device is free again, and a session whose
-    /// command recorded one of `connectionLossCodes` is dropped.
-    nonisolated func withSession<Result>(
+    /// Waits for the requests before it on that device; for a command that sends input, checks the
+    /// connection first and returns `connectionStale` without running `body` when it went stale. `body`
+    /// gets the session through a closure the command calls when it starts, so a failure to find the
+    /// device or to connect is reported like any other.
+    nonisolated func withSession<Result: Sendable>(
         device deviceArgument: String?,
         configuration: InputSession.Configuration,
+        sendsInput: Bool,
         failureRecorder: CommandFailureRecorder,
         _ body: (_ startSession: @escaping @Sendable () async throws -> InputSession) async throws -> Result
-    ) async throws -> Result
+    ) async throws -> PooledCommandOutcome<Result>
 
     func deviceNames() async -> [String]
 }
 
-/// How the pool tells a stale connection before input: CoreDevice does not report one, so it compares the
-/// process identifier of dtuhidd with the one read when the session started, at most every `recheckInterval`.
+/// CoreDevice does not report a dead connection, so the pool compares dtuhidd's process identifier with
+/// the one read when the session started, at most every `recheckInterval`; a different one, or a reading
+/// that fails, marks the device stale.
 struct InputServiceCheck: Sendable {
-    /// Reads dtuhidd's process identifier on a device; `nil` when it is not running.
     var processIdentifier: @Sendable (_ coreDeviceIdentifier: String) async throws -> Int32?
     var recheckInterval: Duration = .seconds(30)
 }
@@ -318,7 +338,7 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 证据：`queued-build swift test --scratch-path … --filter Daemon` 退出码 0：`Test run with 11 tests in 3 suites passed after 0.024 seconds.`
 3. **在常驻进程里执行整条命令**（已完成） —— `CommandEnvironment` 与各路径、标准输入调用点、`DaemonRequestRunner`、`DeviceSessionPool`（缓存与排队）、`performInput` 与 `ScreenshotCommand` 的方向
    - 依赖：步骤 2
-   - 行为：`relativePathsResolveAgainstTheRequestsWorkingDirectory`；`standardInputComesFromTheRequest`；`outputLinesArriveInOrderAndTheExitCodeLast`；`runReportsEachStepAsItFinishes`；`twoRequestsForOneDeviceRunOneAfterTheOther`；`requestsForTwoDevicesRunTogether`；`aCachedSessionReadsTheOrientationFresh`；`aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne`
+   - 行为：`relativePathsResolveAgainstTheRequestsWorkingDirectory`；`standardInputComesFromTheRequest`；`outputLinesArriveInOrderAndTheExitCodeLast`；`runReportsEachStepAsItFinishes`；`twoRequestsForOneDeviceRunOneAfterTheOther`；`requestsForTwoDevicesRunTogether`；`aCachedSessionReadsTheOrientationFresh`；`anOrdinaryFailureKeepsTheSession`（丢连接的情形第 6 步改为重启进程，见 `aLostConnectionAsksForARestartAfterAnswering`）
    - 验收：同上，测试用 `InputSession.recording` 与记录的 devicectl → 全部通过，本进程执行的既有测试不变
    - 证据：`queued-build swift test --scratch-path …` 退出码 0：`Test run with 231 tests in 20 suites passed`、`172 tests in 20 suites passed`（含新增的 8 个与第 2 步的 11 个）
 4. **客户端：拉起、转发、退回本进程、结果未知**（已完成） —— `DaemonClient`、`CommandRouting`、`DeviceUseCommandLine.main()` 分流、`resultUnknown`、隐藏的 `daemon serve`
@@ -328,15 +348,16 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 证据：两次退出码 1、`Error: No physical device matches "不存在的名字".`，耗时 0.29 秒（含拉起）与 0.22 秒；目录里一组 `.sock/.pid/.lock/.log`，`ps` 显示 `device-use daemon serve`；`DEVICE_USE_NO_DAEMON=1 … --json` 输出 `{"error":{"code":"deviceNotFound",…},"ok":false}`、退出码 1；全部测试 `241 tests in 22 suites passed`
 5. **生命周期：空闲退出、SIGTERM、残留文件**（已完成） —— `DaemonServer` 的计时、`DaemonServeCommand` 的 `--idle-timeout` 与信号
    - 依赖：步骤 4
-   - 行为：`theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest`；`aRunningRequestKeepsTheDaemonAlive`；`noIdleTimeoutKeepsTheDaemonRunning`；`staleSocketAndProcessFilesAreClearedBeforeStarting`；`anExitingDaemonLeavesItsSuccessorsFilesAlone`；SIGTERM 与 SIGINT 经 `DaemonServer.stop()` 有序退出（停止时取消正在执行的请求，见第 2 步的 `stoppingCancelsARunningCommand`）
+   - 行为：`theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest`；`aRunningRequestKeepsTheDaemonAlive`；`anOpenConnectionKeepsTheDaemonAlive`；`noIdleTimeoutKeepsTheDaemonRunning`；`staleSocketAndProcessFilesAreClearedBeforeStarting`；`anExitingDaemonLeavesItsSuccessorsFilesAlone`；SIGTERM 与 SIGINT 经 `DaemonServer.stop()` 有序退出（停止时取消正在执行的请求，见第 2 步的 `stoppingCancelsARunningCommand`）
    - 验收：`daemon serve --idle-timeout 2` 起一个常驻进程，3 秒后 `daemon status` → 没有常驻进程，目录里没有它的文件
    - 证据：0.5 秒时目录里有 `.pid`、`.sock`，3 秒时都没了、`pgrep` 找不到进程，`serve exit 0`；另拉起一个后 `kill -TERM` → 0.5 秒内退出，`.sock`、`.pid` 删除（`.lock`、`.log` 照设计保留）；全部测试 `246 tests in 23 suites passed`
 
-6. **连接失效与客户端断开** —— `InputServiceCheck`、`DevicectlClient.processIdentifier(ofExecutableNamed:ofDevice:)`、客户端断开时取消
+6. **连接失效与客户端断开**（已完成） —— `InputServiceCheck`、`DevicectlClient.processIdentifier(ofExecutableNamed:ofDevice:)`、`DaemonRunResult` 与重启、客户端断开时取消
    - 依赖：步骤 1、3
-   - 行为：`aChangedInputServiceProcessReplacesTheSessionBeforeTheInputIsSent`；`theInputServiceIsRecheckedAtMostEveryThirtySeconds`；`aFailedInputServiceCheckDropsTheSession`；`requestsThatSendNoInputSkipTheCheck`；`aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger`
-   - 验收：经用户同意，在真机上先 `device-use tap`（拉起常驻进程），用 `devicectl device process signal` 结束 `dtuhidd`，再 `device-use tap --text 搜索 --screenshot …` → 截图是搜索界面
-   - 证据：（实现时填）
+   - 行为：`findsAProcessByItsExecutableName`；`aChangedInputServiceProcessDeclinesTheRequestBeforeAnyInput`；`theInputServiceIsRecheckedAtMostEveryThirtySeconds`；`aFailedInputServiceCheckDropsTheSession`；`requestsThatSendNoInputSkipTheCheck`；`aLostConnectionAsksForARestartAfterAnswering`；`aCommandThatLostTheConnectionIsAnsweredThenTheServerStops`；`aDeclinedCommandIsRejectedThenTheServerStops`；`aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger`
+   - 验收：经用户同意，在真机上先 `device-use tap`（拉起常驻进程），用 `devicectl device process signal` 结束 `dtuhidd`，再 `device-use tap … --screenshot …` → 截图是搜索界面
+   - 证据：常驻进程里按 Home 0.26 秒、点“搜索”截图是搜索界面；结束 `dtuhidd` 并等过 30 秒的核对间隔后，点按输出 `device-use: the background process is unavailable (The remote input service on JH's Test iPhone restarted (dtuhidd 782 → not running); …)` 后自己执行，截图是搜索界面，旧常驻进程已退出，下一条命令拉起新的；全部测试 `255 tests in 24 suites passed`
+
 7. **`daemon status` 与 `daemon stop`** —— `DaemonCommand` 及子命令
    - 依赖：步骤 5
    - 行为：`statusListsEveryRunningDaemonOfThisUser`；`statusJSONHasTheProcessVersionAndSessions`；`stopStopsThisExecutablesDaemon`；`stopAllStopsEveryDaemon`；`stopWithNothingRunningSaysSo`
@@ -379,6 +400,8 @@ C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：�
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 6 步：连接失效时换进程，不在进程内重建会话 | 真机验收发现 CoreDevice 把能力实现缓存到进程结束，进程内新建的会话拿回同一条死连接；照 sim-use 处理失效模拟器的办法，答完（或拒收）当前请求后常驻进程退出，下一条命令拉起新的 |
+| 2026-12-17 | 第 6 步：打开的连接算空闲计时里的活动 | 原先只看正在执行的请求，客户端恰在到期时连上会丢请求、报 `resultUnknown`；空闲或重启退出时也不取消在途的连接，新请求拒收、客户端自己执行。空闲计时的时间源可注入，测试手动推进；其余测试等待放宽到 30 秒，因为测试进程开头常停顿 5 秒上下（加常驻进程之前就有） |
 | 2026-12-17 | 第 4 步：拉起时把信号恢复成默认 | 验收时发现：从忽略 SIGTERM 的环境（agent 的 shell）拉起的常驻进程继承了“忽略”，`kill -TERM` 结束不了它；`posix_spawn` 加 `POSIX_SPAWN_SETSIGDEF` 与空的信号屏蔽后正常 |
 | 2026-12-17 | 第 4 步：`daemon` 组先隐藏，插件测试只核对显示的子命令 | `daemon serve` 是拉起用的，不该进文档；`daemon status`、`stop` 在第 7 步加上时 `daemon` 组才显示、才写进 skill 与 README。`resultUnknown` 的错误表行随错误码在这一步加上 |
 | 2026-12-17 | 第 3 步：会话以闭包交给命令，失败码经 `CommandEnvironment` 记下 | 找不到设备、连不上这类失败照旧由命令自己写出；命令写出失败后会话池仍要知道错误码。坐标越界这类普通失败不丢会话；不带 `--device` 的请求每次重新挑设备 |

@@ -134,12 +134,12 @@ extension DaemonRequestRunner {
         _ arguments: [String],
         workingDirectory: String = "/tmp",
         standardInput: Data? = nil
-    ) async -> (exitCode: Int32, events: [DaemonEvent]) {
+    ) async -> (result: DaemonRunResult, events: [DaemonEvent]) {
         let events = Mutex<[DaemonEvent]>([])
-        let exitCode = await run(
+        let result = await run(
             DaemonRunRequest(arguments: arguments, workingDirectory: workingDirectory, standardInput: standardInput, clientDigest: ""),
             emit: { event in events.withLock { $0.append(event) } })
-        return (exitCode, events.withLock { $0 })
+        return (result, events.withLock { $0 })
     }
 }
 
@@ -156,7 +156,7 @@ struct DaemonRequestRunnerTests {
 
         let run = await runner.runCollecting(["screenshot", "pictures/shot.png"], workingDirectory: folder.url.path(percentEncoded: false))
 
-        #expect(run.exitCode == 0)
+        #expect(run.result == .finished(exitCode: 0))
         #expect(FileManager.default.fileExists(atPath: folder.path(of: "pictures/shot.png")))
         #expect(run.events.count == 1)
         guard case .output(.standardOutput, let line) = try #require(run.events.first) else {
@@ -189,7 +189,7 @@ struct DaemonRequestRunnerTests {
 
         let run = await runner.runCollecting(["paste", "--stdin"], standardInput: Data("你好".utf8))
 
-        #expect(run.exitCode == 0)
+        #expect(run.result == .finished(exitCode: 0))
         #expect(written.withLock { $0 } == ["你好"])
         #expect(run.events == [.output(stream: .standardOutput, line: "Pasted 2 characters on Test iPhone.")])
         _ = transport.takeEvents()
@@ -204,16 +204,16 @@ struct DaemonRequestRunnerTests {
         let offScreen = await runner.runCollecting(["tap", "9999", "9999"])
         let usageError = await runner.runCollecting(["tap"])
 
-        #expect(tap.exitCode == 0)
+        #expect(tap.result == .finished(exitCode: 0))
         #expect(tap.events == [.output(stream: .standardOutput, line: "Tapped pixel (1.0, 2.0) on Test iPhone.")])
-        #expect(offScreen.exitCode == 1)
+        #expect(offScreen.result == .finished(exitCode: 1))
         #expect(offScreen.events.count == 1)
         if case .output(.standardError, let line) = offScreen.events.first {
             #expect(line.hasPrefix("Error: "))
         } else {
             Issue.record("Expected one line on standard error, got \(offScreen.events)")
         }
-        #expect(usageError.exitCode == 64)
+        #expect(usageError.result == .finished(exitCode: 64))
         #expect(usageError.events.allSatisfy { event in
             if case .output(.standardError, _) = event { true } else { false }
         })
@@ -227,7 +227,7 @@ struct DaemonRequestRunnerTests {
 
         let run = await runner.runCollecting(["run"], standardInput: Data("tap 1 2\nkey return\n".utf8))
 
-        #expect(run.exitCode == 0)
+        #expect(run.result == .finished(exitCode: 0))
         #expect(run.events == [
             .output(stream: .standardOutput, line: "line 1: Tapped pixel (1.0, 2.0)"),
             .output(stream: .standardOutput, line: "line 2: Pressed key return"),
@@ -253,23 +253,39 @@ struct DaemonRequestRunnerTests {
         _ = recorder.takeEvents()
     }
 
-    @Test("a command that loses the connection drops the session, and the next request starts a new one")
-    func aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne() async throws {
+    @Test("a command that loses the connection is answered and asks for a restart; later requests for that device are declined")
+    func aLostConnectionAsksForARestartAfterAnswering() async throws {
         let recorder = RecordingSessionPool(failingTouchPhaseOfFirstSession: .start)
         let runner = DaemonRequestRunner(sessionPool: recorder.pool())
 
         let failed = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPhone"])
-        let retried = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPhone"])
-        let kept = await runner.runCollecting(["tap", "9999", "9999", "--device", "Lab iPhone"])
-        let reused = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPhone"])
+        let next = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPhone"])
+        let otherDevice = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPad"])
 
-        #expect(failed.exitCode == 1)
-        #expect(retried.exitCode == 0)
-        #expect(kept.exitCode == 1)
-        #expect(reused.exitCode == 0)
-        // A coordinate off the screen is an ordinary failure: the session stays.
-        #expect(recorder.sessionStarts == ["Lab iPhone", "Lab iPhone"])
-        #expect(recorder.deviceLookups == ["Lab iPhone", "Lab iPhone"])
+        #expect(failed.result == .finishedNeedingRestart(exitCode: 1))
+        guard case .declinedNeedingRestart(let reason) = next.result else {
+            Issue.record("Expected the next request to be declined, got \(next.result)")
+            return
+        }
+        #expect(reason.contains("Lab iPhone"))
+        #expect(next.events.isEmpty)
+        #expect(otherDevice.result == .finished(exitCode: 0))
+        // CoreDevice would hand a new session in this process the same dead connection, so none is started.
+        #expect(recorder.sessionStarts == ["Lab iPhone", "Lab iPad"])
+        _ = recorder.takeEvents()
+    }
+
+    @Test("an ordinary failure, such as a point off the screen, keeps the session")
+    func anOrdinaryFailureKeepsTheSession() async throws {
+        let recorder = RecordingSessionPool()
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let offScreen = await runner.runCollecting(["tap", "9999", "9999", "--device", "Lab iPhone"])
+        let next = await runner.runCollecting(["tap", "1", "2", "--device", "Lab iPhone"])
+
+        #expect(offScreen.result == .finished(exitCode: 1))
+        #expect(next.result == .finished(exitCode: 0))
+        #expect(recorder.sessionStarts == ["Lab iPhone"])
         _ = recorder.takeEvents()
     }
 }
@@ -293,11 +309,12 @@ struct DeviceSessionPoolTests {
     private func holdSession(
         of device: String, in pool: DeviceSessionPool, log: EventLog, holding: Duration
     ) async throws {
-        try await pool.withSession(device: device, configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()) { startSession in
+        _ = try await pool.withSession(device: device, configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()) { startSession in
             _ = try await startSession()
             log.append("start \(device)")
             try await Task.sleep(for: holding)
             log.append("end \(device)")
+            return true
         }
     }
 
@@ -324,7 +341,7 @@ struct DeviceSessionPoolTests {
 
         // The iPhone request holds its session until the iPad request has started, which can only happen
         // if the two devices do not wait for each other; a timeout means they did.
-        async let iPhoneSawTheIPad: Bool = pool.withSession(
+        async let iPhoneOutcome = pool.withSession(
             device: "Lab iPhone", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
         ) { startSession in
             _ = try await startSession()
@@ -344,14 +361,19 @@ struct DeviceSessionPoolTests {
                 return sawTheIPad
             }
         }
-        async let iPad: Void = pool.withSession(
+        async let iPadOutcome = pool.withSession(
             device: "Lab iPad", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
         ) { startSession in
             _ = try await startSession()
             iPadStartedContinuation.yield()
+            return true
         }
-        let (sawTheIPad, _) = try await (iPhoneSawTheIPad, iPad)
+        let (iPhone, _) = try await (iPhoneOutcome, iPadOutcome)
 
+        guard case .ran(let sawTheIPad, _) = iPhone else {
+            Issue.record("The iPhone request did not run: \(iPhone)")
+            return
+        }
         #expect(sawTheIPad)
         #expect(await pool.deviceNames() == ["Lab iPad", "Lab iPhone"])
     }
@@ -359,9 +381,9 @@ struct DeviceSessionPoolTests {
 
 @Suite("Background process notices a restarted input service")
 struct InputServiceCheckTests {
-    @Test("a session whose remote HID service has since been restarted is replaced before the input is sent")
-    func aChangedInputServiceProcessReplacesTheSessionBeforeTheInputIsSent() async throws {
-        let inputService = ScriptedInputService(processIdentifiers: [647, 647, 900, 900])
+    @Test("a request after the remote HID service restarted is declined before any input, and so are the ones after it")
+    func aChangedInputServiceProcessDeclinesTheRequestBeforeAnyInput() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647, 647, 900])
         let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
         let runner = DaemonRequestRunner(sessionPool: recorder.pool())
 
@@ -370,12 +392,20 @@ struct InputServiceCheckTests {
         let third = await runner.runCollecting(["tap", "1", "2"])
         let fourth = await runner.runCollecting(["tap", "1", "2"])
 
-        #expect([first, second, third, fourth].map(\.exitCode) == [0, 0, 0, 0])
-        // 647 when the first session started and again before the second tap; 900 before the third, which
-        // gets a new session; 900 again before the fourth, which keeps it.
-        #expect(recorder.sessionStarts == ["Test iPhone", "Test iPhone"])
-        #expect(inputService.checkCount == 4)
-        _ = recorder.takeEvents()
+        #expect(first.result == .finished(exitCode: 0))
+        #expect(second.result == .finished(exitCode: 0))
+        guard case .declinedNeedingRestart(let reason) = third.result else {
+            Issue.record("Expected the third request to be declined, got \(third.result)")
+            return
+        }
+        #expect(reason.contains("647 → 900"))
+        #expect(third.events.isEmpty)
+        #expect(fourth.result == third.result)
+        // 647 when the session started and before the second tap, 900 before the third; the fourth is
+        // declined without reading it again, and no new session is started in this process.
+        #expect(inputService.checkCount == 3)
+        #expect(recorder.sessionStarts == ["Test iPhone"])
+        #expect(recorder.takeEvents().filter { event in if case .touch = event { true } else { false } }.count == 4)
     }
 
     @Test("the input service is checked at most once per recheck interval")
@@ -394,7 +424,7 @@ struct InputServiceCheckTests {
         _ = recorder.takeEvents()
     }
 
-    @Test("a check that fails drops the session, and the command still runs on a new one")
+    @Test("a check that fails declines the request, since the connection cannot be vouched for")
     func aFailedInputServiceCheckDropsTheSession() async throws {
         let inputService = ScriptedInputService(processIdentifiers: [647, nil, 647])
         let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
@@ -403,9 +433,12 @@ struct InputServiceCheckTests {
         let first = await runner.runCollecting(["tap", "1", "2"])
         let second = await runner.runCollecting(["tap", "1", "2"])
 
-        #expect(first.exitCode == 0)
-        #expect(second.exitCode == 0)
-        #expect(recorder.sessionStarts == ["Test iPhone", "Test iPhone"])
+        #expect(first.result == .finished(exitCode: 0))
+        guard case .declinedNeedingRestart = second.result else {
+            Issue.record("Expected the second request to be declined, got \(second.result)")
+            return
+        }
+        #expect(recorder.sessionStarts == ["Test iPhone"])
         _ = recorder.takeEvents()
     }
 
@@ -437,7 +470,7 @@ struct InputServiceCheckTests {
         pressing.cancel()
         let run = await pressing.value
 
-        #expect(run.exitCode == 1)
+        #expect(run.result == .finished(exitCode: 1))
         let phases = recorder.takeEvents().compactMap { event -> TouchPhase? in
             if case .touch(_, let phase, _) = event { phase } else { nil }
         }
