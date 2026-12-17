@@ -22,6 +22,9 @@ struct DaemonClient: Sendable {
     let startDaemon: @Sendable (DaemonFiles) throws -> Void
     /// How long a started background process has to answer.
     var startTimeout: Duration = .seconds(5)
+    /// How long the client waits for the background process to take a request (``DaemonEvent/accepted``)
+    /// before it runs the command itself.
+    var acceptTimeout: Duration = .seconds(10)
 
     /// The message of the error for a request whose result is not known.
     static let resultUnknownMessage = "The background process stopped while running the command, so the input may or may not have been sent. Take a screenshot before sending it again; device-use daemon status shows whether it is running."
@@ -61,14 +64,24 @@ struct DaemonClient: Sendable {
         var wasAccepted = false
         while true {
             let event: DaemonEvent?
-            do {
-                event = try await connection.nextEvent()
-            } catch {
-                #log(.error, "Unreadable answer from the background process: \(String(describing: error), privacy: .public)")
-                guard wasAccepted else {
-                    return .unavailable(reason: "The background process sent an answer that could not be read.")
+            if wasAccepted {
+                do {
+                    event = try await connection.nextEvent()
+                } catch {
+                    #log(.error, "Unreadable answer from the background process: \(String(describing: error), privacy: .public)")
+                    throw DeviceUseError(.resultUnknown, Self.resultUnknownMessage)
                 }
-                throw DeviceUseError(.resultUnknown, Self.resultUnknownMessage)
+            } else {
+                // Until the process takes the request, nothing ran there: one that does not answer (stopped
+                // with SIGSTOP, stuck) leaves the command to this process instead of holding it up.
+                switch await connection.nextEvent(within: acceptTimeout) {
+                case .received(let received):
+                    event = received
+                case .unreadable:
+                    return .unavailable(reason: "The background process sent an answer that could not be read.")
+                case .timedOut:
+                    return .unavailable(reason: "The background process did not take the command within \(acceptTimeout).")
+                }
             }
             switch event {
             case nil:

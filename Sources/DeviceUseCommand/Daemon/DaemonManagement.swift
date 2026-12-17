@@ -88,18 +88,10 @@ enum DaemonManagement {
 
     /// The next event on `connection`; `nil` when there is none within `timeout`, or it cannot be read.
     private static func nextEvent(of connection: DaemonConnection, within timeout: Duration) async -> DaemonEvent? {
-        await withTaskGroup(of: DaemonEvent?.self) { group in
-            group.addTask {
-                try? await connection.nextEvent()
-            }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        guard case .received(let event) = await connection.nextEvent(within: timeout) else {
+            return nil
         }
+        return event
     }
 
     /// Whether a process with `processIdentifier` exists.

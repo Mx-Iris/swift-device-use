@@ -24,7 +24,7 @@ try await session.tap(at: .pixels(x: 509, y: 818))
 ## 核心概念
 
 - **[远程 HID](../Glossary.md)**：Xcode 27 的 Device Hub 用鼠标键盘操控真机走的通道；本库发出的每个事件都和 Device Hub 发的一样。
-- **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行每条命令建一个新会话，`run` 则整份脚本共用一个会话。
+- **一个会话对应一台设备**：`InputSession` 建立时解析设备、读屏幕尺寸、连上 CoreDevice，之后的调用都发给这台设备，按调用顺序依次执行。命令行经常驻进程让各条命令共用每台设备的会话（见下文“常驻进程”），`run` 也整份脚本共用一个会话；命令自己执行（`DEVICE_USE_NO_DAEMON=1`）时每条命令建一个新会话。
 - **发输入，也截图、转方向、打开 URL、装卸 App**：`screenshot` 经 `devicectl` 截下全分辨率的 PNG，它的像素就是其他命令默认用的坐标；`orientation`、`open-url`、`install`、`launch`、`terminate`、`uninstall` 也都经 `devicectl`。读不了界面层级，屏幕上有什么、点哪里都只能看截图：Xcode 读界面走的通道不对第三方程序开放（见配套提案的探针结果）。截图上的文字可以用 Mac 的 Vision 框架读出来，按文字找位置、点击、等待，见下文“截图找字”。
 
 ## 调用方必须遵守的契约
@@ -114,10 +114,10 @@ let orientation = try await session.screenOrientation  // .landscapeLeft
 try await session.tap(at: .pixels(x: 896, y: 66, orientation: orientation))
 ```
 
-屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键），另有 `orientation`，是命令开始（连接设备）时界面的方向（`portrait`、`landscape-left` 这类名字，只有单条 `screenshot` 命令给出，不另花时间）。截图在它之后才截，转屏后约 1 秒内两者可能对不上：刚转过屏时以截图的横竖和 `landscape` 为准。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。
+屏幕原生是竖屏、截到的图却宽大于高时，`screenshot` 在结果后面加一句 `The screenshot is landscape: coordinates read off it are converted to portrait on their own; pass --orientation landscape-left or landscape-right only when the interface has turned since.`，`--json` 的结果里 `landscape` 为 `true`（竖屏为 `false`；其他命令只有带 `--screenshot` 时才有这个键），另有 `orientation`，是界面的方向（`portrait`、`landscape-left` 这类名字，只有单条 `screenshot` 命令给出）：常驻进程里截图之后读一次（约 0.3 秒，只在 `--json` 时读，读失败就不给这个键、截图照样成功）；命令自己执行时是命令开始（连接设备）时读到的，不另花时间，截图在它之后才截。转屏后约 1 秒内两者可能对不上：刚转过屏时以截图的横竖和 `landscape` 为准。带 `--screenshot` 的命令截到横屏图时同样加这句；`run` 脚本里的 `screenshot` 行和带 `--screenshot` 的行都不加。
 
 - 方向从哪来：`devicectl device info displays` 里主显示器的 `currentOrientation`（`rot0`、`rot90`、`rot180`、`rot270`），它跟着界面转，而不是跟着设备转：不随设备转的 App 与 iPhone 桌面在设备横放时仍是 `rot0`，截图也是竖的，坐标照竖屏解释，不用管设的是什么方向。iPad 倒置且 App 跟着转时截图看起来是竖的、坐标却转了半圈，`rot180` 也会照 `portrait-upside-down` 换算（按几何推得，没有在 iPad 上核实）。
-- 单条命令用会话建立时读到的方向，不多花时间。`run` 脚本里每个用自动方向的坐标步骤执行前都重读一次（约 0.3 秒），脚本中途转屏（启动横屏 App、播放视频）也按当时的方向换算，见下文 `run`。
+- 单条坐标命令在常驻进程里执行前读一次方向（约 0.3 秒；会话跨命令保留，建立时读到的可能已经过时），自己执行时用会话建立时读到的方向、不多花时间。`run` 脚本里每个用自动方向的坐标步骤执行前都重读一次（约 0.3 秒），脚本中途转屏（启动横屏 App、播放视频）也按当时的方向换算，见下文 `run`。
 - **什么时候写具体方向**：坐标来自界面转向之前截的旧图（比如截完图后界面又转回竖屏），写那张图的方向：`portrait`、`portrait-upside-down`、`landscape-left`（顶边朝左）、`landscape-right`（顶边朝右），与 `orientation` 子命令的名字相同；写了就以写的为准、不读显示器。要传原生竖屏坐标时写 `--orientation portrait`。带坐标的八个命令（`tap`、`double-tap`、`long-press`、`swipe`、`drag`、`pinch`、`rotate`、`touch`）都有这个选项，`run` 脚本里的这些行也能写。
 - `face-up`、`face-down` 说明不了屏幕朝哪边，写了是用法错误（退出码 64），在连接设备之前报出。
 - 库里是 `ScreenLocation` 三个工厂方法的 `orientation:` 参数，类型 `ScreenOrientation`，默认 `.portrait`，不自动判断（它是纯值，构造时没有会话）。要按界面方向换算时读 `session.screenOrientation`（每次都问设备，约 0.3 秒）或 `session.screenOrientationAtStart`（会话建立时的值，不耗时）再传进去。
@@ -453,7 +453,7 @@ EOF
 - 输出、退出码和写出的文件与命令自己执行时一样。相对路径按执行命令的 shell 的当前目录解析；`--stdin` 与 `run -` 读的是这条命令的标准输入，客户端读完后一并发过去。
 - 第一条命令约 2 秒（拉起、连接、第一种输入前的 0.5 秒）。之后不读屏幕的命令约 0.25 秒（`button home` 实测 0.26 秒）；坐标命令不写 `--orientation` 时每次读一次界面方向（约 0.3 秒；会话跨命令保留，建立时读到的方向可能已经过时），所以 `tap` 约 0.5 秒。发输入的命令最多每 30 秒多花约 0.4 秒核对 `dtuhidd`。
 - 同一台设备上的命令按到达顺序一条一条执行（`--settle-duration` 不同也一样），不同设备上的可以同时执行。
-- 拉不起来或连不上时，命令在自己的进程里照旧执行，并在标准错误上写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`。环境变量 `DEVICE_USE_NO_DAEMON` 设为非空且不是 `0` 时，每条命令都自己执行。
+- 拉不起来、连不上，或 10 秒内没有接手（被 SIGSTOP、卡死）时，命令在自己的进程里照旧执行，并在标准错误上写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`。环境变量 `DEVICE_USE_NO_DAEMON` 设为非空且不是 `0` 时，每条命令都自己执行。
 - 常驻进程在执行中途退出（崩溃、被 `daemon stop` 或 `kill`）时，命令报 `resultUnknown`、退出码 1：不知道输入有没有送到，先截图再决定，不要盲目重发。还没开始执行的命令（在排队，或常驻进程正在退出）不会这样，由客户端自己执行；常驻进程开始执行前会先告诉客户端，两种情况由此区分。命令自己执行时不会有这个错误。
 
 **生命周期**：

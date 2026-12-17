@@ -51,6 +51,10 @@ enum DaemonEvent: Codable, Sendable, Equatable {
 }
 
 /// What `device-use daemon status` shows about one background process.
+///
+/// `daemon status` and `daemon stop --all` ask the processes of other executables too, which may be other
+/// versions: a field added later is read with a default when it is missing, so such a process is still
+/// listed and stopped.
 struct DaemonStatus: Codable, Sendable, Equatable {
     var processIdentifier: Int32
     /// It is exiting and only finishes the commands it is running.
@@ -64,6 +68,31 @@ struct DaemonStatus: Codable, Sendable, Equatable {
     var runningRequestCount: Int
     /// The names of the devices the background process holds a session with.
     var devices: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case processIdentifier
+        case stopping
+        case version
+        case executablePath
+        case startDate
+        case lastRequestEndDate
+        case runningRequestCount
+        case devices
+    }
+}
+
+extension DaemonStatus {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        processIdentifier = try container.decode(Int32.self, forKey: .processIdentifier)
+        version = try container.decode(String.self, forKey: .version)
+        executablePath = try container.decode(String.self, forKey: .executablePath)
+        startDate = try container.decode(Date.self, forKey: .startDate)
+        lastRequestEndDate = try container.decodeIfPresent(Date.self, forKey: .lastRequestEndDate)
+        runningRequestCount = try container.decodeIfPresent(Int.self, forKey: .runningRequestCount) ?? 0
+        devices = try container.decodeIfPresent([String].self, forKey: .devices) ?? []
+        stopping = try container.decodeIfPresent(Bool.self, forKey: .stopping) ?? false
+    }
 }
 
 /// Turns messages into lines and back.

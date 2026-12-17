@@ -77,6 +77,7 @@ The command ran in its own process instead, with the same result, only about a s
 
 - `The remote input service on <device> restarted (dtuhidd <old> → <new>); …` or `The connection to <device> was lost; …`: the background process found its connection to that device stale and exits; the next command starts a new one. Nothing to do.
 - `The background process is stopping.` or `The background process closed the connection before taking the command.`: it was exiting (ten minutes idle, `daemon stop`, or a stale connection) as the command came, so the command never ran there; the next command starts a new one.
+- `The background process did not take the command within 10.0 seconds.`: it is stopped (SIGSTOP, a debugger) or stuck. `device-use daemon stop` ends it (it is killed if it does not end within 5 seconds); the next command starts a new one.
 - `The background process did not start within …; its log is /tmp/device-use-<uid>/<digest>.log.`: read that log. If every command says this, tell the user; `DEVICE_USE_NO_DAEMON=1` runs every command on its own meanwhile.
 - `/tmp/device-use-<uid> is not a folder …` or `… belongs to user …`: something else owns the folder where background processes keep their sockets. Tell the user; do not delete it yourself.
 

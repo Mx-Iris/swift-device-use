@@ -89,6 +89,46 @@ struct DaemonClientTests {
         }
     }
 
+    @Test("a background process that never takes the request leaves the command to the client after a while")
+    func aBackgroundProcessThatNeverTakesTheRequestFallsBack() async throws {
+        let folder = try TemporaryDaemonFolder()
+        // Accepts connections and never answers, as a process stopped with SIGSTOP does.
+        let listener = try DaemonListener(socketURL: folder.files.socketURL)
+        let holding = Task {
+            var channels: [DaemonChannel] = []
+            for await channel in listener.connections {
+                channels.append(channel)
+            }
+            for channel in channels {
+                channel.close()
+            }
+        }
+        let client = DaemonClient(
+            files: folder.files, startDaemon: { _ in Issue.record("Nothing should start") },
+            startTimeout: RunningDaemonServer.patience, acceptTimeout: .milliseconds(200))
+        let runRequest = request()
+
+        let outcome = await withTaskGroup(of: DaemonClient.Outcome?.self) { group in
+            group.addTask {
+                try? await client.run(runRequest, streams: Self.silentStreams)
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        listener.close()
+        await holding.value
+
+        guard case .unavailable? = outcome else {
+            Issue.record("Expected the client to run the command itself, got \(String(describing: outcome))")
+            return
+        }
+    }
+
     @Test("a background process that goes away after taking the request leaves the result unknown")
     func aConnectionClosedAfterTheRequestWasTakenIsResultUnknown() async throws {
         let folder = try TemporaryDaemonFolder()

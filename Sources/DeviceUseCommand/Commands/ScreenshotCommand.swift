@@ -51,14 +51,19 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     ///
     /// The orientation is the one read when the session started, at no cost, unless the caller's session
     /// outlives a turn of the interface (``InputStepContext/readsScreenOrientationFreshly``, as in the
-    /// background process), which reads it again (about 0.3 seconds). For about a second after the interface
-    /// turns it may disagree with the screenshot's shape.
+    /// background process). Then it is read again after the screenshot (about 0.3 seconds), and only for
+    /// `--json`, the one output that shows it; a reading that fails leaves it out rather than failing a
+    /// screenshot already saved. For about a second after the interface turns it may disagree with the
+    /// screenshot's shape.
     func report(on session: InputSession) async throws -> InputReport {
         let record = try await ScreenshotDestination(path: path).capture(from: session, region: region)
         let notes = [record.regionNote, record.landscapeNote].compactMap { $0 }
-        let orientation = InputStepContext.readsScreenOrientationFreshly
-            ? try await session.screenOrientation
-            : session.screenOrientationAtStart
+        let orientation: ScreenOrientation?
+        if InputStepContext.readsScreenOrientationFreshly {
+            orientation = options.json ? try? await session.screenOrientation : nil
+        } else {
+            orientation = session.screenOrientationAtStart
+        }
         return InputReport(
             detail: record.detail,
             note: notes.isEmpty ? nil : notes.joined(separator: " "),

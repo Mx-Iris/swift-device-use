@@ -357,6 +357,18 @@ struct DaemonFilesTests {
 
 @Suite("Background process wire format")
 struct DaemonProtocolTests {
+    @Test("a status from another version that lacks later fields is still read")
+    func aStatusWithoutLaterFieldsIsRead() throws {
+        let line = Data(#"{"processIdentifier":42,"version":"0.11.0","executablePath":"/a/device-use","startDate":0}"#.utf8)
+
+        let status = try DaemonLine.decode(DaemonStatus.self, from: line)
+
+        #expect(status.processIdentifier == 42)
+        #expect(!status.stopping)
+        #expect(status.devices.isEmpty)
+        #expect(status.runningRequestCount == 0)
+    }
+
     @Test("a request and every kind of event round-trip as one JSON object on one line")
     func aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine() throws {
         let run = DaemonRequest.run(DaemonRunRequest(
@@ -468,6 +480,37 @@ struct DaemonServerTests {
         #expect(longEvents.last == .finished(exitCode: 1))
         #expect(handler.cancellationCount == 1)
         try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
+    @Test("a connection that says nothing at the draining socket does not keep the server from exiting")
+    func aSilentConnectionAtTheDrainingSocketDoesNotKeepTheServerAlive() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = LongCommandBesideALostConnection()
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler, idleTimeout: nil)
+        let longCommand = Task {
+            try await running.events(answering: runRequest(arguments: ["run", "--device", "Lab iPad"]))
+        }
+        await handler.waitUntilTheLongCommandStarts()
+        _ = try await running.events(answering: runRequest(arguments: ["tap", "1", "2", "--device", "Lab iPhone"]))
+        let drainingPath = folder.files.drainingSocketURL(processIdentifier: getpid()).path(percentEncoded: false)
+        var deadline = ContinuousClock.now + RunningDaemonServer.patience
+        while !FileManager.default.fileExists(atPath: drainingPath), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let silent = try DaemonConnection.open(socketURL: URL(filePath: drainingPath))
+
+        handler.openGate()
+        _ = try await longCommand.value
+        let processIdentifierPath = folder.files.processIdentifierURL.path(percentEncoded: false)
+        deadline = ContinuousClock.now + .seconds(15)
+        while FileManager.default.fileExists(atPath: processIdentifierPath), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let stoppedWhileConnected = !FileManager.default.fileExists(atPath: processIdentifierPath)
+        silent.close()
+        try await running.serving.value
+
+        #expect(stoppedWhileConnected)
     }
 
     @Test("a server asked to stop before it listens returns at once instead of rejecting every request")

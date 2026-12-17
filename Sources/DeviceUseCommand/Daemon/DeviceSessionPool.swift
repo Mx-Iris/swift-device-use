@@ -113,10 +113,10 @@ actor DeviceSessionPool {
         do {
             result = try await body(provideSession)
         } catch {
-            await finish(slot, failureRecorder: failureRecorder)
+            await finish(slot, failureRecorder: failureRecorder, inputServiceCheck: check)
             throw error
         }
-        let connectionLost = await finish(slot, failureRecorder: failureRecorder)
+        let connectionLost = await finish(slot, failureRecorder: failureRecorder, inputServiceCheck: check)
         return .ran(result, connectionLost: connectionLost)
     }
 
@@ -151,14 +151,19 @@ actor DeviceSessionPool {
         return slot
     }
 
-    /// Frees the device for the next request, after marking it stale when the command lost the connection.
-    /// Returns whether it did.
+    /// Frees the device for the next request, after marking it stale when the command lost the connection,
+    /// and, for a request that sent input while `dtuhidd`'s process was not known, reading it now (see
+    /// ``DeviceSessionSlot/recordInputServiceAfterInput(checking:)``). Returns whether the connection was lost.
     @discardableResult
-    private func finish(_ slot: DeviceSessionSlot, failureRecorder: CommandFailureRecorder) async -> Bool {
+    private func finish(
+        _ slot: DeviceSessionSlot, failureRecorder: CommandFailureRecorder, inputServiceCheck: InputServiceCheck?
+    ) async -> Bool {
         let connectionLost = failureRecorder.codes.contains(where: Self.connectionLossCodes.contains)
         if connectionLost {
             #log(.info, "The connection to \(slot.device.name, privacy: .public) was lost; this process will restart")
             await slot.markStale(reason: "The connection to \(slot.device.name) was lost; device-use starts a new background process.")
+        } else if let inputServiceCheck {
+            await slot.recordInputServiceAfterInput(checking: inputServiceCheck)
         }
         await slot.endTurn()
         return connectionLost
@@ -284,6 +289,22 @@ actor DeviceSessionSlot {
             inputServiceProcessIdentifier = try? await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
         }
         return started
+    }
+
+    /// After a request that sent input, reads `dtuhidd`'s process identifier when it is not known yet: it
+    /// was not running when the session started (the first input started it, and the connection is bound to
+    /// that one), or that reading failed. Taken later, at a check, a reading could already be a restarted
+    /// `dtuhidd`'s, and the restart would never be noticed. A reading that fails marks the connection stale.
+    func recordInputServiceAfterInput(checking inputServiceCheck: InputServiceCheck) async {
+        guard stale == nil, !sessions.isEmpty, inputServiceProcessIdentifier == nil else {
+            return
+        }
+        lastInputServiceCheck = .now
+        do {
+            inputServiceProcessIdentifier = try await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
+        } catch {
+            markStale(reason: "Could not check the remote input service on \(device.name); device-use starts a new background process.")
+        }
     }
 
     func markStale(reason: String) {

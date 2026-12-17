@@ -99,11 +99,23 @@ final class RecordingSessionPool: Sendable {
 /// Answers the pool's checks of the remote HID service with process identifiers in turn (the last one
 /// repeats; `nil` throws), and counts the checks.
 final class ScriptedInputService: Sendable {
-    private let remaining: Mutex<[Int32?]>
+    /// What one check reads.
+    enum Reading: Sendable {
+        case running(Int32)
+        case notRunning
+        case fails
+    }
+
+    private let remaining: Mutex<[Reading]>
     private let checks = Mutex(0)
 
-    init(processIdentifiers: [Int32?]) {
-        remaining = Mutex(processIdentifiers)
+    init(readings: [Reading]) {
+        remaining = Mutex(readings)
+    }
+
+    /// `nil` stands for a reading that fails.
+    convenience init(processIdentifiers: [Int32?]) {
+        self.init(readings: processIdentifiers.map { identifier in identifier.map(Reading.running) ?? .fails })
     }
 
     var checkCount: Int {
@@ -115,10 +127,14 @@ final class ScriptedInputService: Sendable {
             processIdentifier: { [self] _ in
                 checks.withLock { $0 += 1 }
                 let next = remaining.withLock { values in values.count > 1 ? values.removeFirst() : values[0] }
-                guard let next else {
+                switch next {
+                case .running(let processIdentifier):
+                    return processIdentifier
+                case .notRunning:
+                    return nil
+                case .fails:
                     throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1.")
                 }
-                return next
             },
             recheckInterval: recheckInterval)
     }
@@ -303,6 +319,33 @@ struct DaemonRequestRunnerTests {
             if case .output(_, let line) = event { line } else { nil }
         }.joined()
         #expect(output.contains(#""code":"resultUnknown""#))
+        _ = recorder.takeEvents()
+    }
+
+    @Test("a screenshot reads the orientation only for --json, and a failed reading does not fail it")
+    func aScreenshotReadsTheOrientationOnlyForJSON() async throws {
+        let screenshot = Screenshot(pngRepresentation: DevicectlClient.pngSignature, pixelWidth: 828, pixelHeight: 1792)
+        let devicectl = RecordingDevicectl { arguments in
+            if arguments.starts(with: DevicectlClient.displaysCommand) {
+                throw DeviceUseError(.devicectlFailed, "The tunnel connection failed.")
+            }
+            guard let destinationIndex = arguments.firstIndex(of: "--destination") else {
+                throw DeviceUseError(.devicectlFailed, "The test did not expect devicectl \(arguments.joined(separator: " ")).")
+            }
+            try screenshot.pngRepresentation.write(to: URL(filePath: arguments[destinationIndex + 1]))
+            let result: [String: Any] = ["width": screenshot.pixelWidth, "height": screenshot.pixelHeight, "imageFormat": "png"]
+            return try JSONSerialization.data(withJSONObject: ["info": ["outcome": "success"], "result": result])
+        }
+        let recorder = RecordingSessionPool(devicectl: devicectl)
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+        let folder = try TemporaryFolder()
+
+        let plain = await runner.runCollecting(["screenshot", folder.pngPath])
+        let json = await runner.runCollecting(["screenshot", folder.pngPath, "--json"])
+
+        #expect(plain.result == .finished(exitCode: 0))
+        #expect(json.result == .finished(exitCode: 0))
+        #expect(devicectl.commandCount(startingWith: DevicectlClient.displaysCommand) == 1)
         _ = recorder.takeEvents()
     }
 
@@ -569,6 +612,27 @@ struct InputServiceCheckTests {
             return
         }
         #expect(reason.contains("647 → 900"))
+        _ = recorder.takeEvents()
+    }
+
+    @Test(
+        "when dtuhidd is not running as the session starts, or the reading fails, it is read after the first input, so a later restart is caught",
+        arguments: [ScriptedInputService.Reading.notRunning, .fails])
+    func anUnknownStartingProcessIsReadAfterTheFirstInput(startingReading: ScriptedInputService.Reading) async throws {
+        // Not running or unreadable as the session starts; 900 once the first tap started it; 950 after a restart.
+        let inputService = ScriptedInputService(readings: [startingReading, .running(900), .running(950)])
+        let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let first = await runner.runCollecting(["tap", "1", "2"])
+        let second = await runner.runCollecting(["tap", "1", "2"])
+
+        #expect(first.result == .finished(exitCode: 0))
+        guard case .declinedNeedingRestart(let reason) = second.result else {
+            Issue.record("Expected the second request to be declined, got \(second.result)")
+            return
+        }
+        #expect(reason.contains("900 → 950"))
         _ = recorder.takeEvents()
     }
 

@@ -195,8 +195,11 @@ enum DaemonOutputStream: String, Codable, Sendable {
     case standardError
 }
 
+/// Fields added later decode with a default when missing, so other versions' processes are still listed.
 struct DaemonStatus: Codable, Sendable, Equatable {
     var processIdentifier: Int32
+    /// Exiting: only finishes the commands it runs, answering at its draining socket.
+    var stopping: Bool
     var version: String
     var executablePath: String
     var startDate: Date
@@ -418,6 +421,8 @@ C1. **检查点：真机上几百条单独命令不再恶化**（已完成） �
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 3 轮审查：等 `accepted` 有 10 秒上限；截图只在 `--json` 时读方向；`dtuhidd` 基准不明时在第一次输入后读 | 被挂起或卡死的常驻进程原先让每条命令一直卡住；常驻进程里每张截图原先多 0.3 秒且读方向失败会让存好的截图报错；会话建立时 `dtuhidd` 没在跑（照恢复步骤结束它之后正是如此）或读取失败，原先到下一次核对才把读到的当基准，那之前的重启永远查不出 |
+| 2026-12-17 | 第 3 轮审查：收尾 socket 上的连接并行处理且不计入活动；状态里后加的字段缺失时取默认值 | 一条不说话的连接原先能让收尾中的进程退不掉；`daemon status`、`stop --all` 会问别的版本的进程，少一个字段原先就解码失败、当成不应答 |
 | 2026-12-17 | 第 2 轮审查：收尾期间经 `.draining.sock` 应答 `status` 与 `stop` | 换进程时主 socket 一开始就删了（让位给新进程），等别的设备上的命令做完的那最多 10 分钟里，`daemon status`、`stop` 都找不到旧进程；保留主 socket 又会让新命令被拒收、全退回本进程执行，所以另开一个只管状态与停止的 socket |
 | 2026-12-17 | 第 2 轮审查：取能力后的等待结束时查取消 | 等 0.5 秒期间被取消的请求，原先 `try?` 吞掉取消、照样发出第一个事件再抬起；现在抛 `CancellationError`、不缓存这个能力，下一条请求重新等。取能力本身因取消失败时也不再报成 `inputUnavailable`（那会被当成丢连接、换进程） |
 | 2026-12-17 | 第 2 轮审查：拉起前就收到 SIGTERM 时立即退出；拉起的进程在 `/`；监听队列 `SOMAXCONN` | 前者原先会让进程一直开着、拒收一切；工作目录原先继承客户端的，占住外接卷；队列满时连接被拒与进程已死看起来一样，客户端会删掉活进程的 socket 另起一个，16 太小 |

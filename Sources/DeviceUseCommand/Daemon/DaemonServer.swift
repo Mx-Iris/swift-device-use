@@ -169,12 +169,18 @@ actor DaemonServer {
         }
         await withDiscardingTaskGroup { drainingGroup in
             drainingGroup.addTask {
-                for await channel in drainingListener.connections {
-                    await self.handle(channel)
+                await withDiscardingTaskGroup { connectionGroup in
+                    for await channel in drainingListener.connections {
+                        connectionGroup.addTask {
+                            await self.handle(channel, countsAsActivity: false)
+                        }
+                    }
                 }
             }
             await body()
             drainingListener.close()
+            // A connection that has not sent its request is not waited for.
+            drainingGroup.cancelAll()
         }
     }
 
@@ -223,13 +229,19 @@ actor DaemonServer {
             devices: await runHandler.deviceNames())
     }
 
-    private func handle(_ channel: DaemonChannel) async {
-        openConnectionCount += 1
-        lastActivity = timeSource.now()
+    /// Answers the one request `channel` carries. A connection that `countsAsActivity` keeps the process
+    /// from going idle and is waited for while it stops; one at the draining socket is not.
+    private func handle(_ channel: DaemonChannel, countsAsActivity: Bool = true) async {
+        if countsAsActivity {
+            openConnectionCount += 1
+            lastActivity = timeSource.now()
+        }
         defer {
             channel.close()
-            openConnectionCount -= 1
-            lastActivity = timeSource.now()
+            if countsAsActivity {
+                openConnectionCount -= 1
+                lastActivity = timeSource.now()
+            }
         }
         guard let line = await channel.nextLine() else {
             return
@@ -333,6 +345,39 @@ struct DaemonConnection: Sendable {
             return nil
         }
         return try DaemonLine.decode(DaemonEvent.self, from: line)
+    }
+
+    /// What ``nextEvent(within:)`` found.
+    enum TimedEvent: Sendable {
+        /// An event, or `nil` when the background process closed the connection.
+        case received(DaemonEvent?)
+        case unreadable
+        case timedOut
+    }
+
+    /// The next event, waiting at most `timeout` for it. An event that arrives just as the time runs out is
+    /// still returned, so none is read and then dropped.
+    func nextEvent(within timeout: Duration) async -> TimedEvent {
+        await withTaskGroup(of: TimedEvent.self) { group in
+            group.addTask {
+                do {
+                    return .received(try await nextEvent())
+                } catch {
+                    return .unreadable
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return .timedOut
+            }
+            let first = await group.next() ?? .timedOut
+            group.cancelAll()
+            let second = await group.next() ?? .timedOut
+            if case .received(let event?) = second, case .timedOut = first {
+                return .received(event)
+            }
+            return first
+        }
     }
 
     func close() {

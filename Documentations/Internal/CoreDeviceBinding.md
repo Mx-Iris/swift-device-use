@@ -1,6 +1,6 @@
 # DeviceUse：实现说明
 
-> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)；文字识别、粘贴确认框与恢复剪贴板见[截图找字](../Evolutions/0009-screen-text-recognition.md)；命令行按界面方向自动换算坐标见[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)；等画面静止、截一块与脚本逐步截图见[真机走查反馈](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)。
+> 配套提案见[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)；`device-use run` 见[一次连接连续执行多步输入](../Evolutions/0003-run-script.md)；截图、方向、App 控制与新手势见[补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)；横屏坐标见[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)；文字识别、粘贴确认框与恢复剪贴板见[截图找字](../Evolutions/0009-screen-text-recognition.md)；命令行按界面方向自动换算坐标见[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)；等画面静止、截一块与脚本逐步截图见[真机走查反馈](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)；各条命令共用连接的常驻进程见[常驻进程](../Evolutions/draft-shared-connection-daemon.md)。
 > 本文记录实际落地的实现、与提案的差异，以及当前覆盖范围与已知降级。面向维护者。
 
 ## 背景与目标
@@ -85,7 +85,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 `devicectl device info displays` 的主显示器有 `currentOrientation`（`rot0`、`rot90`、`rot180`、`rot270`），会话建立时 `ScreenGeometry.init?(_:)` 已经把它解析成 `rotationFromNativeOrientation`。它跟着界面转：横屏坐标的真机核实里，Safari 在 `landscape-left` 时为 `rot270`、`landscape-right` 时为 `rot90`，设回竖屏为 `rot0`；主屏幕上设 `landscape-left` 仍是 `rot0`、截图也是竖的。同一份输出里的设备方向字段（`currentDeviceOrientation`、`currentDeviceNonFlatOrientation`）跟着设备转，App 不转时与界面不一致，平放时是 `faceUp`，不能用。`ScreenOrientation.init?(rotationFromNativeOrientation:)` 做对应：0 → `portrait`、90 → `landscapeRight`、270 → `landscapeLeft`（真机核实），180 → `portraitUpsideDown`（按几何推得，没有 iPad 核实），其他角度为 `nil`。`InputSession.screenOrientationAtStart` 用会话建立时的值（不认识的角度退回 `.portrait`），`screenOrientation` 每次重读（约 0.3 秒，不认识的角度抛 `devicectlFailed`）。`ScreenLocation` 仍是显式方向、默认 `.portrait`：它是纯值，构造时没有会话，自动判断只在命令行做。
 
 **字段比截图先跟上转屏，所以自己截图的命令要对照横竖。**
-提案前期的小实验（iPhone 11，iOS 27.2.1，前台 Safari）：`devicectl device orientation set` 返回后约 0.6 秒的第一次读取，`currentOrientation` 已是目标值且此后稳定；截图要慢一些，切回竖屏后立刻截的图仍是 1792 × 828，约 1 秒时截的都已跟上。因此 `InputSession.readTextOnScreenInInterfaceOrientation(languages:)`（`package` 级，`tap --text`、`find-text` 与粘贴确认框共用）先截图、再读方向，横竖对不上就在会话时钟上等 1 秒（`interfaceTurnRetryDelay`）重截、重读一次，仍对不上抛 `locationOutOfBounds`（“The interface is turning …”）；先对照再识别，重试不白做一次识别。坐标命令不截图，单条命令直接用 `screenOrientationAtStart`；`run` 经 `@TaskLocal` 的 `InputStepContext.readsScreenOrientationFreshly` 让每个 `auto` 坐标步骤在执行前读 `screenOrientation`，`perform(on:)` 的签名不变。脚本里的 `screenshot` 步骤不读方向：它走 `perform(on:)`，结果（`StepResult`）没有方向字段；单条 `screenshot` 走 `report(on:)`，`--json` 的 `orientation` 用 `screenOrientationAtStart`，是命令开始时的方向，转屏后约 1 秒内可能与截图横竖不一致。
+提案前期的小实验（iPhone 11，iOS 27.2.1，前台 Safari）：`devicectl device orientation set` 返回后约 0.6 秒的第一次读取，`currentOrientation` 已是目标值且此后稳定；截图要慢一些，切回竖屏后立刻截的图仍是 1792 × 828，约 1 秒时截的都已跟上。因此 `InputSession.readTextOnScreenInInterfaceOrientation(languages:)`（`package` 级，`tap --text`、`find-text` 与粘贴确认框共用）先截图、再读方向，横竖对不上就在会话时钟上等 1 秒（`interfaceTurnRetryDelay`）重截、重读一次，仍对不上抛 `locationOutOfBounds`（“The interface is turning …”）；先对照再识别，重试不白做一次识别。坐标命令不截图；`run` 与常驻进程经 `@TaskLocal` 的 `InputStepContext.readsScreenOrientationFreshly` 让每个 `auto` 坐标步骤在执行前读 `screenOrientation`（常驻进程的会话跨命令保留，建立时读到的方向可能已经过时），命令自己执行时直接用 `screenOrientationAtStart`，`perform(on:)` 的签名不变。脚本里的 `screenshot` 步骤不读方向：它走 `perform(on:)`，结果（`StepResult`）没有方向字段；单条 `screenshot` 走 `report(on:)`：自己执行时 `--json` 的 `orientation` 用 `screenOrientationAtStart`，是命令开始时的方向；在常驻进程里只在 `--json` 时于截图后读一次，读失败就不给，不让已经存好的截图报失败。转屏后约 1 秒内两者都可能与截图横竖不一致。
 
 **文字识别用 Vision 的 `RecognizeTextRequest`，`.accurate`，中文在前。**
 `VisionTextRecognizer` 是识别的唯一实现，默认语言顺序 `zh-Hans, zh-Hant, ja-JP, ko-KR, en-US`（`TextRecognitionLanguages.standard`）。提案阶段拿真机截图做的小实验定下这几条：英文排在前面时中文几乎认不出；开自动语言检测会把中英混排认错；`.fast` 级别几乎认不出界面上的字。Vision 给的框是图片的比例，用原图尺寸换算回像素（`toImageCoordinates(_:origin: .upperLeft)`），所以放大与否不影响坐标。结果按阅读顺序排（`sortedInReadingOrder()`）：两行中心的垂直距离小于较矮那行高度的一半就算同一行、按 x 排，否则按 y 排。
@@ -94,7 +94,7 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 @2x 的 iPhone 11（828 × 1792）上，Vision 会把“播客”这类短的中文标签认错或给很低的置信度，放大 2 倍后都对了。阈值 `upscalingThreshold = 1000` 按实验定，只在 @2x 机型上验证过；@3x 机型截图短边超过 1000，不放大，效果待测。
 
 **识别模型会冷启动，而且不止一次。**
-系统加载识别模型时一次识别要 27–30 秒（提案实验里最长约一分钟），之后约 0.5 秒。真机验收时发现，不只开机后的第一次，闲置一阵之后也会再冷启动一次（一次 `wait-for-text` 用了 27.6 秒）。库不预热、不缓存：每条命令重新截图识别，常驻进程另写提案。等待循环 `repeatUntilFound` 因此**先完整试一次再看时间**，每次之间隔 250 毫秒、最后一次在到点时开始，所以冷启动不会让 `wait-for-text` 还没读就超时；超时为 0 就只读一次。`waitForText` 遇到多处命中立即报错，再等也不会变成唯一；`waitForTextToDisappear` 把多处命中算作仍在。
+系统加载识别模型时一次识别要 27–30 秒（提案实验里最长约一分钟），之后约 0.5 秒。真机验收时发现，不只开机后的第一次，闲置一阵之后也会再冷启动一次（一次 `wait-for-text` 用了 27.6 秒）。库不预热、不缓存：每条命令重新截图识别。常驻进程里 Vision 留在同一个进程，冷启动是否因此少见没有测过。等待循环 `repeatUntilFound` 因此**先完整试一次再看时间**，每次之间隔 250 毫秒、最后一次在到点时开始，所以冷启动不会让 `wait-for-text` 还没读就超时；超时为 0 就只读一次。`waitForText` 遇到多处命中立即报错，再等也不会变成唯一；`waitForTextToDisappear` 把多处命中算作仍在。
 
 **识别器可注入，测试不依赖 Vision 的输出。**
 `TextRecognizing` 是包内协议，`InputSession` 的包内初始化器收下它，默认 `VisionTextRecognizer()`；测试用 `RecordingTextRecognizer` 按调用次序返回预设的行。Vision 本身只在 `TextRecognitionTests` 里用 CoreText 现画的中英文图片测，不提交真机截图。`InputSession.readTextOnScreen(languages:)` 是 `package` 级的“截图加识别结果”：`find-text` 与 `tap --text` 都要同时拿到截图（保存、判断横屏、换算）和识别结果，公开 API 因此不必扩大。
@@ -200,6 +200,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 核对脚本读独立的符号清单 `Frameworks/CoreDeviceRequiredSymbols.txt`，而不是接口里逐条注释。
 - 命令行入口文件叫 `DeviceUseCommandLine.swift`，避免类型与模块同名；子命令按类别分文件。
 - `DeviceDescription` 多了 `Codable`，用于 `devices --json`。
+- 常驻进程：原方案在进程内重建失效的会话，真机验收发现 CoreDevice 在一个进程里只建一次能力实现，改为换进程；`daemon stop` 原写“3 秒后还在应答就发 SIGTERM”，改为按进程号等 5 秒后 SIGKILL；协议加了 `accepted`、收尾中的进程另开 `.draining.sock`。理由见常驻进程提案的决策日志。
 
 ## 验证
 
@@ -228,7 +229,8 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，都没有核实。恢复后的内容来源是 `dtpasteboardd`，用户再粘贴时会再弹确认框；原来为空的剪贴板恢复后留着一个空的文字项。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
 - 截图找字：识别模型冷启动（开机后第一次，以及闲置一阵后）时一次要 27–30 秒；主屏幕图标下的 App 名字不响应点按，`tap --text` 点了没反应；只在 @2x 的 iPhone 11 上实测过。
 - 等画面静止：静止的画面要拍三张，release 版本约 1.7–2.7 秒，debug 版本逐像素比较慢得多；两道门槛只在 @2x 的 iPhone 11 上量过；只看“一段时间没变”，加载图标先停、内容后到时会早早返回。
-- 设备上的 `dtuhidd` 每个会话泄漏一条到 `backboardd` 的管理连接，触控屏被接管的延迟随会话数线性增长。每种输入第一次用时等 0.5 秒，只能把触摸丢失推迟到约 450 次会话之后；那之前手势节奏就会开始走样。恢复要结束 `dtuhidd` 或重启设备，库不自动做（它也会结束 Xcode Device Hub 的会话）。
+- 设备上的 `dtuhidd` 每个会话泄漏一条到 `backboardd` 的管理连接，触控屏被接管的延迟随会话数线性增长。每种输入第一次用时等 0.5 秒，只能把触摸丢失推迟到约 450 次会话之后；那之前手势节奏就会开始走样。命令行经常驻进程共用会话，整个工作过程只开两三个会话；库的调用方每新建一个 `InputSession` 仍开一个。恢复要结束 `dtuhidd` 或重启设备，库不自动做（它也会结束 Xcode Device Hub 的会话）。
+- 常驻进程最多每 30 秒核对一次 `dtuhidd` 的进程号：两次核对之间 `dtuhidd` 重启后发的触摸会被丢掉、不报错；自己结束过 `dtuhidd` 或重启过设备，下一条命令之前先 `device-use daemon stop`。CoreDevice 不报告连接失效，核对是唯一的办法。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 
@@ -239,7 +241,6 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
 - 按文字偏移点击（如 `tap --text 设置 --offset 0,-90`），用来点主屏幕名字上方的图标；按序号挑选多处命中（`--index`）；@3x 机型上是否也要放大。
-- 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接和每种输入 0.5 秒的等待，也让 `dtuhidd` 的泄漏不再随命令数增长；另写提案，复用 `InputStep`。
 
 ## 延伸阅读
 
