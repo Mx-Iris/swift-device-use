@@ -30,22 +30,47 @@ final class ScriptedRunHandler: DaemonRunHandling {
     let exitCode: Int32
     let devices: [String]
     let waitsUntilCancelled: Bool
-    let runsFor: Duration?
+    private let gate: AsyncStream<Void>?
+    private let gateOpener: AsyncStream<Void>.Continuation?
+    private let started: AsyncStream<Void>
+    private let startedSignal: AsyncStream<Void>.Continuation
     private let recordedRequests = Mutex<[DaemonRunRequest]>([])
     private let cancellations = Mutex(0)
 
+    /// - Parameter waitsForGate: The command runs until ``openGate()``, to keep a request running as long
+    ///   as a test needs.
     init(
         outputLines: [String] = [],
         exitCode: Int32 = 0,
         devices: [String] = [],
         waitsUntilCancelled: Bool = false,
-        runsFor: Duration? = nil
+        waitsForGate: Bool = false
     ) {
         self.outputLines = outputLines
         self.exitCode = exitCode
         self.devices = devices
         self.waitsUntilCancelled = waitsUntilCancelled
-        self.runsFor = runsFor
+        if waitsForGate {
+            let (gate, gateOpener) = AsyncStream.makeStream(of: Void.self)
+            self.gate = gate
+            self.gateOpener = gateOpener
+        } else {
+            gate = nil
+            gateOpener = nil
+        }
+        (started, startedSignal) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    /// Lets a command waiting for the gate end.
+    func openGate() {
+        gateOpener?.finish()
+    }
+
+    /// Returns once a command has started.
+    func waitUntilACommandStarts() async {
+        for await _ in started {
+            return
+        }
     }
 
     var requests: [DaemonRunRequest] {
@@ -58,6 +83,7 @@ final class ScriptedRunHandler: DaemonRunHandling {
 
     func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32 {
         recordedRequests.withLock { $0.append(request) }
+        startedSignal.yield()
         for line in outputLines {
             emit(.output(stream: .standardOutput, line: line))
         }
@@ -67,8 +93,8 @@ final class ScriptedRunHandler: DaemonRunHandling {
             }
             cancellations.withLock { $0 += 1 }
         }
-        if let runsFor {
-            try? await Task.sleep(for: runsFor)
+        if let gate {
+            for await _ in gate {}
             if Task.isCancelled {
                 cancellations.withLock { $0 += 1 }
             }
@@ -87,17 +113,22 @@ struct RunningDaemonServer {
     let files: DaemonFiles
     let serving: Task<Void, any Error>
 
+    /// Waits for real time are long: the test process sometimes stalls for several seconds while other
+    /// suites start, and a test must not mistake that for a server that never started.
+    static let patience: Duration = .seconds(30)
+
     static func start(
         in folder: TemporaryDaemonFolder,
         handler: any DaemonRunHandling,
-        idleTimeout: Duration? = DaemonServer.defaultIdleTimeout
+        idleTimeout: Duration? = DaemonServer.defaultIdleTimeout,
+        timeSource: DaemonTimeSource = .continuous
     ) async throws -> RunningDaemonServer {
-        let server = DaemonServer(files: folder.files, runHandler: handler, idleTimeout: idleTimeout)
+        let server = DaemonServer(files: folder.files, runHandler: handler, idleTimeout: idleTimeout, timeSource: timeSource)
         let serving = Task { try await server.serve() }
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + patience
         while !FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)) {
             guard ContinuousClock.now < deadline else {
-                throw DaemonError("The test server did not start within 5 seconds.")
+                throw DaemonError("The test server did not start within \(patience).")
             }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -342,47 +373,169 @@ struct DaemonServerTests {
     }
 }
 
+/// Time for a server that moves only when a test says so; a sleep ends once the test has moved past it.
+final class ManualDaemonTime: Sendable {
+    private struct Sleeper {
+        var deadline: Duration
+        var continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var now: Duration = .zero
+        var sleepers: [Int: Sleeper] = [:]
+        var nextSleeperNumber = 0
+    }
+
+    private let state = Mutex(State())
+
+    var source: DaemonTimeSource {
+        DaemonTimeSource(
+            now: { [self] in state.withLock { $0.now } },
+            sleep: { [self] duration in try await sleep(for: duration) })
+    }
+
+    /// How many sleeps are waiting for the time to move.
+    var sleeperCount: Int {
+        state.withLock { $0.sleepers.count }
+    }
+
+    func advance(by duration: Duration) {
+        let due = state.withLock { state -> [CheckedContinuation<Void, any Error>] in
+            state.now += duration
+            let now = state.now
+            let dueNumbers = state.sleepers.filter { _, sleeper in sleeper.deadline <= now }.map(\.key)
+            return dueNumbers.compactMap { number in state.sleepers.removeValue(forKey: number)?.continuation }
+        }
+        for continuation in due {
+            continuation.resume()
+        }
+    }
+
+    /// Returns once something sleeps on this time, so moving it is not lost on a sleep that starts later.
+    func waitForASleeper() async throws {
+        let deadline = ContinuousClock.now + RunningDaemonServer.patience
+        while sleeperCount == 0 {
+            guard ContinuousClock.now < deadline else {
+                throw DaemonError("Nothing slept on the manual time.")
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    private func sleep(for duration: Duration) async throws {
+        let number = state.withLock { state in
+            defer { state.nextSleeperNumber += 1 }
+            return state.nextSleeperNumber
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let outcome = state.withLock { state -> Bool? in
+                    if Task.isCancelled {
+                        return false
+                    }
+                    if duration <= .zero {
+                        return true
+                    }
+                    state.sleepers[number] = Sleeper(deadline: state.now + duration, continuation: continuation)
+                    return nil
+                }
+                switch outcome {
+                case true?: continuation.resume()
+                case false?: continuation.resume(throwing: CancellationError())
+                case nil: break
+                }
+            }
+        } onCancel: {
+            let continuation = state.withLock { $0.sleepers.removeValue(forKey: number)?.continuation }
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+}
+
 @Suite("Background process lifetime")
 struct DaemonLifetimeTests {
     private func runRequest() -> DaemonRequest {
         .run(DaemonRunRequest(arguments: ["tap", "1", "2"], workingDirectory: "/tmp", standardInput: nil, clientDigest: TemporaryDaemonFolder.testIdentity.digest))
     }
 
-    @Test("the background process exits once its idle timeout has passed since the last request ended")
-    func theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest() async throws {
-        let folder = try TemporaryDaemonFolder()
-        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(), idleTimeout: .milliseconds(300))
-        _ = try await running.events(answering: runRequest())
-        let requestEnded = ContinuousClock.now
-
-        try await running.waitUntilItStops(within: .seconds(5))
-
-        #expect(ContinuousClock.now - requestEnded >= .milliseconds(250))
-        #expect(!FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
-        #expect(!FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)))
+    private func isServing(_ folder: TemporaryDaemonFolder) -> Bool {
+        FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false))
     }
 
-    @Test("a request that runs longer than the idle timeout keeps the background process alive until it ends")
+    @Test("the background process exits once its idle timeout has passed since the last connection closed")
+    func theDaemonExitsAfterTheIdleTimeoutSinceTheLastRequest() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let time = ManualDaemonTime()
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: ScriptedRunHandler(), idleTimeout: .seconds(600), timeSource: time.source)
+        time.advance(by: .seconds(300))
+        _ = try await running.events(answering: runRequest())
+
+        try await time.waitForASleeper()
+        time.advance(by: .seconds(599))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(isServing(folder), "600 seconds after the start but 599 after the request")
+
+        time.advance(by: .seconds(1))
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+        #expect(!FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+    }
+
+    @Test("a running command keeps the background process alive past the idle timeout, which counts from its end")
     func aRunningRequestKeepsTheDaemonAlive() async throws {
         let folder = try TemporaryDaemonFolder()
-        let handler = ScriptedRunHandler(exitCode: 0, runsFor: .milliseconds(700))
-        let running = try await RunningDaemonServer.start(in: folder, handler: handler, idleTimeout: .milliseconds(200))
+        let time = ManualDaemonTime()
+        let handler = ScriptedRunHandler(exitCode: 0, waitsForGate: true)
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: handler, idleTimeout: .seconds(600), timeSource: time.source)
+        let request = Task { try await running.events(answering: runRequest()) }
+        await handler.waitUntilACommandStarts()
 
-        let events = try await running.events(answering: runRequest())
-
-        #expect(events == [.finished(exitCode: 0)])
+        time.advance(by: .seconds(3_600))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(isServing(folder))
+        handler.openGate()
+        #expect(try await request.value == [.finished(exitCode: 0)])
         #expect(handler.cancellationCount == 0)
-        try await running.waitUntilItStops(within: .seconds(5))
+
+        try await time.waitForASleeper()
+        time.advance(by: .seconds(600))
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
+    @Test("a client that connected but has not sent its request yet keeps the background process alive")
+    func anOpenConnectionKeepsTheDaemonAlive() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let time = ManualDaemonTime()
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: ScriptedRunHandler(exitCode: 0), idleTimeout: .seconds(600), timeSource: time.source)
+        let connection = try DaemonConnection.open(socketURL: folder.files.socketURL)
+        try await Task.sleep(for: .milliseconds(100))
+
+        time.advance(by: .seconds(3_600))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(isServing(folder))
+        try connection.send(runRequest())
+        #expect(try await connection.nextEvent() == .finished(exitCode: 0))
+        connection.close()
+
+        try await time.waitForASleeper()
+        time.advance(by: .seconds(600))
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
     }
 
     @Test("without an idle timeout the background process keeps running until it is stopped")
     func noIdleTimeoutKeepsTheDaemonRunning() async throws {
         let folder = try TemporaryDaemonFolder()
-        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(), idleTimeout: nil)
+        let time = ManualDaemonTime()
+        let running = try await RunningDaemonServer.start(
+            in: folder, handler: ScriptedRunHandler(), idleTimeout: nil, timeSource: time.source)
 
-        try await Task.sleep(for: .milliseconds(300))
+        time.advance(by: .seconds(86_400))
+        try await Task.sleep(for: .milliseconds(100))
 
-        #expect(FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+        #expect(isServing(folder))
+        #expect(time.sleeperCount == 0)
         try await running.stopAndWait()
     }
 
@@ -392,13 +545,13 @@ struct DaemonLifetimeTests {
         try Data("99999\n".utf8).write(to: folder.files.processIdentifierURL)
         try Data().write(to: folder.files.socketURL)
         let starter = InProcessDaemonStarter(handler: ScriptedRunHandler(exitCode: 0))
-        let client = DaemonClient(files: folder.files, startDaemon: starter.start)
+        let client = DaemonClient(files: folder.files, startDaemon: starter.start, startTimeout: RunningDaemonServer.patience)
 
         let outcome = try await client.run(
             DaemonRunRequest(arguments: ["tap", "1", "2"], workingDirectory: "/tmp", standardInput: nil, clientDigest: TemporaryDaemonFolder.testIdentity.digest),
             streams: RecordedStreams().streams)
 
-        #expect(outcome == .finished(exitCode: 0))
+        #expect(outcome == .finished(exitCode: 0), "serve() threw \(starter.errors)")
         #expect(starter.startCount == 1)
         let processIdentifier = try String(contentsOf: folder.files.processIdentifierURL, encoding: .utf8)
         #expect(processIdentifier.trimmingCharacters(in: .whitespacesAndNewlines) == "\(getpid())")

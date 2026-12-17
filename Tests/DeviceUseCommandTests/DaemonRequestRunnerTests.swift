@@ -14,10 +14,22 @@ final class RecordingSessionPool: Sendable {
     private let failingTouchPhaseOfFirstSession: TouchPhase?
     private let lookups = Mutex<[String?]>([])
     private let startedDevices = Mutex<[String]>([])
+    private let inputServiceCheck: InputServiceCheck?
+    private let sessionClock: (any Clock<Duration>)?
 
-    init(devicectl: RecordingDevicectl = RecordingSessionPool.displayOnlyDevicectl(), failingTouchPhaseOfFirstSession: TouchPhase? = nil) {
+    /// - Parameters:
+    ///   - inputServiceCheck: How the pool checks the device's remote HID service; `nil` never checks.
+    ///   - sessionClock: The clock sessions time their input with; an immediate clock unless given.
+    init(
+        devicectl: RecordingDevicectl = RecordingSessionPool.displayOnlyDevicectl(),
+        failingTouchPhaseOfFirstSession: TouchPhase? = nil,
+        inputServiceCheck: InputServiceCheck? = nil,
+        sessionClock: (any Clock<Duration>)? = nil
+    ) {
         self.devicectl = devicectl
         self.failingTouchPhaseOfFirstSession = failingTouchPhaseOfFirstSession
+        self.inputServiceCheck = inputServiceCheck
+        self.sessionClock = sessionClock
     }
 
     /// A devicectl that only answers `device info displays`, for a portrait iPhone 11.
@@ -67,8 +79,37 @@ final class RecordingSessionPool: Sendable {
                     devicectl: devicectl.client,
                     textRecognizer: RecordingTextRecognizer(lines: []),
                     configuration: configuration,
-                    clock: clock)
-            })
+                    clock: sessionClock ?? clock)
+            },
+            inputServiceCheck: inputServiceCheck)
+    }
+}
+
+/// Answers the pool's checks of the remote HID service with process identifiers in turn (the last one
+/// repeats; `nil` throws), and counts the checks.
+final class ScriptedInputService: Sendable {
+    private let remaining: Mutex<[Int32?]>
+    private let checks = Mutex(0)
+
+    init(processIdentifiers: [Int32?]) {
+        remaining = Mutex(processIdentifiers)
+    }
+
+    var checkCount: Int {
+        checks.withLock { $0 }
+    }
+
+    func check(recheckInterval: Duration) -> InputServiceCheck {
+        InputServiceCheck(
+            processIdentifier: { [self] _ in
+                checks.withLock { $0 += 1 }
+                let next = remaining.withLock { values in values.count > 1 ? values.removeFirst() : values[0] }
+                guard let next else {
+                    throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1.")
+                }
+                return next
+            },
+            recheckInterval: recheckInterval)
     }
 }
 
@@ -252,7 +293,7 @@ struct DeviceSessionPoolTests {
     private func holdSession(
         of device: String, in pool: DeviceSessionPool, log: EventLog, holding: Duration
     ) async throws {
-        try await pool.withSession(device: device, configuration: .init(), failureRecorder: CommandFailureRecorder()) { startSession in
+        try await pool.withSession(device: device, configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()) { startSession in
             _ = try await startSession()
             log.append("start \(device)")
             try await Task.sleep(for: holding)
@@ -284,7 +325,7 @@ struct DeviceSessionPoolTests {
         // The iPhone request holds its session until the iPad request has started, which can only happen
         // if the two devices do not wait for each other; a timeout means they did.
         async let iPhoneSawTheIPad: Bool = pool.withSession(
-            device: "Lab iPhone", configuration: .init(), failureRecorder: CommandFailureRecorder()
+            device: "Lab iPhone", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
         ) { startSession in
             _ = try await startSession()
             return await withTaskGroup(of: Bool.self) { group in
@@ -304,7 +345,7 @@ struct DeviceSessionPoolTests {
             }
         }
         async let iPad: Void = pool.withSession(
-            device: "Lab iPad", configuration: .init(), failureRecorder: CommandFailureRecorder()
+            device: "Lab iPad", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
         ) { startSession in
             _ = try await startSession()
             iPadStartedContinuation.yield()
@@ -313,5 +354,94 @@ struct DeviceSessionPoolTests {
 
         #expect(sawTheIPad)
         #expect(await pool.deviceNames() == ["Lab iPad", "Lab iPhone"])
+    }
+}
+
+@Suite("Background process notices a restarted input service")
+struct InputServiceCheckTests {
+    @Test("a session whose remote HID service has since been restarted is replaced before the input is sent")
+    func aChangedInputServiceProcessReplacesTheSessionBeforeTheInputIsSent() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647, 647, 900, 900])
+        let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let first = await runner.runCollecting(["tap", "1", "2"])
+        let second = await runner.runCollecting(["tap", "1", "2"])
+        let third = await runner.runCollecting(["tap", "1", "2"])
+        let fourth = await runner.runCollecting(["tap", "1", "2"])
+
+        #expect([first, second, third, fourth].map(\.exitCode) == [0, 0, 0, 0])
+        // 647 when the first session started and again before the second tap; 900 before the third, which
+        // gets a new session; 900 again before the fourth, which keeps it.
+        #expect(recorder.sessionStarts == ["Test iPhone", "Test iPhone"])
+        #expect(inputService.checkCount == 4)
+        _ = recorder.takeEvents()
+    }
+
+    @Test("the input service is checked at most once per recheck interval")
+    func theInputServiceIsRecheckedAtMostEveryThirtySeconds() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647])
+        let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .seconds(30)))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        for _ in 0..<3 {
+            _ = await runner.runCollecting(["tap", "1", "2"])
+        }
+
+        // Read once when the session started; the next two taps come within 30 seconds.
+        #expect(inputService.checkCount == 1)
+        #expect(recorder.sessionStarts == ["Test iPhone"])
+        _ = recorder.takeEvents()
+    }
+
+    @Test("a check that fails drops the session, and the command still runs on a new one")
+    func aFailedInputServiceCheckDropsTheSession() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647, nil, 647])
+        let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let first = await runner.runCollecting(["tap", "1", "2"])
+        let second = await runner.runCollecting(["tap", "1", "2"])
+
+        #expect(first.exitCode == 0)
+        #expect(second.exitCode == 0)
+        #expect(recorder.sessionStarts == ["Test iPhone", "Test iPhone"])
+        _ = recorder.takeEvents()
+    }
+
+    @Test("commands that send no input skip the check")
+    func requestsThatSendNoInputSkipTheCheck() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647])
+        let recorder = RecordingSessionPool(
+            devicectl: RecordingDevicectl.capturingScreenshots([
+                Screenshot(pngRepresentation: DevicectlClient.pngSignature, pixelWidth: 828, pixelHeight: 1792),
+            ]),
+            inputServiceCheck: inputService.check(recheckInterval: .zero))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+        let folder = try TemporaryFolder()
+
+        _ = await runner.runCollecting(["screenshot", folder.pngPath])
+        _ = await runner.runCollecting(["screenshot", folder.pngPath])
+
+        #expect(inputService.checkCount == 0)
+        _ = recorder.takeEvents()
+    }
+
+    @Test("a client that goes away cancels its command, which lifts the finger it was holding down")
+    func aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger() async throws {
+        let recorder = RecordingSessionPool(sessionClock: ContinuousClock())
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let pressing = Task { await runner.runCollecting(["long-press", "1", "2", "--duration", "5"]) }
+        try await Task.sleep(for: .milliseconds(300))
+        pressing.cancel()
+        let run = await pressing.value
+
+        #expect(run.exitCode == 1)
+        let phases = recorder.takeEvents().compactMap { event -> TouchPhase? in
+            if case .touch(_, let phase, _) = event { phase } else { nil }
+        }
+        #expect(phases.first == .start)
+        #expect(phases.last == .end)
     }
 }

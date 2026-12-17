@@ -12,43 +12,70 @@ protocol DaemonRunHandling: Sendable {
     func deviceNames() async -> [String]
 }
 
+/// The time the idle timeout is measured in: real time, unless a test moves it by hand.
+struct DaemonTimeSource: Sendable {
+    /// The time since an arbitrary origin.
+    var now: @Sendable () -> Duration
+    /// Suspends for `duration` of this time; throws when the task is cancelled.
+    var sleep: @Sendable (_ duration: Duration) async throws -> Void
+
+    static var continuous: DaemonTimeSource {
+        let origin = ContinuousClock.now
+        return DaemonTimeSource(
+            now: { ContinuousClock.now - origin },
+            sleep: { duration in try await Task.sleep(for: duration) })
+    }
+}
+
 /// The background process: listens on its socket and answers each connection's one request until it is
-/// stopped or has been idle for ``idleTimeout``, then removes the files that are still its own.
+/// stopped or has been idle for its idle timeout, then removes the files that are still its own.
 @Loggable(subsystem: loggingSubsystem)
 actor DaemonServer {
     /// How long the background process waits after its last request before it exits by default.
     static let defaultIdleTimeout: Duration = .seconds(600)
 
+    private enum StopReason {
+        /// `daemon stop`, SIGTERM or SIGINT: running commands are cancelled.
+        case requested
+        /// Nobody connected for the idle timeout: connections that arrive meanwhile are still answered.
+        case idle
+    }
+
     private let files: DaemonFiles
     private let runHandler: any DaemonRunHandling
-    /// How long after the last request ended the process exits; `nil` keeps it running until stopped.
+    /// How long after the last connection closed the process exits; `nil` keeps it running until stopped.
     private let idleTimeout: Duration?
+    private let timeSource: DaemonTimeSource
     private let startDate: Date
     private var lastRequestEndDate: Date?
-    private var lastActivity = ContinuousClock.now
+    private var lastActivity: Duration = .zero
+    private var openConnectionCount = 0
     private var runningRequestCount = 0
     private var listener: DaemonListener?
-    private var isStopping = false
+    private var stopReason: StopReason?
 
     init(
         files: DaemonFiles,
         runHandler: any DaemonRunHandling,
         idleTimeout: Duration? = DaemonServer.defaultIdleTimeout,
+        timeSource: DaemonTimeSource = .continuous,
         startDate: Date = Date()
     ) {
         self.files = files
         self.runHandler = runHandler
         self.idleTimeout = idleTimeout
+        self.timeSource = timeSource
         self.startDate = startDate
     }
 
     /// Listens at the socket, writes the process identifier file and serves until ``stop()`` or until it
-    /// has been idle for ``idleTimeout``. Requests still running then are cancelled and awaited before it
-    /// returns.
+    /// has been idle for its idle timeout. After ``stop()``, running commands are cancelled and awaited;
+    /// after an idle timeout, a connection that arrived meanwhile is still answered (its request is
+    /// rejected, so its client runs the command itself) for up to five seconds.
     func serve() async throws {
         let listener = try DaemonListener(socketURL: files.socketURL)
         self.listener = listener
-        lastActivity = .now
+        lastActivity = timeSource.now()
         try Data("\(getpid())\n".utf8).write(to: files.processIdentifierURL, options: .atomic)
         #log(.info, "Serving at \(self.files.socketURL.path(percentEncoded: false), privacy: .public)")
         await withDiscardingTaskGroup { group in
@@ -62,38 +89,60 @@ actor DaemonServer {
                     await self.handle(channel)
                 }
             }
+            if stopReason == .idle {
+                await waitForOpenConnections(upTo: .seconds(5))
+            }
             group.cancelAll()
         }
         removeProcessIdentifierFileIfOwn()
         #log(.info, "Stopped")
     }
 
-    /// Stops once no request has run for `idleTimeout`. A request that is running counts as activity until
-    /// it ends, however long it takes.
+    /// Stops once no connection has been open for `idleTimeout`. An open connection counts as activity
+    /// until it closes, whether its command runs or its client has not sent the request yet.
     private func stopWhenIdle(for idleTimeout: Duration) async {
-        while !isStopping, !Task.isCancelled {
-            try? await Task.sleep(until: lastActivity + idleTimeout, clock: .continuous)
-            guard !Task.isCancelled else {
-                return
+        while stopReason == nil, !Task.isCancelled {
+            let remaining = lastActivity + idleTimeout - timeSource.now()
+            if remaining > .zero {
+                do {
+                    try await timeSource.sleep(remaining)
+                } catch {
+                    return
+                }
+                continue
             }
-            if runningRequestCount == 0, ContinuousClock.now >= lastActivity + idleTimeout {
+            if openConnectionCount == 0 {
                 #log(.info, "Idle for \(idleTimeout, privacy: .public); stopping")
-                stop()
+                stop(because: .idle)
                 return
             }
-            if runningRequestCount > 0 {
-                // Look again once the running requests may have ended.
-                try? await Task.sleep(for: min(idleTimeout, .seconds(1)))
+            // A connection is open: it updates the last activity when it closes; look again after that.
+            do {
+                try await timeSource.sleep(idleTimeout)
+            } catch {
+                return
             }
         }
     }
 
-    /// Stops accepting connections and ends ``serve()``. Calling it again does nothing.
+    private func waitForOpenConnections(upTo limit: Duration) async {
+        let deadline = ContinuousClock.now + limit
+        while openConnectionCount > 0, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Stops accepting connections, cancels running commands and ends ``serve()``. Calling it again does
+    /// nothing.
     func stop() {
-        guard !isStopping else {
+        stop(because: .requested)
+    }
+
+    private func stop(because reason: StopReason) {
+        guard stopReason == nil else {
             return
         }
-        isStopping = true
+        stopReason = reason
         listener?.close()
     }
 
@@ -110,7 +159,13 @@ actor DaemonServer {
     }
 
     private func handle(_ channel: DaemonChannel) async {
-        defer { channel.close() }
+        openConnectionCount += 1
+        lastActivity = timeSource.now()
+        defer {
+            channel.close()
+            openConnectionCount -= 1
+            lastActivity = timeSource.now()
+        }
         guard let line = await channel.nextLine() else {
             return
         }
@@ -139,12 +194,11 @@ actor DaemonServer {
                 reason: "This background process runs another device-use executable (\(files.identity.executablePath), \(files.identity.version))."))
             return
         }
-        guard !isStopping else {
+        guard stopReason == nil else {
             try? channel.write(DaemonEvent.rejected(reason: "The background process is stopping."))
             return
         }
         runningRequestCount += 1
-        lastActivity = .now
         let runHandler = runHandler
         // Whichever ends first, the command or the client's connection, cancels the other: a client that
         // goes away cancels its command, whose failure path lifts any finger it held down.
@@ -163,7 +217,6 @@ actor DaemonServer {
         }
         runningRequestCount -= 1
         lastRequestEndDate = Date()
-        lastActivity = .now
     }
 
     private func removeProcessIdentifierFileIfOwn() {

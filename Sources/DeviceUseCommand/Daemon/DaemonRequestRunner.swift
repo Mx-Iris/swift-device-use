@@ -46,6 +46,7 @@ struct DaemonRequestRunner: DaemonRunHandling {
                     try await sessionPool.withSession(
                         device: runCommand.options.device,
                         configuration: runCommand.options.configuration,
+                        sendsInput: true,
                         failureRecorder: failureRecorder
                     ) { startSession in
                         try await runCommand.execute(
@@ -55,6 +56,9 @@ struct DaemonRequestRunner: DaemonRunHandling {
                     try await sessionPool.withSession(
                         device: step.options.device,
                         configuration: step.options.configuration,
+                        // Only screenshot, find-text, wait-for-text and wait-for-stable-screen have no
+                        // --screenshot; they read the screen and send nothing.
+                        sendsInput: step.screenshotAfterInput != nil,
                         failureRecorder: failureRecorder
                     ) { startSession in
                         try await performInput(step, to: streams, startSession: startSession)

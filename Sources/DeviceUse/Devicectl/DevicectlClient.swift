@@ -171,6 +171,14 @@ package struct DevicectlClient: Sendable {
         ).runningProcesses
     }
 
+    /// The process identifier of the process whose executable file is named `executableName`, such as
+    /// `dtuhidd`, the remote HID service; `nil` when none is running.
+    package func processIdentifier(ofExecutableNamed executableName: String, ofDevice coreDeviceIdentifier: String) async throws -> Int32? {
+        try await runningProcesses(ofDevice: coreDeviceIdentifier).first { process in
+            process.executable.flatMap(URL.init(string:))?.lastPathComponent == executableName
+        }?.processIdentifier
+    }
+
     /// Sends SIGTERM to one process.
     package func terminateProcess(_ processIdentifier: Int32, ofDevice coreDeviceIdentifier: String) async throws {
         try await runCheckingOutcome([

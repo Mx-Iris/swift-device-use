@@ -88,7 +88,7 @@ struct DaemonClient: Sendable {
         if let connection = try? DaemonConnection.open(socketURL: files.socketURL) {
             return connection
         }
-        let lock = try FileLock(url: files.lockURL)
+        let lock = try await FileLock.acquire(url: files.lockURL, timeout: startTimeout + .seconds(1))
         defer { lock.unlock() }
         if let connection = try? DaemonConnection.open(socketURL: files.socketURL) {
             return connection
@@ -152,19 +152,32 @@ struct DaemonClient: Sendable {
 struct FileLock {
     private let fileDescriptor: Int32
 
-    /// Waits until no other process or client holds the lock on `url`, creating the file if needed.
-    init(url: URL) throws {
-        fileDescriptor = open(url.path(percentEncoded: false), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+    /// Waits until no other process or client holds the lock on `url`, creating the file if needed. It
+    /// polls instead of blocking in `flock`, which would hold a thread of the concurrency pool that the
+    /// waiting may itself depend on.
+    static func acquire(url: URL, timeout: Duration) async throws -> FileLock {
+        let path = url.path(percentEncoded: false)
+        let fileDescriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fileDescriptor >= 0 else {
-            throw DaemonError.systemCall("Opening \(url.path(percentEncoded: false))")
+            throw DaemonError.systemCall("Opening \(path)")
         }
-        while flock(fileDescriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else {
-                let error = DaemonError.systemCall("Locking \(url.path(percentEncoded: false))")
+        let deadline = ContinuousClock.now + timeout
+        while flock(fileDescriptor, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR, ContinuousClock.now < deadline else {
+                let error = errno == EWOULDBLOCK
+                    ? DaemonError("Another client held \(path) for longer than \(timeout).")
+                    : DaemonError.systemCall("Locking \(path)")
+                close(fileDescriptor)
+                throw error
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(20))
+            } catch {
                 close(fileDescriptor)
                 throw error
             }
         }
+        return FileLock(fileDescriptor: fileDescriptor)
     }
 
     func unlock() {

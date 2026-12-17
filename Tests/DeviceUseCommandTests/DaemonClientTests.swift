@@ -10,6 +10,12 @@ final class InProcessDaemonStarter: Sendable {
     private let handler: any DaemonRunHandling
     private let starts = Mutex(0)
     private let servers = Mutex<[DaemonServer]>([])
+    private let serveErrors = Mutex<[String]>([])
+
+    /// What `serve()` threw, for a test that finds the server never answered.
+    var errors: [String] {
+        serveErrors.withLock { $0 }
+    }
 
     init(handler: any DaemonRunHandling) {
         self.handler = handler
@@ -23,10 +29,14 @@ final class InProcessDaemonStarter: Sendable {
         starts.withLock { $0 += 1 }
         let server = DaemonServer(files: files, runHandler: handler)
         servers.withLock { $0.append(server) }
-        Task {
+        Task { [self] in
             // Starting takes a moment, as spawning a process does, so a second client has to wait for it.
             try? await Task.sleep(for: .milliseconds(100))
-            try? await server.serve()
+            do {
+                try await server.serve()
+            } catch {
+                self.serveErrors.withLock { $0.append(String(describing: error)) }
+            }
         }
     }
 
@@ -47,13 +57,13 @@ struct DaemonClientTests {
     func theFirstCommandStartsTheDaemonAndTheSecondReusesIt() async throws {
         let folder = try TemporaryDaemonFolder()
         let starter = InProcessDaemonStarter(handler: ScriptedRunHandler(outputLines: ["Tapped"], exitCode: 0))
-        let client = DaemonClient(files: folder.files, startDaemon: starter.start)
+        let client = DaemonClient(files: folder.files, startDaemon: starter.start, startTimeout: RunningDaemonServer.patience)
         let recorded = RecordedStreams()
 
         let first = try await client.run(request(), streams: recorded.streams)
         let second = try await client.run(request(), streams: recorded.streams)
 
-        #expect(first == .finished(exitCode: 0))
+        #expect(first == .finished(exitCode: 0), "serve() threw \(starter.errors)")
         #expect(second == .finished(exitCode: 0))
         #expect(starter.startCount == 1)
         #expect(recorded.standardOutput == ["Tapped", "Tapped"])
@@ -64,7 +74,7 @@ struct DaemonClientTests {
     func twoClientsStartingAtOnceStartOneDaemon() async throws {
         let folder = try TemporaryDaemonFolder()
         let starter = InProcessDaemonStarter(handler: ScriptedRunHandler(exitCode: 0))
-        let client = DaemonClient(files: folder.files, startDaemon: starter.start)
+        let client = DaemonClient(files: folder.files, startDaemon: starter.start, startTimeout: RunningDaemonServer.patience)
 
         async let first = client.run(request(), streams: RecordedStreams().streams)
         async let second = client.run(request(), streams: RecordedStreams().streams)

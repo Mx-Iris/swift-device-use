@@ -23,6 +23,26 @@ struct DevicectlClientTests {
             offersRemoteInput: true))
     }
 
+    @Test("the process identifier of a system service is found by its executable's name, and is nil when it is not running")
+    func findsAProcessByItsExecutableName() async throws {
+        let commands = Mutex<[[String]]>([])
+        let running = DevicectlClient { arguments, _ in
+            commands.withLock { $0.append(arguments) }
+            return DevicectlFixtures.processListDocument([
+                (37, "file:///System/Library/CoreServices/SpringBoard.app/SpringBoard"),
+                (647, "file:///System/Developer/usr/libexec/dtuhidd"),
+                (700, "file:///private/var/containers/Bundle/Application/X/dtuhidd-like.app/dtuhidd-like"),
+            ])
+        }
+        let notRunning = DevicectlClient { _, _ in
+            DevicectlFixtures.processListDocument([(37, "file:///System/Library/CoreServices/SpringBoard.app/SpringBoard")])
+        }
+
+        #expect(try await running.processIdentifier(ofExecutableNamed: "dtuhidd", ofDevice: "6A1F0C52-3B7E-4D2A-9C11-0E5B7D2F4A10") == 647)
+        #expect(try await notRunning.processIdentifier(ofExecutableNamed: "dtuhidd", ofDevice: "6A1F0C52-3B7E-4D2A-9C11-0E5B7D2F4A10") == nil)
+        #expect(commands.withLock { $0 } == [["device", "info", "processes", "--device", "6A1F0C52-3B7E-4D2A-9C11-0E5B7D2F4A10"]])
+    }
+
     @Test("a device without the remote HID capabilities does not offer remote input")
     func reportsMissingRemoteInput() async throws {
         let document = DevicectlFixtures.deviceListDocument([
