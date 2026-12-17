@@ -26,7 +26,7 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 
 | 阶段 | 内容 | 失败时 |
 |---|---|---|
-| 预检 | 版本号格式与 `version` 一致；说明文件不空；Apple Silicon；装了 CoreDevice；tap 检出在默认分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）。正式发布时另查：`gh` 已登录 github.com、工作区干净；还没有这个 tag 时要在 `main` 上且与 `origin/main` 一致，已有 tag 时要正好在 tag 那个提交上、且它在 `origin/main` 里 | 退出码 2，什么都没编、没发布 |
+| 预检 | 版本号格式与 `version` 一致；说明文件不空；Apple Silicon；装了 CoreDevice；tap 检出在默认分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）。正式发布时另查：`gh` 已登录 github.com、工作区干净；还没有这个 tag 时要在 `main` 上且与 `origin/main` 一致，已有 tag 时要正好在 tag 那个提交上、且它在 `origin/main` 里 | 退出码 2，这次运行什么都没编、没发布 |
 | 编译 | `swift build -c release`（本机就是 arm64） | 退出码 1，什么都没发布 |
 | 核对 | `--version` 等于版本号；`lipo -archs` 只有 `arm64`；链接着 CoreDevice | 退出码 1，什么都没发布 |
 | 打包 | `<scratch>/release-artifacts/<version>/device-use-<version>-macos-arm64.tar.gz`，内含 `device-use` 与 `LICENSE`；`--dry-run` 到此为止 | 退出码 1，什么都没发布 |
@@ -37,7 +37,7 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 
 ## 出错了
 
-- **退出码 2**：预检没过（包括预检里的 `git fetch` 失败），什么都没编、没发布，按提示改完再跑。
+- **退出码 2**：预检没过（包括预检里的 `git fetch` 失败），这次运行什么都没编、没发布，按提示改完再跑。已有这个版本的 tag 时，提示还会说之前的运行已经发布了一部分：按下面「重跑前 `main` 又前进了」收尾，不要删 tag 重来。`git fetch` 失败且本地有与远端不同的同名 tag（另一台 Mac 已经发过），先 `git tag -d <version>`。
 - **退出码 1**：某一步失败。编译、核对、打包失败时什么都没发布；发布阶段失败时，修好原因后原样重跑同一条命令：tag 已在当前提交上就跳过；release 已存在就不重新上传，草稿会被发布；formula 提交了但没推上去的，重跑时预检放行、接着推送。
 - **重跑前 `main` 又前进了**：脚本会拦下并提示到 tag 那个提交上收尾：`git worktree add <临时路径> <version>`，在那里跑同一条命令（`<临时路径>/Scripts/Release.sh …`），做完删掉这个 worktree。
 - **下载一直失败**：release 上可能留着一个没传完的同名文件。按提示 `gh release delete-asset <version> <文件名> --repo Mx-Iris/swift-device-use` 删掉再重跑，脚本会补传。
@@ -46,7 +46,7 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 
 ## 改了发版脚本之后
 
-跑 `Scripts/TestRelease.sh --scratch-path <自己的构建目录>`。它用本地裸仓库代替本仓库与 tap 的远端，用替身 `gh` 与 `curl` 把 release 存在临时文件夹里，把 dry run、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进后在 tag 上收尾、tap 不在默认分支几种情况都跑一遍，什么都不发到 GitHub。全部通过退出码 0。
+跑 `Scripts/TestRelease.sh --scratch-path <自己的构建目录>`。它用本地裸仓库代替本仓库与 tap 的远端，用替身 `gh` 与 `curl` 把 release 存在临时文件夹里，把 dry run（含不在 `main` 上时）、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进后在 tag 上收尾、版本号对不上、tap 领先别的提交、tap 的远端连不上、tap 不在默认分支几种情况都跑一遍，什么都不发到 GitHub。全部通过退出码 0。
 
 ## formula 与安装
 

@@ -230,6 +230,7 @@ git -C "$harness/source" push --quiet origin main
 release
 check "a rerun on main exits 2" exitedWith 2
 check "it says to finish at the tag" outputSays "git worktree add"
+check "it says an earlier run already published part of the release" outputSays "already published part of this release"
 git -C "$harness/source" worktree add --quiet --detach "$harness/at-tag" "$version"
 release --at "$harness/at-tag"
 check "the run at the tag exits 0" exitedWith 0
@@ -238,6 +239,40 @@ check "the formula is pushed" formulaMatchesTheRelease
 git -C "$harness/source" worktree remove --force "$harness/at-tag"
 git -C "$harness/source" reset --quiet --hard origin/main~1
 git -C "$harness/source" push --quiet --force origin main
+
+print "A version other than the command line's is refused"
+reset
+lastStatus=0
+PATH=$harness/bin:$PATH "$harness/source/Scripts/Release.sh" 9.9.9 --notes "$harness/notes.md" --tap "$harness/tap" \
+  --scratch-path "$scratchPath" > "$lastOutput" 2>&1 || lastStatus=$?
+check "exits 2" exitedWith 2
+check "names the command line's version" outputSays "not the command line's version, $version"
+
+print "A dry run works off main"
+reset
+git -C "$harness/source" checkout --quiet -b feature/elsewhere
+release --dry-run
+check "exits 0" exitedWith 0
+git -C "$harness/source" checkout --quiet main
+git -C "$harness/source" branch --quiet -D feature/elsewhere
+
+print "A tap ahead by something else than this version's formula is refused"
+reset
+git -C "$harness/tap" commit --quiet --allow-empty -m "Something else"
+release
+check "exits 2" exitedWith 2
+check "names the commit" outputSays "unpushed commit other than this version's formula: Something else"
+check "says this run did nothing" outputSays "This run built and published nothing."
+check "publishes nothing" test ! -d "$FAKE_GITHUB/releases/$version"
+
+print "A tap whose origin cannot be reached is refused before anything is built"
+reset
+git -C "$harness/tap" remote set-url origin "$harness/missing-tap.git"
+release
+check "exits 2" exitedWith 2
+check "says fetching failed" outputSays "Fetching origin/main into"
+check "builds nothing" eval '! outputSays "Building device-use"'
+git -C "$harness/tap" remote set-url origin "$harness/tap.git"
 
 print "A tap checkout on another branch is refused"
 reset

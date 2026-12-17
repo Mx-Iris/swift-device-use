@@ -17,7 +17,7 @@
 # Scripts/TestRelease.sh runs this script against local repositories and a stand-in gh.
 #
 # Exit status: 0 released (or the dry run passed), 1 a step failed (rerun), 2 a usage or preflight error
-# (nothing was built or published).
+# (this run built and published nothing).
 set -euo pipefail
 
 scriptName=${0:t}
@@ -54,7 +54,12 @@ finish() {
   [[ -n $workDirectory ]] && rm -rf "$workDirectory"
   (( exitStatus == 0 )) && return
   case $phase in
-    preflight) print -u2 "Nothing was built or published."; exit 2 ;;
+    preflight)
+      print -u2 "This run built and published nothing."
+      if [[ -n $version ]] && git -C "$repositoryRoot" rev-parse --verify --quiet "refs/tags/$version" >/dev/null 2>&1; then
+        print -u2 "The tag $version exists: an earlier run already published part of this release. Documentations/Internal/Releasing.md says how to finish it."
+      fi
+      exit 2 ;;
     build) print -u2 "Nothing was published. Fix the cause and run the same command again."; exit 1 ;;
     *) print -u2 "The release stopped. Fix the cause and run the same command again: it keeps what is already done."; exit 1 ;;
   esac
@@ -93,7 +98,8 @@ if ! $dryRun; then
   command -v gh >/dev/null || preflightFailure "gh, the GitHub command line, is not installed."
   gh auth status --hostname github.com >/dev/null 2>&1 || preflightFailure "gh is not logged in to github.com."
   [[ -z $(git -C "$repositoryRoot" status --porcelain) ]] || preflightFailure "The working tree has uncommitted changes."
-  git -C "$repositoryRoot" fetch --quiet origin main --tags || preflightFailure "Fetching origin main and its tags failed."
+  git -C "$repositoryRoot" fetch --quiet origin main --tags \
+    || preflightFailure "Fetching origin main and its tags failed. If a local tag differs from origin's (another Mac released it), delete the local one with git tag -d."
   head=$(git -C "$repositoryRoot" rev-parse HEAD)
   if taggedCommit=$(git -C "$repositoryRoot" rev-parse --verify --quiet "refs/tags/$version^{commit}"); then
     # An earlier run tagged this version: finish it at that commit, even after main moved on.
@@ -162,7 +168,7 @@ assetURL=https://github.com/$repositorySlug/releases/download/$version/$assetNam
 formulaText() {
   cat <<EOF
 class DeviceUse < Formula
-  desc "Drive a physical iPhone or iPad from the Mac: touches, keys, buttons, screenshots"
+  desc "Drive a physical iPhone or iPad from a Mac: touches, keys, buttons, screenshots"
   homepage "https://github.com/$repositorySlug"
   url "$assetURL"
   sha256 "$1"

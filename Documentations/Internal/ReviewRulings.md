@@ -60,4 +60,10 @@
 | 2026-12-17 | `gh auth status` 不限定 host，别的账号失效时误报没登录 | `Scripts/Release.sh` · 预检 | 已修（推测） | 改为 `gh auth status --hostname github.com` |
 | 2026-12-17 | tap 检出不在默认分支时 formula 推到 Homebrew 不读的分支 | `Scripts/Release.sh` · 预检 | 已修 | 用 `git ls-remote --symref origin HEAD` 核对默认分支。回归：`Scripts/TestRelease.sh`「A tap checkout on another branch」组，修前 3 项失败 |
 | 2026-12-17 | 排障里 dyld 报错一节只照顾源码安装；README 仍说仓库是私有的；提案里「Install」原文与脚本不符 | troubleshooting、`README.md`、提案 | 已修（文字） | brew 用户等新版本 `brew upgrade`；删掉“私有”那句（基线上就有，但与 brew 安装矛盾）；提案按脚本更正 |
-| 2026-12-17 | 重跑的几条分支没执行过 | `Scripts/Release.sh` | 已补测试 | 新增 `Scripts/TestRelease.sh`：本地裸仓库加替身 `gh`、`curl`，覆盖 dry run、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进、tap 不在默认分支，共 34 项 |
+| 2026-12-17 | 重跑的几条分支没执行过 | `Scripts/Release.sh` | 已补测试 | 新增 `Scripts/TestRelease.sh`：本地裸仓库加替身 `gh`、`curl`，覆盖 dry run、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进、tap 不在默认分支（第 3 轮又补了预检几组，现共 47 项） |
+| 2026-12-17 | 重跑时预检失败仍说“Nothing was built or published.”，可之前的运行已经发了 tag 与 release | `Scripts/Release.sh` · `finish` | 已修（第 3 轮，未复审） | 改说“这次运行”，已有这个 tag 时说明之前发布了一部分、指向收尾办法。回归：`TestRelease.sh` 两项检查，修前失败 |
+| 2026-12-17 | 前两轮修过的预检行为（tap 领先别的提交、`git fetch` 失败、版本号不符、dry run 不在 `main`）没有永久测试 | `Scripts/TestRelease.sh` | 已补测试（第 3 轮，未复审） | 新增四组，修前修后都通过（行为本来就对） |
+| 2026-12-17 | 架构图里“tag free”“skipped when already on HEAD”与现在的规则不符；已裁决清单写的检查项数不对 | 提案、已裁决清单 | 已修（文字，第 3 轮，未复审） | 按现状更正 |
+| 2026-12-17 | formula 的 `desc` 81 个字符，超过 `brew audit` 的 80 | `Scripts/Release.sh` · `formulaText` | 已修（第 3 轮，未复审） | 改成 79 个字符 |
+| 2026-12-17 | 合进 `main` 到发出 0.11.0 之间，skill 已让人 `brew install`，tap 里还没有 formula | skill、README | 不修 | 合进 `main` 后立即发版，空窗只有几分钟；以后版本发布照 `AGENTS.md` 紧接着收尾 |
+| 2026-12-17 | 本地与远端的同名 tag 冲突时，`fetch --tags` 失败的提示不说原因 | `Scripts/Release.sh` · 预检 | 已修（推测，第 3 轮，未复审） | 提示里加上可能是 tag 冲突、用 `git tag -d` 删本地那个 |

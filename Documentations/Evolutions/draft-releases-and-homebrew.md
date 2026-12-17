@@ -99,12 +99,13 @@ user's Mac
 
 ```text
 Scripts/Release.sh 0.12.0 --notes notes.md
-  -> preflight   main, clean, == origin/main, version matches, tag free, gh logged in, tap clean
+  -> preflight   version matches, gh logged in, clean; main == origin/main, or HEAD is the tag's commit
+                 already in origin/main; tap on its default branch, clean, ahead only by this formula
   -> build       swift build -c release (arm64 host)   (through queued-build when present)
   -> check       --version == 0.12.0, lipo: arm64, links CoreDevice
   -> package     device-use-0.12.0-macos-arm64.tar.gz (device-use, LICENSE) + sha256
                  (--dry-run stops here and prints the formula)
-  -> tag         git tag -a 0.12.0; git push origin 0.12.0          (skipped when already on HEAD)
+  -> tag         git tag -a 0.12.0; git push origin 0.12.0          (skipped when it marks HEAD already)
   -> release     gh release create 0.12.0 <asset> --notes notes + Install section
                                                                     (exists: upload if missing, publish a draft)
   -> download    the public asset URL (up to 5 tries); its sha256 goes into the formula
@@ -136,7 +137,7 @@ formula（版本与 SHA-256 由脚本填）：
 
 ```ruby
 class DeviceUse < Formula
-  desc "Drive a physical iPhone or iPad from the Mac: touches, keys, buttons, screenshots"
+  desc "Drive a physical iPhone or iPad from a Mac: touches, keys, buttons, screenshots"
   homepage "https://github.com/Mx-Iris/swift-device-use"
   url "https://github.com/Mx-Iris/swift-device-use/releases/download/0.11.0/device-use-0.11.0-macos-arm64.tar.gz"
   sha256 "<sha256>"
@@ -231,6 +232,7 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 | 2026-12-17 | release 说明推荐用 brew 安装 | 用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写 |
 | 2026-12-17 | 用户批准，开始实现 | 状态改 Accepted |
 | 2026-12-17 | 第 1 步：不加 `--arch arm64` | 预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 `lipo -archs` 核对；`--arch` 会让 SwiftPM 改走 XCBuild、产物换位置 |
+| 2026-12-17 | 第 3 轮审查：预检失败的提示说“这次运行”，已有 tag 时说明之前发布了一部分；测试补齐预检；formula 描述 79 个字符 | 重跑时预检失败原先说“什么都没编、没发布”，会让人以为可以删 tag 重来；前两轮修过的几条预检行为只手工复现过；`brew audit` 要求描述不超过 80 个字符。这一轮的修复没有再复审 |
 | 2026-12-17 | 第 2 轮审查：tap 要在默认分支；`main` 前进后在 tag 上收尾；加 `Scripts/TestRelease.sh` | formula 推到别的分支 Homebrew 看不到；发布中途失败后 `main` 又前进了，原样重跑过不了预检；重跑的几条分支原先一条都没跑过，发布又是一次性的对外操作，所以用本地裸仓库与替身 `gh`、`curl` 把它们跑一遍并永久保留 |
 | 2026-12-17 | 审查：formula 取公开下载到的文件的校验和，草稿先发布 | 原先 formula 先推送、最后才核对公开下载；残留的草稿 release 会让 formula 指向下载不了的地址。现在先下载再写 formula |
 | 2026-12-17 | 审查：tap 只许领先本版本的 formula 提交；预检失败一律退出码 2；dry run 也查 tap | 推 formula 失败后原样重跑会被“与远端一致”的检查拦下；预检里 `git fetch` 失败原先退出码是 1，还提示重跑会保留已做的；dry run 查 tap 才能在发布前发现 tap 的问题，也让这条能复现 |
