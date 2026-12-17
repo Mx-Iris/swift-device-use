@@ -10,7 +10,7 @@
 
 - Apple Silicon 的 Mac，装好 Xcode 27 并打开过一次：脚本核对编出的二进制链接着 `/Library/Developer/PrivateFrameworks/CoreDevice.framework`。
 - `gh` 登录的账号能推本仓库的 tag、建 release，也能推 `Mx-Iris/homebrew-tap`。
-- tap 仓库检出在 `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`。另一台 Mac 上没有就 `git clone https://github.com/Mx-Iris/homebrew-tap.git` 到同一路径，或者给脚本传 `--tap <path>`。
+- tap 仓库检出在 `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`，停在默认分支 `main` 上（Homebrew 只读默认分支）。另一台 Mac 上没有就 `git clone https://github.com/Mx-Iris/homebrew-tap.git` 到同一路径，或者给脚本传 `--tap <path>`。
 - 本仓库在 `main` 上、工作区干净、与 `origin/main` 一致；tap 检出干净、与远端一致。
 
 ## 步骤
@@ -26,7 +26,7 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 
 | 阶段 | 内容 | 失败时 |
 |---|---|---|
-| 预检 | 版本号格式与 `version` 一致；说明文件不空；Apple Silicon；装了 CoreDevice；tap 检出在分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）。正式发布时另查：`gh` 已登录、在 `main` 上且干净、与 `origin/main` 一致、tag 没被别的提交占用 | 退出码 2，什么都没编、没发布 |
+| 预检 | 版本号格式与 `version` 一致；说明文件不空；Apple Silicon；装了 CoreDevice；tap 检出在默认分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）。正式发布时另查：`gh` 已登录 github.com、工作区干净；还没有这个 tag 时要在 `main` 上且与 `origin/main` 一致，已有 tag 时要正好在 tag 那个提交上、且它在 `origin/main` 里 | 退出码 2，什么都没编、没发布 |
 | 编译 | `swift build -c release`（本机就是 arm64） | 退出码 1，什么都没发布 |
 | 核对 | `--version` 等于版本号；`lipo -archs` 只有 `arm64`；链接着 CoreDevice | 退出码 1，什么都没发布 |
 | 打包 | `<scratch>/release-artifacts/<version>/device-use-<version>-macos-arm64.tar.gz`，内含 `device-use` 与 `LICENSE`；`--dry-run` 到此为止 | 退出码 1，什么都没发布 |
@@ -39,8 +39,14 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 
 - **退出码 2**：预检没过（包括预检里的 `git fetch` 失败），什么都没编、没发布，按提示改完再跑。
 - **退出码 1**：某一步失败。编译、核对、打包失败时什么都没发布；发布阶段失败时，修好原因后原样重跑同一条命令：tag 已在当前提交上就跳过；release 已存在就不重新上传，草稿会被发布；formula 提交了但没推上去的，重跑时预检放行、接着推送。
+- **重跑前 `main` 又前进了**：脚本会拦下并提示到 tag 那个提交上收尾：`git worktree add <临时路径> <version>`，在那里跑同一条命令（`<临时路径>/Scripts/Release.sh …`），做完删掉这个 worktree。
+- **下载一直失败**：release 上可能留着一个没传完的同名文件。按提示 `gh release delete-asset <version> <文件名> --repo Mx-Iris/swift-device-use` 删掉再重跑，脚本会补传。
 - **为什么 formula 只认公开下载到的那份文件**：tar 里带着文件时间，同一份代码每编一次压缩包的 SHA-256 都不同；先确认公开地址能下载、再用下载到的文件算校验和写 formula，formula 与用户下载到的永远一致，也不会指向一个下载不了的地址。
 - **发错了要撤回**：`gh release delete <version> --cleanup-tag --repo Mx-Iris/swift-device-use` 删掉 release 与远端 tag，`git tag -d <version>` 删本地 tag，再在 tap 仓库里 `git revert` 那次 `device-use <version>` 提交并推送。已经 `brew upgrade` 过的用户不受撤回影响，下次 `brew upgrade` 回到 formula 指的版本。
+
+## 改了发版脚本之后
+
+跑 `Scripts/TestRelease.sh --scratch-path <自己的构建目录>`。它用本地裸仓库代替本仓库与 tap 的远端，用替身 `gh` 与 `curl` 把 release 存在临时文件夹里，把 dry run、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进后在 tag 上收尾、tap 不在默认分支几种情况都跑一遍，什么都不发到 GitHub。全部通过退出码 0。
 
 ## formula 与安装
 

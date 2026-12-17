@@ -12,12 +12,15 @@
 #
 # Run it on main, clean and pushed, on an Apple silicon Mac with Xcode 27. When a step fails, run the
 # same command again: a tag already on this commit, a release already published and a formula commit not
-# yet pushed are kept, and the formula always takes the checksum of the file the release serves.
+# yet pushed are kept, and the formula always takes the checksum of the file the release serves. If main
+# has moved on since, finish the release at the tagged commit (git worktree add <path> <version>).
+# Scripts/TestRelease.sh runs this script against local repositories and a stand-in gh.
 #
 # Exit status: 0 released (or the dry run passed), 1 a step failed (rerun), 2 a usage or preflight error
 # (nothing was built or published).
 set -euo pipefail
 
+scriptName=${0:t}
 repositoryRoot=${0:A:h:h}
 repositorySlug=Mx-Iris/swift-device-use
 tapSlug=Mx-Iris/homebrew-tap
@@ -25,7 +28,7 @@ defaultTapPath=/Volumes/Repositories/Private/Personal/Other/homebrew-tap
 coreDeviceBinary=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/CoreDevice
 
 usage() {
-  print -u2 "usage: ${0:t} <version> --notes <file> [--tap <path>] [--scratch-path <path>] [--dry-run]"
+  print -u2 "usage: $scriptName <version> --notes <file> [--tap <path>] [--scratch-path <path>] [--dry-run]"
   exit 2
 }
 
@@ -88,15 +91,20 @@ notesPath=${notesPath:A}
 
 if ! $dryRun; then
   command -v gh >/dev/null || preflightFailure "gh, the GitHub command line, is not installed."
-  gh auth status >/dev/null 2>&1 || preflightFailure "gh is not logged in to GitHub."
-  [[ $(git -C "$repositoryRoot" branch --show-current) == main ]] || preflightFailure "Release from main."
+  gh auth status --hostname github.com >/dev/null 2>&1 || preflightFailure "gh is not logged in to github.com."
   [[ -z $(git -C "$repositoryRoot" status --porcelain) ]] || preflightFailure "The working tree has uncommitted changes."
   git -C "$repositoryRoot" fetch --quiet origin main --tags || preflightFailure "Fetching origin main and its tags failed."
   head=$(git -C "$repositoryRoot" rev-parse HEAD)
-  [[ $head == $(git -C "$repositoryRoot" rev-parse origin/main) ]] \
-    || preflightFailure "main is not the same as origin/main; push or pull first."
   if taggedCommit=$(git -C "$repositoryRoot" rev-parse --verify --quiet "refs/tags/$version^{commit}"); then
-    [[ $taggedCommit == "$head" ]] || preflightFailure "The tag $version already marks another commit, $taggedCommit."
+    # An earlier run tagged this version: finish it at that commit, even after main moved on.
+    [[ $taggedCommit == "$head" ]] \
+      || preflightFailure "The tag $version marks $taggedCommit, not this commit. To finish that release, run this script at the tag: git worktree add <path> $version."
+    git -C "$repositoryRoot" merge-base --is-ancestor "$taggedCommit" origin/main \
+      || preflightFailure "The tag $version marks a commit that is not in origin/main."
+  else
+    [[ $(git -C "$repositoryRoot" branch --show-current) == main ]] || preflightFailure "Release from main."
+    [[ $head == $(git -C "$repositoryRoot" rev-parse origin/main) ]] \
+      || preflightFailure "main is not the same as origin/main; push or pull first."
   fi
 fi
 
@@ -106,6 +114,10 @@ fi
 tapBranch=$(git -C "$tapPath" branch --show-current)
 [[ -n $tapBranch ]] || preflightFailure "The tap checkout $tapPath is not on a branch."
 git -C "$tapPath" fetch --quiet origin "$tapBranch" || preflightFailure "Fetching origin/$tapBranch into $tapPath failed."
+# Homebrew reads the tap's default branch only.
+tapDefaultBranch=$(git -C "$tapPath" ls-remote --symref origin HEAD | sed -nE 's#^ref: refs/heads/([^[:space:]]+)[[:space:]]+HEAD$#\1#p')
+[[ $tapBranch == "$tapDefaultBranch" ]] \
+  || preflightFailure "The tap checkout is on $tapBranch, but Homebrew reads ${tapDefaultBranch:-its default branch}; switch to it."
 git -C "$tapPath" merge-base --is-ancestor "origin/$tapBranch" HEAD \
   || preflightFailure "The tap checkout is behind or apart from origin/$tapBranch; pull first."
 # Ahead only by this version's formula commit, which an earlier run committed but could not push.
@@ -226,7 +238,7 @@ step "Downloading the published file"
 publishedPath=$workDirectory/published.tar.gz
 for attempt in 1 2 3 4 5; do
   curl --fail --silent --show-error --location --output "$publishedPath" "$assetURL" && break
-  (( attempt < 5 )) || stepFailure "Downloading $assetURL failed."
+  (( attempt < 5 )) || stepFailure "Downloading $assetURL failed. If the release holds a broken $assetName, delete it (gh release delete-asset $version $assetName --repo $repositorySlug) and run again."
   sleep 3
 done
 assetChecksum=$(shasum -a 256 "$publishedPath" | cut -d ' ' -f 1)

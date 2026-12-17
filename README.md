@@ -166,8 +166,6 @@ codex plugin marketplace add Mx-Iris/swift-device-use
 codex plugin add device-use@swift-device-use
 ```
 
-The repository is private, so installing needs git access to it.
-
 Neither tool refreshes a plugin from another marketplace on its own, so an installed plugin can fall behind the command line it teaches; the skill notices when `device-use --version` is newer than the version it describes. To update, in a terminal:
 
 ```sh

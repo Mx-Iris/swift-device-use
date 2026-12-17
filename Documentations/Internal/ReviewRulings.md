@@ -54,3 +54,10 @@
 | 2026-12-17 | 预检里的命令失败（`git fetch`、detached HEAD）时退出码是 1，还提示重跑会保留已做的 | `Scripts/Release.sh` · `finish` | 已修 | 按阶段区分退出码与提示：预检 2，编译打包 1（什么都没发布），发布 1（重跑接着做）。复现：tap 的远端不存在时 dry run 退出码 2、提示“Nothing was built or published.” |
 | 2026-12-17 | `pipefail` 下 `otool -L … | grep -q` 可能被 SIGPIPE 误判为没链接 CoreDevice | `Scripts/Release.sh` · 核对 | 已修（推测，未复现） | 先取 `otool` 的输出再匹配 |
 | 2026-12-17 | 发版说明把“brew 下载不带隔离属性”写成已确认、提案详细设计里的 `AGENTS.md` 原文与实际不符、配套文档仍写待定 | `Documentations/Internal/Releasing.md`、提案 | 已修（文字） | 隔离属性标为发 0.11.0 时核实；提案按实际更正 |
+| 2026-12-17 | 发版脚本的用法提示把函数名当成脚本名（zsh 的 FUNCTION_ARGZERO） | `Scripts/Release.sh` · `usage` | 已修 | 顶层先存下脚本名 |
+| 2026-12-17 | 发布中途失败后 `main` 又前进了，原样重跑过不了预检，release 已发、formula 没更新 | `Scripts/Release.sh` · 预检 | 已修 | 已有 tag 时要求正好在 tag 那个提交上、且它在 `origin/main` 里，提示用 `git worktree add` 到 tag 上收尾。回归：`Scripts/TestRelease.sh`「After main moved on」组，修前 3 项失败 |
+| 2026-12-17 | 上传被打断留下的同名坏文件让重跑一直下载失败 | `Scripts/Release.sh` · 下载 | 缓解（推测） | 下载失败的提示里给出 `gh release delete-asset` 的命令；GitHub 是否列出没传完的文件没有实测 |
+| 2026-12-17 | `gh auth status` 不限定 host，别的账号失效时误报没登录 | `Scripts/Release.sh` · 预检 | 已修（推测） | 改为 `gh auth status --hostname github.com` |
+| 2026-12-17 | tap 检出不在默认分支时 formula 推到 Homebrew 不读的分支 | `Scripts/Release.sh` · 预检 | 已修 | 用 `git ls-remote --symref origin HEAD` 核对默认分支。回归：`Scripts/TestRelease.sh`「A tap checkout on another branch」组，修前 3 项失败 |
+| 2026-12-17 | 排障里 dyld 报错一节只照顾源码安装；README 仍说仓库是私有的；提案里「Install」原文与脚本不符 | troubleshooting、`README.md`、提案 | 已修（文字） | brew 用户等新版本 `brew upgrade`；删掉“私有”那句（基线上就有，但与 brew 安装矛盾）；提案按脚本更正 |
+| 2026-12-17 | 重跑的几条分支没执行过 | `Scripts/Release.sh` | 已补测试 | 新增 `Scripts/TestRelease.sh`：本地裸仓库加替身 `gh`、`curl`，覆盖 dry run、首发、重跑不变、草稿、缺文件、formula 推送失败、`main` 前进、tap 不在默认分支，共 34 项 |

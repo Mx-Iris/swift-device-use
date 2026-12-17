@@ -38,7 +38,7 @@
 **tag。** 写成 `<version>`，不带 v（与 `swift-section` 一致），带注释，指向发版时已推送的 `main` 提交。
 
 **发版脚本。** `Scripts/Release.sh <version> --notes <file>`，在装了 Xcode 27 的 Apple Silicon Mac 上跑，依次：
-- 检查：参数与 `version` 相同；说明文件存在且不空；tap 检出在分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）；正式发布时另查在 `main` 上、工作区干净、与 `origin/main` 一致、tag 没被别的提交占用、`gh` 已登录。检查里的任何失败（包括 `git fetch`）都是退出码 2，什么都没编、没发布。
+- 检查：参数与 `version` 相同；说明文件存在且不空；tap 检出在默认分支上（Homebrew 只读它）、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）；正式发布时另查工作区干净、`gh` 已登录 github.com，还没有这个 tag 时要在 `main` 上且与 `origin/main` 一致，已有 tag 时要正好在 tag 那个提交上、且它在 `origin/main` 里（`main` 前进后在 tag 上收尾）。检查里的任何失败（包括 `git fetch`）都是退出码 2，什么都没编、没发布。
 - 编译：`swift build -c release`（预检已要求在 Apple Silicon 上跑，原生编出来就是 arm64），有 `queued-build` 就经它排队；`--scratch-path` 可以指定，agent 照规矩用自己的目录。
 - 核对：编出的 `device-use --version` 等于版本号，`lipo -archs` 是 `arm64`，链接着 CoreDevice。
 - 打包：`device-use-<version>-macos-arm64.tar.gz`，内含 `device-use` 与 `LICENSE`，算 SHA-256。
@@ -64,7 +64,8 @@
 
 | 文件 / 类型 | 动作 | 改什么 | 为什么 | 步骤 |
 |---|---|---|---|---|
-| `Scripts/Release.sh` | 新增 | 检查、编译、核对、打包、打 tag、建 release、重写 formula、核对 SHA-256；`--dry-run`、`--tap`、`--scratch-path`；可重跑 | 每个版本都用同一套步骤发 | 1 |
+| `Scripts/Release.sh` | 新增 | 检查、编译、核对、打包、打 tag、建 release、下载公开文件、重写 formula；`--dry-run`、`--tap`、`--scratch-path`；可重跑，`main` 前进后可在 tag 上收尾 | 每个版本都用同一套步骤发 | 1 |
+| `Scripts/TestRelease.sh` | 新增 | 用本地裸仓库与替身 `gh`、`curl` 把发版脚本的各种情况跑一遍，不发到 GitHub | 发布是一次性的对外操作，重跑的分支要先跑过 | 审查 |
 | `Mx-Iris/homebrew-tap`（新仓库）· `README.md` | 新增 | tap 的用法与收录的工具 | brew 安装的来源 | 2 |
 | `Mx-Iris/homebrew-tap` · `Formula/device-use.rb` | 新增 | 预编译二进制的 formula，由发版脚本整份写出 | 同上 | 4 |
 | `AGENTS.md`（`CLAUDE.md` 是指向它的符号链接） | 修改 | 加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本 | 让以后每次收尾的 agent 都发 | 3 |
@@ -156,13 +157,15 @@ end
 
 release 说明末尾接上的「Install」：
 
-```markdown
+````markdown
 ## Install
 
-    brew install mx-iris/tap/device-use
-
-Already installed with Homebrew: `brew upgrade device-use`. Needs an Apple silicon Mac with Xcode 27 installed and opened once. To build from source instead, see the README.
+```sh
+brew install mx-iris/tap/device-use
 ```
+
+Already installed with Homebrew: `brew upgrade device-use`. It needs an Apple silicon Mac with Xcode 27 installed and opened once. To build from source instead, see the [README](https://github.com/Mx-Iris/swift-device-use#install).
+````
 
 `CLAUDE.md` 与 `AGENTS.md` 新增的一节：
 
@@ -228,6 +231,7 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 | 2026-12-17 | release 说明推荐用 brew 安装 | 用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写 |
 | 2026-12-17 | 用户批准，开始实现 | 状态改 Accepted |
 | 2026-12-17 | 第 1 步：不加 `--arch arm64` | 预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 `lipo -archs` 核对；`--arch` 会让 SwiftPM 改走 XCBuild、产物换位置 |
+| 2026-12-17 | 第 2 轮审查：tap 要在默认分支；`main` 前进后在 tag 上收尾；加 `Scripts/TestRelease.sh` | formula 推到别的分支 Homebrew 看不到；发布中途失败后 `main` 又前进了，原样重跑过不了预检；重跑的几条分支原先一条都没跑过，发布又是一次性的对外操作，所以用本地裸仓库与替身 `gh`、`curl` 把它们跑一遍并永久保留 |
 | 2026-12-17 | 审查：formula 取公开下载到的文件的校验和，草稿先发布 | 原先 formula 先推送、最后才核对公开下载；残留的草稿 release 会让 formula 指向下载不了的地址。现在先下载再写 formula |
 | 2026-12-17 | 审查：tap 只许领先本版本的 formula 提交；预检失败一律退出码 2；dry run 也查 tap | 推 formula 失败后原样重跑会被“与远端一致”的检查拦下；预检里 `git fetch` 失败原先退出码是 1，还提示重跑会保留已做的；dry run 查 tap 才能在发布前发现 tap 的问题，也让这条能复现 |
 | 2026-12-17 | 第 1 步：每次打的压缩包校验和不同 | tar 里带文件时间，重编一次校验和就变；所以 formula 一律取 release 上那份文件的校验和，重跑时不重新上传 |

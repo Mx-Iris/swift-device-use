@@ -127,4 +127,4 @@ The input itself takes milliseconds plus the gesture's duration. For a sequence 
 
 ## A binary built from the package fails at launch with a dyld "Symbol not found" error
 
-Xcode was updated and the private CoreDevice framework changed. In the swift-device-use checkout, run `Scripts/GenerateCoreDeviceStub.sh verify` to see which symbols are gone, then update the hand-written interface.
+Xcode was updated and the private CoreDevice framework changed. With Homebrew, `brew upgrade device-use` brings a build for the new Xcode once one is released; tell the user if there is none yet. In a swift-device-use checkout, run `Scripts/GenerateCoreDeviceStub.sh verify` to see which symbols are gone, then update the hand-written interface.
