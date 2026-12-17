@@ -52,6 +52,17 @@ final class RecordingSessionPool: Sendable {
         startedDevices.withLock { $0 }
     }
 
+    /// Returns once a session has sent something to its device, so a test cancels a command that runs.
+    func waitUntilSomethingIsSent() async throws {
+        let deadline = ContinuousClock.now + RunningDaemonServer.patience
+        while transports.withLock({ transports in transports.allSatisfy { $0.pendingEventCount == 0 } }) {
+            guard ContinuousClock.now < deadline else {
+                throw DaemonError("Nothing was sent within \(RunningDaemonServer.patience).")
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     /// Every event the sessions recorded, taken so the transports end empty.
     func takeEvents() -> [RecordingInputTransport.Event] {
         transports.withLock { transports in transports.flatMap { $0.takeEvents() } }
@@ -275,6 +286,26 @@ struct DaemonRequestRunnerTests {
         _ = recorder.takeEvents()
     }
 
+    @Test("a command cancelled while it runs, as daemon stop does, reports resultUnknown")
+    func aCommandCancelledWhileItRunsReportsResultUnknown() async throws {
+        let recorder = RecordingSessionPool(sessionClock: ContinuousClock())
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+        let running = Task {
+            await runner.runCollecting(["long-press", "1", "2", "--duration", "5", "--json"])
+        }
+        try await recorder.waitUntilSomethingIsSent()
+
+        running.cancel()
+        let run = await running.value
+
+        #expect(run.result == .finished(exitCode: 1))
+        let output = run.events.compactMap { event -> String? in
+            if case .output(_, let line) = event { line } else { nil }
+        }.joined()
+        #expect(output.contains(#""code":"resultUnknown""#))
+        _ = recorder.takeEvents()
+    }
+
     @Test("an ordinary failure, such as a point off the screen, keeps the session")
     func anOrdinaryFailureKeepsTheSession() async throws {
         let recorder = RecordingSessionPool()
@@ -307,9 +338,13 @@ final class EventLog: Sendable {
 struct DeviceSessionPoolTests {
     /// Runs a request for `device` that holds its session for a moment and logs when it starts and ends.
     private func holdSession(
-        of device: String, in pool: DeviceSessionPool, log: EventLog, holding: Duration
+        of device: String,
+        in pool: DeviceSessionPool,
+        log: EventLog,
+        holding: Duration,
+        configuration: InputSession.Configuration = .init()
     ) async throws {
-        _ = try await pool.withSession(device: device, configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()) { startSession in
+        _ = try await pool.withSession(device: device, configuration: configuration, sendsInput: true, failureRecorder: CommandFailureRecorder()) { startSession in
             _ = try await startSession()
             log.append("start \(device)")
             try await Task.sleep(for: holding)
@@ -331,6 +366,101 @@ struct DeviceSessionPoolTests {
 
         #expect(log.all == ["start Lab iPhone", "end Lab iPhone", "start Lab iPhone", "end Lab iPhone"])
         #expect(recorder.sessionStarts == ["Lab iPhone"])
+    }
+
+    @Test("requests with different settings for one device still run one after the other")
+    func requestsWithDifferentSettingsForOneDeviceRunOneAfterTheOther() async throws {
+        let recorder = RecordingSessionPool()
+        let pool = recorder.pool()
+        var slower = InputSession.Configuration()
+        slower.settleDuration = .milliseconds(300)
+        let (gate, gateOpener) = AsyncStream.makeStream(of: Void.self)
+        let (firstStarted, firstStartedSignal) = AsyncStream.makeStream(of: Void.self)
+        let (secondStarted, secondStartedSignal) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            try await pool.withSession(
+                device: "Lab iPhone", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
+            ) { startSession in
+                _ = try await startSession()
+                firstStartedSignal.yield()
+                for await _ in gate {}
+                return true
+            }
+        }
+        for await _ in firstStarted {
+            break
+        }
+        let second = Task {
+            try await pool.withSession(
+                device: "Lab iPhone", configuration: slower, sendsInput: true, failureRecorder: CommandFailureRecorder()
+            ) { startSession in
+                _ = try await startSession()
+                secondStartedSignal.yield()
+                return true
+            }
+        }
+
+        // While the first request holds the device, the second must not start, however long it is given.
+        let secondStartedEarly = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in secondStarted {
+                    return true
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return false
+            }
+            let answer = await group.next() ?? false
+            group.cancelAll()
+            return answer
+        }
+        gateOpener.finish()
+        _ = try await (first.value, second.value)
+
+        #expect(!secondStartedEarly)
+    }
+
+    @Test("a request cancelled while it waits for the device sends nothing and says it did not run")
+    func aRequestCancelledWhileWaitingSendsNothing() async throws {
+        let recorder = RecordingSessionPool()
+        let pool = recorder.pool()
+        let (gate, gateOpener) = AsyncStream.makeStream(of: Void.self)
+        let (firstStarted, firstStartedSignal) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            try await pool.withSession(
+                device: "Lab iPhone", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
+            ) { startSession in
+                _ = try await startSession()
+                firstStartedSignal.yield()
+                for await _ in gate {}
+                return true
+            }
+        }
+        for await _ in firstStarted {
+            break
+        }
+        let second = Task {
+            try await pool.withSession(
+                device: "Lab iPhone", configuration: .init(), sendsInput: true, failureRecorder: CommandFailureRecorder()
+            ) { startSession in
+                try await startSession().tap(at: .pixels(x: 1, y: 2))
+                return true
+            }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        second.cancel()
+        gateOpener.finish()
+        _ = try await first.value
+        let outcome = try await second.value
+
+        guard case .cancelledBeforeRunning = outcome else {
+            Issue.record("Expected the cancelled request not to run, got \(outcome)")
+            return
+        }
+        #expect(recorder.takeEvents().isEmpty)
     }
 
     @Test("requests for two devices run at the same time")
@@ -424,6 +554,24 @@ struct InputServiceCheckTests {
         _ = recorder.takeEvents()
     }
 
+    @Test("a session started with other settings after the input service restarted is still caught")
+    func aSessionWithOtherSettingsAfterARestartIsCaught() async throws {
+        let inputService = ScriptedInputService(processIdentifiers: [647, 900])
+        let recorder = RecordingSessionPool(inputServiceCheck: inputService.check(recheckInterval: .zero))
+        let runner = DaemonRequestRunner(sessionPool: recorder.pool())
+
+        let first = await runner.runCollecting(["tap", "1", "2"])
+        let second = await runner.runCollecting(["tap", "1", "2", "--settle-duration", "0.2"])
+
+        #expect(first.result == .finished(exitCode: 0))
+        guard case .declinedNeedingRestart(let reason) = second.result else {
+            Issue.record("Expected the request to be declined, got \(second.result)")
+            return
+        }
+        #expect(reason.contains("647 → 900"))
+        _ = recorder.takeEvents()
+    }
+
     @Test("a check that fails declines the request, since the connection cannot be vouched for")
     func aFailedInputServiceCheckDropsTheSession() async throws {
         let inputService = ScriptedInputService(processIdentifiers: [647, nil, 647])
@@ -466,7 +614,7 @@ struct InputServiceCheckTests {
         let runner = DaemonRequestRunner(sessionPool: recorder.pool())
 
         let pressing = Task { await runner.runCollecting(["long-press", "1", "2", "--duration", "5"]) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await recorder.waitUntilSomethingIsSent()
         pressing.cancel()
         let run = await pressing.value
 

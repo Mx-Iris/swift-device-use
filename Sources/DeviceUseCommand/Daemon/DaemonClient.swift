@@ -41,7 +41,9 @@ struct DaemonClient: Sendable {
     ///   ``Outcome/unavailable(reason:)`` when the request did not reach a background process that would
     ///   run it.
     /// - Throws: `DeviceUseError` with code `.resultUnknown` when the background process went away after
-    ///   it had the request. The request is never sent twice.
+    ///   it took the request (``DaemonEvent/accepted``). The request is never sent twice: a connection that
+    ///   ends before the request was taken, as when the process was stopping, returns
+    ///   ``Outcome/unavailable(reason:)`` and the command never ran there.
     func run(_ request: DaemonRunRequest, streams: OutputStreams) async throws -> Outcome {
         let connection: DaemonConnection
         do {
@@ -56,18 +58,27 @@ struct DaemonClient: Sendable {
             // A line cut short is never run: the background process only runs a whole line.
             return .unavailable(reason: String(describing: error))
         }
+        var wasAccepted = false
         while true {
             let event: DaemonEvent?
             do {
                 event = try await connection.nextEvent()
             } catch {
                 #log(.error, "Unreadable answer from the background process: \(String(describing: error), privacy: .public)")
+                guard wasAccepted else {
+                    return .unavailable(reason: "The background process sent an answer that could not be read.")
+                }
                 throw DeviceUseError(.resultUnknown, Self.resultUnknownMessage)
             }
             switch event {
             case nil:
+                guard wasAccepted else {
+                    return .unavailable(reason: "The background process closed the connection before taking the command.")
+                }
                 #log(.error, "The background process closed the connection before the command finished")
                 throw DeviceUseError(.resultUnknown, Self.resultUnknownMessage)
+            case .accepted:
+                wasAccepted = true
             case .output(.standardOutput, let line):
                 streams.standardOutput(line)
             case .output(.standardError, let line):

@@ -3,12 +3,87 @@ import Dispatch
 import Foundation
 import Synchronization
 
+/// Owns a connected socket's descriptor and closes it once nothing can use it any more: the channel was
+/// closed and its read source has finished. Until then the number stays this socket's, so a write can never
+/// land in a file or connection that reused the number.
+private final class SocketDescriptor: Sendable {
+    private struct State {
+        var closeRequested = false
+        var readingFinished = false
+        var isClosed = false
+        /// A write failed or timed out, possibly halfway through a line: nothing more is written.
+        var writeFailed = false
+    }
+
+    let number: Int32
+    /// Held for every write and for closing, so the descriptor is never closed under a write.
+    private let state = Mutex(State())
+
+    init(number: Int32) {
+        self.number = number
+    }
+
+    /// The read source has finished with the descriptor.
+    func finishReading() {
+        state.withLock { state in
+            state.readingFinished = true
+            closeIfUnused(&state)
+        }
+    }
+
+    /// The channel was closed: no more writes.
+    func requestClose() {
+        state.withLock { state in
+            state.closeRequested = true
+            closeIfUnused(&state)
+        }
+    }
+
+    /// Writes all of `bytes`, or throws: once closing was asked for, once an earlier write failed, or when
+    /// the socket fails or its send timeout passes.
+    func write(_ bytes: Data) throws {
+        try state.withLock { state in
+            guard !state.closeRequested, !state.writeFailed else {
+                throw DaemonError("The connection to the background process is closed.")
+            }
+            do {
+                try bytes.withUnsafeBytes { buffer in
+                    var offset = 0
+                    while offset < buffer.count {
+                        let written = Darwin.write(number, buffer.baseAddress! + offset, buffer.count - offset)
+                        if written < 0 {
+                            if errno == EINTR {
+                                continue
+                            }
+                            throw DaemonError.systemCall("Writing to the background process's socket")
+                        }
+                        offset += written
+                    }
+                }
+            } catch {
+                state.writeFailed = true
+                throw error
+            }
+        }
+    }
+
+    private func closeIfUnused(_ state: inout State) {
+        guard state.closeRequested, state.readingFinished, !state.isClosed else {
+            return
+        }
+        state.isClosed = true
+        Darwin.close(number)
+    }
+}
+
 /// One connected Unix-domain stream socket, read and written as lines of JSON.
 ///
 /// Reading happens on a dispatch source as data arrives; ``nextLine()`` and ``waitUntilClosed()`` wait for
-/// it without blocking a thread. Writes block until the bytes are handed to the socket, which for the few
-/// short lines a request produces is at once. The socket never raises SIGPIPE (`SO_NOSIGPIPE`): writing to
-/// a peer that went away throws instead of killing the process.
+/// it without blocking a thread. A write blocks until the bytes are handed to the socket, which for the few
+/// short lines a request produces is at once, and gives up after the send timeout when the peer stopped
+/// reading (a suspended client). The socket never raises SIGPIPE (`SO_NOSIGPIPE`): writing to a peer that
+/// went away throws instead of killing the process. The descriptor stays open until ``close()``, even after
+/// the peer closed its end.
 final class DaemonChannel: Sendable {
     private struct ReadState {
         var buffer = Data()
@@ -28,26 +103,35 @@ final class DaemonChannel: Sendable {
         }
     }
 
-    private let fileDescriptor: Int32
+    private let descriptor: SocketDescriptor
     private let readSource: any DispatchSourceRead
     private let state = Mutex(ReadState())
-    private let writeLock = Mutex(())
     private let isClosed = Mutex(false)
 
     /// Takes over `fileDescriptor`, a connected socket, and closes it when the channel closes.
-    init(fileDescriptor: Int32) {
-        self.fileDescriptor = fileDescriptor
+    ///
+    /// - Parameter sendTimeout: How long a write waits for a peer that stopped reading before it throws.
+    init(fileDescriptor: Int32, sendTimeout: Duration = .seconds(10)) {
+        let descriptor = SocketDescriptor(number: fileDescriptor)
+        self.descriptor = descriptor
         var enabled: Int32 = 1
         setsockopt(fileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        let (seconds, attoseconds) = sendTimeout.components
+        var timeout = timeval(tv_sec: Int(seconds), tv_usec: Int32(attoseconds / 1_000_000_000_000))
+        setsockopt(fileDescriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         readSource = DispatchSource.makeReadSource(
             fileDescriptor: fileDescriptor, queue: DispatchQueue(label: "com.mxiris.device-use.daemon-channel"))
         readSource.setEventHandler { [weak self] in
             self?.readAvailableBytes()
         }
         readSource.setCancelHandler {
-            Darwin.close(fileDescriptor)
+            descriptor.finishReading()
         }
         readSource.resume()
+    }
+
+    deinit {
+        close()
     }
 
     /// Connects to the background process listening at `socketURL`.
@@ -122,24 +206,9 @@ final class DaemonChannel: Sendable {
         }
     }
 
-    /// Writes `message` as one line of JSON.
+    /// Writes `message` as one line of JSON. Throws after ``close()``, and after an earlier write failed.
     func write(_ message: some Encodable & Sendable) throws {
-        let line = try DaemonLine.encode(message)
-        try writeLock.withLock { _ in
-            try line.withUnsafeBytes { bytes in
-                var offset = 0
-                while offset < bytes.count {
-                    let written = Darwin.write(fileDescriptor, bytes.baseAddress! + offset, bytes.count - offset)
-                    if written < 0 {
-                        if errno == EINTR {
-                            continue
-                        }
-                        throw DaemonError.systemCall("Writing to the background process's socket")
-                    }
-                    offset += written
-                }
-            }
-        }
+        try descriptor.write(try DaemonLine.encode(message))
     }
 
     /// Closes the socket. Waiting calls return as if the peer had closed it. Closing twice does nothing.
@@ -151,13 +220,14 @@ final class DaemonChannel: Sendable {
         guard wasOpen else {
             return
         }
+        descriptor.requestClose()
         readSource.cancel()
         markEnd()
     }
 
     private func readAvailableBytes() {
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
-        let count = read(fileDescriptor, &chunk, chunk.count)
+        let count = read(descriptor.number, &chunk, chunk.count)
         if count > 0 {
             let waiterAndLine = state.withLock { state -> (CheckedContinuation<Data?, Never>, Data)? in
                 state.buffer.append(contentsOf: chunk[0..<count])

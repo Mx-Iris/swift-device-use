@@ -1,6 +1,13 @@
 import Darwin
 import Foundation
 
+/// A background process `daemon stop` stopped.
+struct StoppedDaemon: Encodable, Equatable, Sendable {
+    var processIdentifier: Int32
+    /// It had not ended when the timeout passed after it was asked to stop, so it was killed.
+    var killed: Bool
+}
+
 /// Finds, describes and stops the background processes whose files are in a folder.
 enum DaemonManagement {
     /// The sockets in `folder`, each named `<digest>.sock`, with their digests.
@@ -13,7 +20,8 @@ enum DaemonManagement {
     }
 
     /// The status of every background process in `folder` that answers, oldest first. A socket nothing
-    /// answers at is left over from a process that died and is skipped.
+    /// answers at within two seconds is skipped: it is left over from a process that died, or its process
+    /// does not answer (stopped with SIGSTOP, or stuck).
     static func statuses(in folder: URL) async -> [DaemonStatus] {
         var statuses: [DaemonStatus] = []
         for socket in sockets(in: folder) {
@@ -25,50 +33,77 @@ enum DaemonManagement {
     }
 
     /// Stops the background process of `digest` in `folder`, or every one when `digest` is `nil`, and
-    /// returns the process identifiers of those that were running.
+    /// returns those that were running.
     ///
-    /// Each is asked to stop, which cancels a running command and removes its files; one that still
-    /// answers after `timeout` gets SIGTERM through `terminate`.
+    /// Each is asked to stop, which cancels a running command and removes its files; one whose process has
+    /// not ended `timeout` after that (a command that does not respond to cancelling, such as a `devicectl`
+    /// install) is killed. Only a process that answered just before is killed, so its identifier is its own.
     static func stop(
         in folder: URL,
         digest: String?,
-        timeout: Duration = .seconds(3),
-        terminate: (Int32) -> Void = { processIdentifier in kill(processIdentifier, SIGTERM) }
-    ) async -> [Int32] {
-        var stopped: [Int32] = []
+        timeout: Duration = .seconds(5),
+        processIsRunning: @Sendable (Int32) async -> Bool = { processIdentifier in DaemonManagement.isRunning(processIdentifier) },
+        kill terminate: (Int32) -> Void = { processIdentifier in Darwin.kill(processIdentifier, SIGKILL) }
+    ) async -> [StoppedDaemon] {
+        var stopped: [StoppedDaemon] = []
         for socket in sockets(in: folder) where digest == nil || socket.digest == digest {
             guard let runningStatus = await status(at: socket.url) else {
                 continue
             }
+            let processIdentifier = runningStatus.processIdentifier
             if let connection = try? DaemonConnection.open(socketURL: socket.url) {
                 try? connection.send(.stop)
-                _ = try? await connection.nextEvent()
+                _ = await nextEvent(of: connection, within: timeout)
                 connection.close()
             }
             let deadline = ContinuousClock.now + timeout
-            while ContinuousClock.now < deadline, await status(at: socket.url) != nil {
+            while ContinuousClock.now < deadline, await processIsRunning(processIdentifier) {
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            if await status(at: socket.url) != nil {
-                terminate(runningStatus.processIdentifier)
+            var killed = false
+            if await processIsRunning(processIdentifier) {
+                terminate(processIdentifier)
+                killed = true
             }
-            stopped.append(runningStatus.processIdentifier)
+            stopped.append(StoppedDaemon(processIdentifier: runningStatus.processIdentifier, killed: killed))
         }
         return stopped
     }
 
-    /// What the background process listening at `socketURL` says about itself; `nil` when nothing answers.
-    static func status(at socketURL: URL) async -> DaemonStatus? {
+    /// What the background process listening at `socketURL` says about itself; `nil` when nothing answers
+    /// within `timeout`.
+    static func status(at socketURL: URL, timeout: Duration = .seconds(2)) async -> DaemonStatus? {
         guard let connection = try? DaemonConnection.open(socketURL: socketURL) else {
             return nil
         }
         defer { connection.close() }
         guard (try? connection.send(.status)) != nil,
-              case .status(let status)? = try? await connection.nextEvent()
+              case .status(let status)? = await nextEvent(of: connection, within: timeout)
         else {
             return nil
         }
         return status
+    }
+
+    /// The next event on `connection`; `nil` when there is none within `timeout`, or it cannot be read.
+    private static func nextEvent(of connection: DaemonConnection, within timeout: Duration) async -> DaemonEvent? {
+        await withTaskGroup(of: DaemonEvent?.self) { group in
+            group.addTask {
+                try? await connection.nextEvent()
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Whether a process with `processIdentifier` exists.
+    static func isRunning(_ processIdentifier: Int32) -> Bool {
+        Darwin.kill(processIdentifier, 0) == 0 || errno == EPERM
     }
 
     /// One line describing `status` at `now`, such as `pid 48211, device-use 0.11.0 at /usr/local/bin/device-use,

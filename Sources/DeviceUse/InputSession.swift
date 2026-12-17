@@ -727,6 +727,8 @@ public actor InputSession {
     /// Presses a physical button and releases it after `duration`.
     public func press(_ button: HardwareButton, forDuration duration: Duration = .milliseconds(100)) async throws {
         precondition(duration > .zero, "A button press must last longer than zero.")
+        // A cancelled task sends nothing: once the button went down, the release below always follows.
+        try Task.checkCancellation()
         do {
             try await transport.sendButton(consumerUsage: button.consumerUsage, isDown: true)
             do {
@@ -977,6 +979,8 @@ public actor InputSession {
     // MARK: - Delivery
 
     private func perform(_ keyEvents: [TimedKeyEvent]) async throws {
+        // A cancelled task sends nothing: once a key went down, the release below always follows.
+        try Task.checkCancellation()
         var elapsed = Duration.zero
         var heldUsages: [UInt16] = []
         do {
@@ -1004,6 +1008,8 @@ public actor InputSession {
     }
 
     private func perform(_ touches: [TimedTouch]) async throws {
+        // A cancelled task sends nothing: once a finger went down, the lift below always follows.
+        try Task.checkCancellation()
         var elapsed = Duration.zero
         var lastSentTouch: TimedTouch?
         do {

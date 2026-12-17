@@ -452,22 +452,22 @@ EOF
 
 - 输出、退出码和写出的文件与命令自己执行时一样。相对路径按执行命令的 shell 的当前目录解析；`--stdin` 与 `run -` 读的是这条命令的标准输入，客户端读完后一并发过去。
 - 第一条命令约 2 秒（拉起、连接、第一种输入前的 0.5 秒）。之后不读屏幕的命令约 0.25 秒（`button home` 实测 0.26 秒）；坐标命令不写 `--orientation` 时每次读一次界面方向（约 0.3 秒；会话跨命令保留，建立时读到的方向可能已经过时），所以 `tap` 约 0.5 秒。发输入的命令最多每 30 秒多花约 0.4 秒核对 `dtuhidd`。
-- 同一台设备上的命令按到达顺序一条一条执行，不同设备上的可以同时执行。
+- 同一台设备上的命令按到达顺序一条一条执行（`--settle-duration` 不同也一样），不同设备上的可以同时执行。
 - 拉不起来或连不上时，命令在自己的进程里照旧执行，并在标准错误上写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`。环境变量 `DEVICE_USE_NO_DAEMON` 设为非空且不是 `0` 时，每条命令都自己执行。
-- 常驻进程在执行中途退出（崩溃、被 `daemon stop` 或 `kill`）时，命令报 `resultUnknown`、退出码 1：不知道输入有没有送到，先截图再决定，不要盲目重发。命令自己执行时不会有这个错误。
+- 常驻进程在执行中途退出（崩溃、被 `daemon stop` 或 `kill`）时，命令报 `resultUnknown`、退出码 1：不知道输入有没有送到，先截图再决定，不要盲目重发。还没开始执行的命令（在排队，或常驻进程正在退出）不会这样，由客户端自己执行；常驻进程开始执行前会先告诉客户端，两种情况由此区分。命令自己执行时不会有这个错误。
 
 **生命周期**：
 
 - 每个 `device-use` 可执行文件（按版本、解析符号链接后的路径与修改时间区分）各有一个。重新编译或安装后，下一条命令拉起新的，旧的空闲 10 分钟后自己退出。
 - 最后一条命令结束 10 分钟后退出；正在执行的命令和打开着的连接都算活动。
-- 连接失效时退出：命令因丢连接失败（`coreDeviceFailed`、`deviceNotConnected`、`inputUnavailable`）时，照常答完这一条再退出；发输入之前发现 `dtuhidd` 的进程号变了（最多每 30 秒核对一次），这一条拒收、由客户端自己执行，常驻进程退出。之后同一台设备的请求也拒收，下一条命令拉起新的常驻进程。CoreDevice 把每种能力的连接缓存到进程结束，失效的连接在进程里换不掉，见实现说明。
+- 连接失效时退出：命令因丢连接失败（`coreDeviceFailed`、`deviceNotConnected`、`inputUnavailable`）时，照常答完这一条再退出；发输入之前发现 `dtuhidd` 的进程号变了（最多每 30 秒核对一次），这一条拒收、由客户端自己执行，常驻进程等别的设备上正在执行的命令做完（最多 10 分钟）后退出。之后同一台设备的请求也拒收，下一条命令拉起新的常驻进程。CoreDevice 把每种能力的连接缓存到进程结束，失效的连接在进程里换不掉，见实现说明。
 - 拔插数据线不用处理：隧道迁到网络上，连接照常可用（实测拔线 13 秒）。
 - 文件放在 `/tmp/device-use-<uid>/`（权限 0700）：`<摘要>.sock`、`.pid`、`.lock`、`.log`。这个目录是符号链接或属于别的用户时拒绝使用，命令自己执行。
 
 **管理命令**：
 
-- `device-use daemon status [--json]` 列出本用户正在运行的常驻进程，每个一行：进程号、版本、可执行文件、运行多久、空闲多久或正在执行几条命令、持有连接的设备。没有时输出 `No background process is running.`。`--json` 给 `processes` 数组，日期是 ISO 8601。
-- `device-use daemon stop [--all] [--json]` 停掉这个可执行文件的常驻进程（`--all`：全部），正在执行的命令被取消，3 秒后仍在应答的再发 SIGTERM。输出 `Stopped the background process <pid>.`，没有时同样是 `No background process is running.`。
+- `device-use daemon status [--json]` 列出本用户正在运行的常驻进程，每个一行：进程号、版本、可执行文件、运行多久、空闲多久或正在执行几条命令、持有连接的设备。没有时输出 `No background process is running.`。`--json` 给 `processes` 数组，日期是 ISO 8601。2 秒内不应答的（被 SIGSTOP、卡死）不列出。
+- `device-use daemon stop [--all] [--json]` 停掉这个可执行文件的常驻进程（`--all`：全部），正在执行的命令被取消（报 `resultUnknown`）。输出 `Stopped the background process <pid>.`；5 秒后进程仍在（命令不响应取消，例如 `devicectl` 安装）就强行结束，输出 `Killed the background process <pid>: it had not ended 5 seconds after it was asked to stop.`；没有时同样是 `No background process is running.`。`--json` 给 `stopped` 数组，每项有 `processIdentifier` 与 `killed`。
 
 自己结束过 `dtuhidd` 或重启过设备，下一条命令之前先 `device-use daemon stop`：常驻进程要到下一次核对（最多 30 秒后）才发现，在那之前发的触摸会被丢掉、不报错。
 

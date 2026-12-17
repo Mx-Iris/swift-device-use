@@ -36,6 +36,9 @@ enum DaemonOutputStream: String, Codable, Sendable {
 
 /// What the background process sends back, in order.
 enum DaemonEvent: Codable, Sendable, Equatable {
+    /// The background process took the request and starts running the command: from now on its input may
+    /// reach the device. Always the first event of a run that is not rejected.
+    case accepted
     /// A line the command wrote, without its newline.
     case output(stream: DaemonOutputStream, line: String)
     /// The command ended with this exit status. Always the last event of a run.

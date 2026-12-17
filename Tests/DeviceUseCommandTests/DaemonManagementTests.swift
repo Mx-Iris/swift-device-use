@@ -84,15 +84,17 @@ struct DaemonManagementTests {
         let folder = try TemporaryDaemonFolder()
         let (_, firstServing) = try await startServer(in: folder, identity: TemporaryDaemonFolder.testIdentity)
         let (second, secondServing) = try await startServer(in: folder, identity: Self.otherIdentity)
-        let terminated = Mutex<[Int32]>([])
+        let killed = Mutex<[Int32]>([])
 
+        // The servers run in this process, which goes on running; the check says it ended once asked.
         let stopped = await DaemonManagement.stop(
             in: folder.files.folder, digest: TemporaryDaemonFolder.testIdentity.digest,
-            terminate: { processIdentifier in terminated.withLock { $0.append(processIdentifier) } })
+            processIsRunning: { _ in false },
+            kill: { processIdentifier in killed.withLock { $0.append(processIdentifier) } })
         try await firstServing.value
 
-        #expect(stopped == [getpid()])
-        #expect(terminated.withLock { $0 }.isEmpty)
+        #expect(stopped == [StoppedDaemon(processIdentifier: getpid(), killed: false)])
+        #expect(killed.withLock { $0 }.isEmpty)
         #expect(await DaemonManagement.status(at: DaemonFiles(folder: folder.files.folder, identity: Self.otherIdentity).socketURL) != nil)
         await second.stop()
         try await secondServing.value
@@ -104,7 +106,8 @@ struct DaemonManagementTests {
         let (_, firstServing) = try await startServer(in: folder, identity: TemporaryDaemonFolder.testIdentity)
         let (_, secondServing) = try await startServer(in: folder, identity: Self.otherIdentity)
 
-        let stopped = await DaemonManagement.stop(in: folder.files.folder, digest: nil, terminate: { _ in Issue.record("Nothing should need SIGTERM") })
+        let stopped = await DaemonManagement.stop(
+            in: folder.files.folder, digest: nil, processIsRunning: { _ in false }, kill: { _ in Issue.record("Nothing should need killing") })
         try await firstServing.value
         try await secondServing.value
 
@@ -116,10 +119,63 @@ struct DaemonManagementTests {
     func stopWithNothingRunningSaysSo() async throws {
         let folder = try TemporaryDaemonFolder()
 
-        let stopped = await DaemonManagement.stop(in: folder.files.folder, digest: nil, terminate: { _ in Issue.record("Nothing runs") })
+        let stopped = await DaemonManagement.stop(in: folder.files.folder, digest: nil, kill: { _ in Issue.record("Nothing runs") })
 
         #expect(stopped.isEmpty)
         #expect(DaemonStopCommand.report(forStopped: stopped) == "No background process is running.")
-        #expect(DaemonStopCommand.report(forStopped: [48211]) == "Stopped the background process 48211.")
+        #expect(DaemonStopCommand.report(forStopped: [StoppedDaemon(processIdentifier: 48211, killed: false)])
+            == "Stopped the background process 48211.")
+        #expect(DaemonStopCommand.report(forStopped: [StoppedDaemon(processIdentifier: 48211, killed: true)])
+            == "Killed the background process 48211: it had not ended 5 seconds after it was asked to stop.")
+    }
+
+    @Test("stop kills a background process that has not ended when the timeout passes")
+    func stopKillsAProcessThatDoesNotEnd() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let (_, serving) = try await startServer(in: folder, identity: TemporaryDaemonFolder.testIdentity)
+        let killed = Mutex<[Int32]>([])
+
+        let stopped = await DaemonManagement.stop(
+            in: folder.files.folder, digest: nil, timeout: .milliseconds(200),
+            processIsRunning: { _ in true },
+            kill: { processIdentifier in killed.withLock { $0.append(processIdentifier) } })
+        try await serving.value
+
+        #expect(killed.withLock { $0 } == [getpid()])
+        #expect(stopped == [StoppedDaemon(processIdentifier: getpid(), killed: true)])
+    }
+
+    @Test("status gives up on a background process that takes the connection but never answers")
+    func statusGivesUpOnAProcessThatNeverAnswers() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let listener = try DaemonListener(socketURL: folder.files.socketURL)
+        let holding = Task {
+            var channels: [DaemonChannel] = []
+            for await channel in listener.connections {
+                channels.append(channel)
+            }
+            for channel in channels {
+                channel.close()
+            }
+        }
+
+        let socketURL = folder.files.socketURL
+        let answered = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                _ = await DaemonManagement.status(at: socketURL, timeout: .milliseconds(200))
+                return true
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        listener.close()
+        await holding.value
+
+        #expect(answered)
     }
 }

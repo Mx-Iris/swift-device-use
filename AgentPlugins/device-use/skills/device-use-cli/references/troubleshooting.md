@@ -76,13 +76,13 @@ The background process's connection went with the old `dtuhidd`: CoreDevice keep
 The command ran in its own process instead, with the same result, only about a second slower. The reason in brackets says why:
 
 - `The remote input service on <device> restarted (dtuhidd <old> → <new>); …` or `The connection to <device> was lost; …`: the background process found its connection to that device stale and exits; the next command starts a new one. Nothing to do.
-- `The background process is stopping.`: it was exiting (ten minutes idle, or `daemon stop`) as the command came; the next command starts a new one.
+- `The background process is stopping.` or `The background process closed the connection before taking the command.`: it was exiting (ten minutes idle, `daemon stop`, or a stale connection) as the command came, so the command never ran there; the next command starts a new one.
 - `The background process did not start within …; its log is /tmp/device-use-<uid>/<digest>.log.`: read that log. If every command says this, tell the user; `DEVICE_USE_NO_DAEMON=1` runs every command on its own meanwhile.
 - `/tmp/device-use-<uid> is not a folder …` or `… belongs to user …`: something else owns the folder where background processes keep their sockets. Tell the user; do not delete it yourself.
 
 ## A command fails with `resultUnknown`
 
-The background process ended while running the command (it crashed, or someone ran `daemon stop` or killed it), so whether the input reached the device is not known. Take a screenshot and decide from it; do not resend the input blindly. `device-use daemon status` shows whether a background process runs now; the next command starts one when none does.
+The background process ended while running the command (it crashed, or someone ran `daemon stop` or killed it), so whether the input reached the device is not known. A command it had not started yet is never reported this way: the client runs that one itself. Take a screenshot and decide from it; do not resend the input blindly. `device-use daemon status` shows whether a background process runs now; the next command starts one when none does.
 
 ## Typed letters turned into Chinese or Japanese candidates
 

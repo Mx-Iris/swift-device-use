@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import FoundationToolbox
+import Synchronization
 
 /// What became of a command line the background process was asked to run.
 enum DaemonRunResult: Equatable, Sendable {
@@ -13,6 +14,8 @@ enum DaemonRunResult: Equatable, Sendable {
     /// The command did not run, because a device connection of this process went stale: its client runs
     /// it in its own process, and this process exits.
     case declinedNeedingRestart(reason: String)
+    /// The command did not run, because this process is stopping: its client runs it in its own process.
+    case declined(reason: String)
 }
 
 /// Runs the command lines the background process receives.
@@ -83,10 +86,14 @@ actor DaemonServer {
         self.startDate = startDate
     }
 
+    /// The longest a stopping process waits for commands still running, other than after ``stop()``.
+    static let longestWaitForRunningCommands: Duration = .seconds(600)
+
     /// Listens at the socket, writes the process identifier file and serves until ``stop()`` or until it
     /// has been idle for its idle timeout or a command found a device connection stale. After ``stop()``,
-    /// running commands are cancelled and awaited; otherwise the connections still open are answered (a
-    /// request that arrives now is rejected, so its client runs the command itself) for up to five seconds.
+    /// running commands are cancelled and awaited. Otherwise commands still running, on other devices, are
+    /// let finish (for up to ten minutes), and connections still open are answered for up to five seconds;
+    /// a request that arrives meanwhile is rejected, so its client runs the command itself.
     func serve() async throws {
         let listener = try DaemonListener(socketURL: files.socketURL)
         self.listener = listener
@@ -105,6 +112,7 @@ actor DaemonServer {
                 }
             }
             if stopReason != .requested {
+                await waitForRunningRequests(upTo: Self.longestWaitForRunningCommands)
                 await waitForOpenConnections(upTo: .seconds(5))
             }
             group.cancelAll()
@@ -140,9 +148,16 @@ actor DaemonServer {
         }
     }
 
+    private func waitForRunningRequests(upTo limit: Duration) async {
+        let deadline = timeSource.now() + limit
+        while runningRequestCount > 0, stopReason != .requested, timeSource.now() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     private func waitForOpenConnections(upTo limit: Duration) async {
-        let deadline = ContinuousClock.now + limit
-        while openConnectionCount > 0, ContinuousClock.now < deadline {
+        let deadline = timeSource.now() + limit
+        while openConnectionCount > 0, stopReason != .requested, timeSource.now() < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
@@ -154,11 +169,15 @@ actor DaemonServer {
     }
 
     private func stop(because reason: StopReason) {
-        guard stopReason == nil else {
+        // A stop asked for while the process already stops on its own still cancels running commands.
+        guard stopReason == nil || (reason == .requested && stopReason != .requested) else {
             return
         }
+        let wasStopping = stopReason != nil
         stopReason = reason
-        listener?.close()
+        if !wasStopping {
+            listener?.close()
+        }
     }
 
     /// What `device-use daemon status` shows about this process.
@@ -214,37 +233,40 @@ actor DaemonServer {
             return
         }
         runningRequestCount += 1
+        try? channel.write(DaemonEvent.accepted)
         let runHandler = runHandler
+        // The command always ends before the group does, so what it reported is known here even when its
+        // client went away first.
+        let recordedResult = Synchronization.Mutex<DaemonRunResult?>(nil)
         // Whichever ends first, the command or the client's connection, cancels the other: a client that
         // goes away cancels its command, whose failure path lifts any finger it held down.
-        let result = await withTaskGroup(of: DaemonRunResult?.self) { group in
+        await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 let result = await runHandler.run(request) { event in
                     try? channel.write(event)
                 }
+                recordedResult.withLock { $0 = result }
                 switch result {
                 case .finished(let exitCode), .finishedNeedingRestart(let exitCode):
                     try? channel.write(DaemonEvent.finished(exitCode: exitCode))
-                case .declinedNeedingRestart(let reason):
+                case .declinedNeedingRestart(let reason), .declined(let reason):
                     try? channel.write(DaemonEvent.rejected(reason: reason))
                 }
-                return result
             }
             group.addTask {
                 await channel.waitUntilClosed()
-                return nil
             }
-            let first = await group.next() ?? nil
+            await group.next()
             group.cancelAll()
-            return first
         }
+        let result = recordedResult.withLock { $0 }
         runningRequestCount -= 1
         lastRequestEndDate = Date()
         switch result {
         case .finishedNeedingRestart?, .declinedNeedingRestart?:
             #log(.info, "A device connection went stale; exiting so the next command starts afresh")
             stop(because: .restarting)
-        case .finished?, nil:
+        case .finished?, .declined?, nil:
             break
         }
     }

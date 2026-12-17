@@ -53,6 +53,56 @@ struct DaemonClientTests {
         DaemonRunRequest(arguments: ["tap", "1", "2"], workingDirectory: "/tmp", standardInput: nil, clientDigest: digest)
     }
 
+    private static var silentStreams: OutputStreams { OutputStreams(standardOutput: { _ in }, standardError: { _ in }) }
+
+    /// A listener at `folder`'s socket that reads each request and answers it with `answer`, then closes.
+    private func answeringListener(
+        in folder: TemporaryDaemonFolder, answer: [DaemonEvent]
+    ) throws -> (listener: DaemonListener, answering: Task<Void, Never>) {
+        let listener = try DaemonListener(socketURL: folder.files.socketURL)
+        let answering = Task {
+            for await channel in listener.connections {
+                _ = await channel.nextLine()
+                for event in answer {
+                    try? channel.write(event)
+                }
+                channel.close()
+            }
+        }
+        return (listener, answering)
+    }
+
+    @Test("a background process that closes the connection before taking the request leaves the command to the client")
+    func aConnectionClosedBeforeTheRequestWasTakenFallsBack() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let (listener, answering) = try answeringListener(in: folder, answer: [])
+        let client = DaemonClient(
+            files: folder.files, startDaemon: { _ in Issue.record("Nothing should start") }, startTimeout: RunningDaemonServer.patience)
+
+        let outcome = try await client.run(request(), streams: Self.silentStreams)
+        listener.close()
+        await answering.value
+
+        guard case .unavailable = outcome else {
+            Issue.record("Expected the client to run the command itself, got \(outcome)")
+            return
+        }
+    }
+
+    @Test("a background process that goes away after taking the request leaves the result unknown")
+    func aConnectionClosedAfterTheRequestWasTakenIsResultUnknown() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let (listener, answering) = try answeringListener(in: folder, answer: [.accepted])
+        let client = DaemonClient(
+            files: folder.files, startDaemon: { _ in Issue.record("Nothing should start") }, startTimeout: RunningDaemonServer.patience)
+
+        await #expect(throws: DeviceUseError.self) {
+            _ = try await client.run(request(), streams: Self.silentStreams)
+        }
+        listener.close()
+        await answering.value
+    }
+
     @Test("the first command starts the background process and the second reuses it")
     func theFirstCommandStartsTheDaemonAndTheSecondReusesIt() async throws {
         let folder = try TemporaryDaemonFolder()
@@ -115,6 +165,7 @@ struct DaemonClientTests {
                 if await channel.nextLine() != nil {
                     receivedRequests.withLock { $0 += 1 }
                 }
+                try? channel.write(DaemonEvent.accepted)
                 try? channel.write(DaemonEvent.output(stream: .standardOutput, line: "partly done"))
                 channel.close()
             }

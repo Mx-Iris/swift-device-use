@@ -129,6 +129,10 @@ enum CommandOutput {
         }
         return if let inputError = error as? DeviceUseError {
             .init(code: inputError.code.description, message: inputError.description)
+        } else if error is CancellationError {
+            // Only the background process cancels a command, when it stops or its client goes away; the
+            // command may have sent part of its input.
+            .init(code: DeviceUseError.Code.resultUnknown.description, message: DaemonClient.resultUnknownMessage)
         } else {
             .init(code: "unexpected", message: String(describing: error))
         }

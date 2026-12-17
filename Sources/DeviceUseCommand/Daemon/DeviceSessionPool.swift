@@ -11,10 +11,13 @@ enum PooledCommandOutcome<Result>: Sendable where Result: Sendable {
     /// The command did not run, because the device's connection in this process went stale; the reason
     /// says why. The background process must restart.
     case connectionStale(reason: String)
+    /// The command did not run, because its request was cancelled while it waited for the device.
+    case cancelledBeforeRunning
 }
 
-/// The background process's sessions: one per device and session configuration, used by one request at a
-/// time, kept between requests so the device's remote HID service does not get a new session per command.
+/// The background process's sessions: one queue per device, whose requests run one at a time on a session
+/// kept between requests (one per session configuration), so the device's remote HID service does not get
+/// a new session per command.
 ///
 /// A connection that goes bad is never replaced here: CoreDevice caches each capability's implementation
 /// in the process for good, so a new `InputSession` in the same process would get the same dead connection
@@ -32,17 +35,11 @@ actor DeviceSessionPool {
     /// The failures after which a device connection cannot be trusted any more.
     static let connectionLossCodes: Set<DeviceUseError.Code> = [.coreDeviceFailed, .deviceNotConnected, .inputUnavailable]
 
-    private struct SlotKey: Hashable {
-        var coreDeviceIdentifier: UUID
-        var settleDuration: Duration
-        var frameInterval: Duration
-    }
-
     private let resolveDevice: DeviceResolution
     private let startSession: SessionStart
     private let inputServiceCheck: InputServiceCheck?
     private var devicesByArgument: [String: DeviceDescription] = [:]
-    private var slots: [SlotKey: DeviceSessionSlot] = [:]
+    private var slots: [UUID: DeviceSessionSlot] = [:]
 
     /// - Parameter inputServiceCheck: How a session whose device's remote HID service restarted is told;
     ///   `nil` never checks.
@@ -72,10 +69,12 @@ actor DeviceSessionPool {
     /// Runs `body` with a way to get the session for `deviceArgument`, which the command calls when it
     /// starts, so a failure to connect is reported like any other.
     ///
-    /// The request waits until the requests before it on the same device are done. Then, for a command
-    /// that `sendsInput`, the device's connection is checked first (see ``InputServiceCheck``); a stale
-    /// one returns ``PooledCommandOutcome/connectionStale(reason:)`` without running `body`. A device that
-    /// cannot be found is left to the command to report: getting the session throws that error.
+    /// The request waits until the requests before it on the same device are done, whatever their session
+    /// configuration. A request cancelled meanwhile returns ``PooledCommandOutcome/cancelledBeforeRunning``
+    /// without running `body`. Then, for a command that `sendsInput`, the device's connection is checked
+    /// first (see ``InputServiceCheck``); a stale one returns
+    /// ``PooledCommandOutcome/connectionStale(reason:)`` without running `body`. A device that cannot be
+    /// found is left to the command to report: getting the session throws that error.
     nonisolated func withSession<Result: Sendable>(
         device deviceArgument: String?,
         configuration: InputSession.Configuration,
@@ -90,15 +89,23 @@ actor DeviceSessionPool {
             let resolutionError = error
             return .ran(try await body { throw resolutionError }, connectionLost: false)
         }
-        let slot = await self.slot(for: device, configuration: configuration)
+        let slot = await self.slot(for: device)
         await slot.waitForTurn()
+        if Task.isCancelled {
+            await slot.endTurn()
+            return .cancelledBeforeRunning
+        }
         if let reason = await slot.staleReason(checking: sendsInput ? inputServiceCheck : nil) {
             await slot.endTurn()
             return .connectionStale(reason: reason)
         }
+        if Task.isCancelled {
+            await slot.endTurn()
+            return .cancelledBeforeRunning
+        }
         let check = sendsInput ? inputServiceCheck : nil
         let provideSession: @Sendable () async throws -> InputSession = {
-            try await slot.session(recordingInputServiceWith: check) {
+            try await slot.session(for: configuration, recordingInputServiceWith: check) {
                 try await self.startSession(device, configuration)
             }
         }
@@ -135,16 +142,12 @@ actor DeviceSessionPool {
         return device
     }
 
-    private func slot(for device: DeviceDescription, configuration: InputSession.Configuration) -> DeviceSessionSlot {
-        let key = SlotKey(
-            coreDeviceIdentifier: device.coreDeviceIdentifier,
-            settleDuration: configuration.settleDuration,
-            frameInterval: configuration.frameInterval)
-        if let slot = slots[key] {
+    private func slot(for device: DeviceDescription) -> DeviceSessionSlot {
+        if let slot = slots[device.coreDeviceIdentifier] {
             return slot
         }
         let slot = DeviceSessionSlot(device: device)
-        slots[key] = slot
+        slots[device.coreDeviceIdentifier] = slot
         return slot
     }
 
@@ -180,11 +183,24 @@ struct InputServiceCheck: Sendable {
     })
 }
 
-/// One device's session and the queue of requests waiting to use it.
+/// One device's sessions, one per session configuration, and the queue of requests waiting to use them.
+///
+/// The sessions share one connection to the device, because CoreDevice hands every session in a process
+/// the same capability; so they share the queue, the staleness and the `dtuhidd` reading too.
 @Loggable(subsystem: loggingSubsystem)
 actor DeviceSessionSlot {
+    private struct ConfigurationKey: Hashable {
+        var settleDuration: Duration
+        var frameInterval: Duration
+
+        init(_ configuration: InputSession.Configuration) {
+            settleDuration = configuration.settleDuration
+            frameInterval = configuration.frameInterval
+        }
+    }
+
     nonisolated let device: DeviceDescription
-    private var session: InputSession?
+    private var sessions: [ConfigurationKey: InputSession] = [:]
     /// Why the session's connection cannot be used any more; `nil` while it can.
     private var stale: String?
     /// `dtuhidd`'s process identifier when the session was last known good; `nil` when not known yet, as
@@ -200,7 +216,7 @@ actor DeviceSessionSlot {
 
     /// The device's name while a session is open.
     var deviceName: String? {
-        session?.device.name
+        sessions.values.first?.device.name
     }
 
     /// Returns once the requests that asked before are done; the caller then has the device until
@@ -230,7 +246,7 @@ actor DeviceSessionSlot {
         if let stale {
             return stale
         }
-        guard session != nil, let inputServiceCheck, isCheckDue(inputServiceCheck) else {
+        guard !sessions.isEmpty, let inputServiceCheck, isCheckDue(inputServiceCheck) else {
             return nil
         }
         lastInputServiceCheck = .now
@@ -248,18 +264,22 @@ actor DeviceSessionSlot {
         }
     }
 
-    /// The open session, or a new one from `start`; a new session records `dtuhidd`'s process identifier
-    /// with `inputServiceCheck` as the one it is good for.
+    /// The open session for `configuration`, or a new one from `start`. The device's first session records
+    /// `dtuhidd`'s process identifier with `inputServiceCheck` as the one the connection is good for; later
+    /// ones, with other configurations, share that connection and keep the reading.
     func session(
+        for configuration: InputSession.Configuration,
         recordingInputServiceWith inputServiceCheck: InputServiceCheck?,
         startingWith start: @Sendable () async throws -> InputSession
     ) async throws -> InputSession {
-        if let session {
+        let key = ConfigurationKey(configuration)
+        if let session = sessions[key] {
             return session
         }
+        let isFirstSession = sessions.isEmpty
         let started = try await start()
-        session = started
-        if let inputServiceCheck {
+        sessions[key] = started
+        if isFirstSession, let inputServiceCheck {
             lastInputServiceCheck = .now
             inputServiceProcessIdentifier = try? await inputServiceCheck.processIdentifier(device.coreDeviceIdentifier.uuidString)
         }

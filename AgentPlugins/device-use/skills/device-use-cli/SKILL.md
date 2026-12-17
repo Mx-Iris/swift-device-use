@@ -172,7 +172,7 @@ device-use wait-for-text <text> [--timeout <s>] [--gone]            until the te
 device-use wait-for-stable-screen [--for <s>] [--timeout <s>] [--region <x>,<y>,<width>,<height>] [--screenshot <path>]
                                                                      until the screen holds still for --for (1 s); default 10 s
 device-use run [<script-file> | -] [--screenshot-each <folder>] [--screenshot-on-failure <path>]   steps from a file or stdin
-device-use daemon status [--json] | stop [--all]                    the background process that keeps device connections
+device-use daemon status [--json] | stop [--all] [--json]           the background process that keeps device connections
 ```
 
 Every input command also takes `--device <id>` and `--json`. Every one except `devices`, `screenshot`, `run`, `find-text`, `wait-for-text` and `wait-for-stable-screen` takes `--screenshot <path>` and `--screenshot-delay <seconds>` (default 0.5, see [the loop](#2-the-loop-look-compute-act-look-again)); `find-text` takes only `--screenshot <path>`, which saves the screenshot it read, and `wait-for-stable-screen` the same, saving the still screenshot it ended on. Coordinate commands, and `find-text`, take `--orientation auto|portrait|landscape-left|landscape-right|portrait-upside-down` (default `auto`, the interface's orientation; see [Landscape](#landscape)); coordinate commands also take `--space pixels|points|normalized` (default `pixels`). `find-text`, `wait-for-text` and `--text` take `--language <code>`, see [Text on the screen](#text-on-the-screen).
@@ -198,9 +198,9 @@ Since 0.11.0, every command but `devices` and `daemon` runs in a background proc
 - It exits ten minutes after its last command, and when a device connection goes bad (the command that finds it runs on its own, and the next one starts a new background process). Each `device-use` executable has its own; a rebuilt or reinstalled binary starts a new one, and the old one exits on its own.
 - Output, exit status and files are the same as when a command runs on its own; relative paths and `--stdin` work as in the shell that ran it.
 - When it cannot be used, the command runs in its own process and says so on standard error: `device-use: the background process is unavailable (<reason>); running this command on its own.` The result is the same, only slower. Set `DEVICE_USE_NO_DAEMON=1` to run every command that way.
-- `device-use daemon status` lists the background processes running for this user: process, version, executable, how long it has run, and the devices it holds a connection to (`--json` for an object). `device-use daemon stop` stops this executable's one, cancelling a command running in it; `--all` stops every one.
+- `device-use daemon status` lists the background processes running for this user: process, version, executable, how long it has run, and the devices it holds a connection to (`--json` for an object). `device-use daemon stop` stops this executable's one, cancelling a command running in it (one that does not end within 5 seconds is killed); `--all` stops every one.
 - **After restarting `dtuhidd` or the device yourself, run `device-use daemon stop` before the next command.** The background process notices a restarted input service at its next check, up to 30 seconds later, and touches it sends before then are dropped without an error.
-- `resultUnknown` means the background process went away in the middle of a command, so whether its input arrived is not known: take a screenshot before sending it again.
+- `resultUnknown` means the background process went away, or was stopped, in the middle of a command, so whether its input arrived is not known: take a screenshot before sending it again. A command it had not started yet runs on its own instead.
 
 ### Several steps over one connection: `run`
 
@@ -263,7 +263,7 @@ EOF
 | `multipleTextsMatched` | Several lines read the text; the message lists each with its pixel | Use longer text that only one line reads, or the pixel from the message as coordinates. Nothing was touched |
 | `textRecognitionFailed` | Vision could not read the screenshot | Retry once; if it repeats, report the message and work from the screenshot |
 | `screenNotStable` | `wait-for-stable-screen` saw the screen keep changing until `--timeout`; the message gives the last change's pixels as `x,y,width,height` | Take a screenshot to see what moves. If it is unrelated (a video, a timer, an animated banner), pass `--region` around the part that matters; if it is still loading, raise `--timeout` |
-| `resultUnknown` | The background process that runs `device-use` commands went away while running this one, so whether its input reached the device is not known | Take a screenshot and decide from it; do not send the same input again blindly |
+| `resultUnknown` | The background process that runs `device-use` commands went away, or was stopped (`daemon stop`), while running this one, so whether its input reached the device is not known | Take a screenshot and decide from it; do not send the same input again blindly |
 
 **Touches report success but nothing happens, while `button home` and screenshots still work**: the device's remote input service, `dtuhidd`, has slowed down. It keeps a little state from every connection and takes the touch screen of each new connection more slowly, until a short command ends before its touches are delivered. Keys go next; hardware buttons last. Since 0.11.0 commands share one connection per device through the [background process](#the-background-process), so it no longer builds up from command to command; 0.10.1 met it after several hundred commands, 0.10.0 after about a hundred, and commands run with `DEVICE_USE_NO_DAEMON=1` still add up. Unplugging the cable does not help. Tell the user, and with their agreement restart the service, which the device starts again on the next connection (it also ends a Device Hub session with that device):
 

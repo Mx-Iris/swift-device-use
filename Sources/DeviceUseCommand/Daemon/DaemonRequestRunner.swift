@@ -81,6 +81,8 @@ struct DaemonRequestRunner: DaemonRunHandling {
             return connectionLost ? .finishedNeedingRestart(exitCode: exitCode) : .finished(exitCode: exitCode)
         case .connectionStale(let reason):
             return .declinedNeedingRestart(reason: reason)
+        case .cancelledBeforeRunning:
+            return .declined(reason: "The background process is stopping.")
         }
     }
 
@@ -89,6 +91,10 @@ struct DaemonRequestRunner: DaemonRunHandling {
     private func report(_ error: any Error, to streams: OutputStreams) -> Int32 {
         if let exitCode = error as? ExitCode {
             return exitCode.rawValue
+        }
+        if error is CancellationError {
+            streams.standardError(CommandOutput.render(failure: error, json: false))
+            return ExitCode.failure.rawValue
         }
         let message = DeviceUseCommandLine.fullMessage(for: error)
         if !message.isEmpty {

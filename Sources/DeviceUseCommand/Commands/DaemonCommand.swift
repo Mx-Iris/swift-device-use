@@ -48,7 +48,7 @@ struct DaemonStatusCommand: AsyncParsableCommand {
 
 /// What `daemon stop --json` reports.
 struct DaemonStopResult: Encodable {
-    var stopped: [Int32]
+    var stopped: [StoppedDaemon]
 }
 
 /// `device-use daemon stop`: stops the background process of this executable, or every one.
@@ -63,12 +63,16 @@ struct DaemonStopCommand: AsyncParsableCommand {
     @Flag(help: "Print the result as a JSON object.")
     var json = false
 
-    /// What the command prints for the process identifiers it stopped.
-    static func report(forStopped stopped: [Int32]) -> String {
+    /// What the command prints for the background processes it stopped.
+    static func report(forStopped stopped: [StoppedDaemon]) -> String {
         guard !stopped.isEmpty else {
             return "No background process is running."
         }
-        return stopped.map { processIdentifier in "Stopped the background process \(processIdentifier)." }.joined(separator: "\n")
+        return stopped.map { daemon in
+            daemon.killed
+                ? "Killed the background process \(daemon.processIdentifier): it had not ended 5 seconds after it was asked to stop."
+                : "Stopped the background process \(daemon.processIdentifier)."
+        }.joined(separator: "\n")
     }
 
     func run() async throws {

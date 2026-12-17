@@ -171,6 +171,130 @@ struct RunningDaemonServer {
     }
 }
 
+/// Runs commands for the device "Lab iPad" until ``openGate()``; every other command lost its connection.
+final class LongCommandBesideALostConnection: DaemonRunHandling {
+    private let gate: AsyncStream<Void>
+    private let gateOpener: AsyncStream<Void>.Continuation
+    private let started: AsyncStream<Void>
+    private let startedSignal: AsyncStream<Void>.Continuation
+    private let cancellations = Mutex(0)
+
+    init() {
+        (gate, gateOpener) = AsyncStream.makeStream(of: Void.self)
+        (started, startedSignal) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    var cancellationCount: Int {
+        cancellations.withLock { $0 }
+    }
+
+    func openGate() {
+        gateOpener.finish()
+    }
+
+    func waitUntilTheLongCommandStarts() async {
+        for await _ in started {
+            return
+        }
+    }
+
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> DaemonRunResult {
+        guard request.arguments.contains("Lab iPad") else {
+            return .finishedNeedingRestart(exitCode: 1)
+        }
+        startedSignal.yield()
+        for await _ in gate {}
+        if Task.isCancelled {
+            cancellations.withLock { $0 += 1 }
+            return .finished(exitCode: 1)
+        }
+        return .finished(exitCode: 0)
+    }
+
+    func deviceNames() async -> [String] {
+        []
+    }
+}
+
+@Suite("Background process socket")
+struct DaemonChannelTests {
+    @Test("a write after the peer closed throws, and never reaches a file that took the descriptor's number")
+    func aWriteAfterThePeerClosedReachesNothingElse() async throws {
+        var ends: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        let channelDescriptor = ends[0]
+        let channel = DaemonChannel(fileDescriptor: channelDescriptor)
+        defer { channel.close() }
+        Darwin.close(ends[1])
+        await channel.waitUntilClosed()
+        try await Task.sleep(for: .milliseconds(50))
+
+        // Open files until one gets the channel's descriptor number, as a new connection or a screenshot
+        // file would once that number is free.
+        let path = FileManager.default.temporaryDirectory
+            .appending(path: "daemon-channel-\(UUID().uuidString)").path(percentEncoded: false)
+        var opened: [Int32] = []
+        defer {
+            for descriptor in opened {
+                Darwin.close(descriptor)
+            }
+            unlink(path)
+        }
+        // Each open takes the lowest free number, so the loop ends at the channel's number or past it.
+        while true {
+            let descriptor = open(path, O_WRONLY | O_CREAT, 0o600)
+            try #require(descriptor >= 0)
+            opened.append(descriptor)
+            if descriptor >= channelDescriptor {
+                break
+            }
+        }
+
+        #expect(throws: (any Error).self) {
+            try channel.write(DaemonEvent.finished(exitCode: 1))
+        }
+        let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? Int
+        #expect(size == 0)
+    }
+
+    @Test("a write to a peer that stopped reading gives up after the send timeout instead of blocking for good")
+    func aWriteToAPeerThatStoppedReadingGivesUp() async throws {
+        var ends: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        let peer = ends[1]
+        let channel = DaemonChannel(fileDescriptor: ends[0], sendTimeout: .milliseconds(200))
+        let line = String(repeating: "x", count: 64 * 1024)
+        let writing = Task.detached { () -> Bool in
+            for _ in 0..<1000 {
+                do {
+                    try channel.write(DaemonEvent.output(stream: .standardOutput, line: line))
+                } catch {
+                    return true
+                }
+            }
+            return false
+        }
+
+        let gaveUp = await withTaskGroup(of: Bool?.self) { group in
+            group.addTask {
+                await writing.value
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                // A write still blocked returns once the peer is gone.
+                Darwin.close(peer)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        channel.close()
+
+        #expect(gaveUp == true)
+    }
+}
+
 @Suite("Background process files")
 struct DaemonFilesTests {
     @Test("the folder is created for its owner alone, and a folder others can open is narrowed to its owner")
@@ -271,6 +395,63 @@ struct DaemonServerTests {
         .run(DaemonRunRequest(arguments: arguments, workingDirectory: "/tmp", standardInput: nil, clientDigest: digest))
     }
 
+    @Test("a run that is taken is accepted before its output")
+    func aRunIsAcceptedBeforeItsOutput() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(outputLines: ["Tapped"]))
+
+        let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
+
+        #expect(events.first == .accepted)
+        try await running.stopAndWait()
+    }
+
+    @Test("restarting for one device's stale connection lets a long command on another device finish")
+    func restartingLetsALongCommandOnAnotherDeviceFinish() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let time = ManualDaemonTime()
+        let handler = LongCommandBesideALostConnection()
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler, idleTimeout: nil, timeSource: time.source)
+        let longCommand = Task {
+            try await running.events(answering: runRequest(arguments: ["run", "--device", "Lab iPad"]))
+        }
+        await handler.waitUntilTheLongCommandStarts()
+
+        let lost = try await running.events(answering: runRequest(arguments: ["tap", "1", "2", "--device", "Lab iPhone"]))
+        #expect(lost.last == .finished(exitCode: 1))
+        // The server is stopping once its socket is gone; then far more time passes than the five seconds it
+        // gives a connection that has not sent its request.
+        let deadline = ContinuousClock.now + RunningDaemonServer.patience
+        while FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        time.advance(by: .seconds(60))
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(handler.cancellationCount == 0)
+        handler.openGate()
+        let longEvents = try await longCommand.value
+        #expect(longEvents.last == .finished(exitCode: 0))
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
+    @Test("a command that lost its connection restarts the server even when its client left before the answer")
+    func aLostConnectionRestartsEvenWhenTheClientLeftFirst() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(waitsForGate: true, restartResult: .finishedNeedingRestart(exitCode: 1))
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler)
+        let connection = try DaemonConnection.open(socketURL: running.files.socketURL)
+        try connection.send(runRequest(arguments: ["tap", "1", "2"]))
+        await handler.waitUntilACommandStarts()
+
+        // The server sees the client go before the command ends, and cancels it; the command still reports
+        // the connection it lost.
+        connection.close()
+
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
     @Test("a run sends its output lines in order and ends with the command's exit status")
     func aRunStreamsItsOutputAndEndsWithTheExitCode() async throws {
         let folder = try TemporaryDaemonFolder()
@@ -280,6 +461,7 @@ struct DaemonServerTests {
         let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
 
         #expect(events == [
+            .accepted,
             .output(stream: .standardOutput, line: "first"),
             .output(stream: .standardOutput, line: "second"),
             .finished(exitCode: 1),
@@ -350,6 +532,7 @@ struct DaemonServerTests {
         let connection = try DaemonConnection.open(socketURL: folder.files.socketURL)
         try connection.send(runRequest(arguments: ["long-press", "1", "2"]))
 
+        #expect(try await connection.nextEvent() == .accepted)
         #expect(try await connection.nextEvent() == .output(stream: .standardOutput, line: "started"))
         connection.close()
 
@@ -369,7 +552,7 @@ struct DaemonServerTests {
 
         let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
 
-        #expect(events == [.output(stream: .standardOutput, line: "Error: lost"), .finished(exitCode: 1)])
+        #expect(events == [.accepted, .output(stream: .standardOutput, line: "Error: lost"), .finished(exitCode: 1)])
         try await running.waitUntilItStops(within: RunningDaemonServer.patience)
     }
 
@@ -381,7 +564,7 @@ struct DaemonServerTests {
 
         let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
 
-        #expect(events == [.rejected(reason: "dtuhidd restarted")])
+        #expect(events == [.accepted, .rejected(reason: "dtuhidd restarted")])
         try await running.waitUntilItStops(within: RunningDaemonServer.patience)
     }
 
@@ -393,6 +576,7 @@ struct DaemonServerTests {
         let connection = try DaemonConnection.open(socketURL: folder.files.socketURL)
         defer { connection.close() }
         try connection.send(runRequest(arguments: ["long-press", "1", "2"]))
+        #expect(try await connection.nextEvent() == .accepted)
         #expect(try await connection.nextEvent() == .output(stream: .standardOutput, line: "started"))
 
         try await running.stopAndWait()
@@ -523,7 +707,7 @@ struct DaemonLifetimeTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(isServing(folder))
         handler.openGate()
-        #expect(try await request.value == [.finished(exitCode: 0)])
+        #expect(try await request.value == [.accepted, .finished(exitCode: 0)])
         #expect(handler.cancellationCount == 0)
 
         try await time.waitForASleeper()
@@ -544,6 +728,7 @@ struct DaemonLifetimeTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(isServing(folder))
         try connection.send(runRequest())
+        #expect(try await connection.nextEvent() == .accepted)
         #expect(try await connection.nextEvent() == .finished(exitCode: 0))
         connection.close()
 
