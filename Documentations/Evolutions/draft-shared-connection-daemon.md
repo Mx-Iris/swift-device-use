@@ -77,7 +77,9 @@
 |---|---|---|---|---|
 | `Sources/DeviceUseCommand/Daemon/DaemonFiles.swift` · `DaemonFiles`、`DaemonIdentity` | 新增 | `/tmp/device-use-<uid>/` 目录的创建与校验（拒收符号链接与别人的属主、0700）；身份散列；socket、pid、lock、log 路径 | 路径短于 104 字节；多个二进制互不干扰 | 2 |
 | `Sources/DeviceUseCommand/Daemon/DaemonProtocol.swift` · `DaemonRequest`、`DaemonEvent` | 新增 | 一行一个 JSON 的请求与事件：执行命令、ping、停止；输出行、结束、拒收 | 客户端与常驻进程之间的线路格式 | 2 |
-| `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `DaemonServer` | 新增 | `NWListener` 监听 Unix socket，每个连接读一个请求、分派、逐个写回事件；连接断开时取消请求；空闲计时与退出；SIGTERM | 常驻进程本体 | 2、5 |
+| `Sources/DeviceUseCommand/Daemon/DaemonSocket.swift` · `DaemonChannel`、`DaemonListener` | 新增 | POSIX Unix socket：监听与接受连接，按行读（`DispatchSource`，可取消的 `nextLine()`、`waitUntilClosed()`），整行写（`SO_NOSIGPIPE`）；关闭时只删仍属于自己的 socket 文件 | 常驻进程与客户端共用的收发 | 2 |
+| `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `DaemonServer`、`DaemonRunHandling`、`DaemonConnection` | 新增 | 每个连接读一个请求、分派、逐个写回事件；请求与“对端断开”谁先结束就取消另一个；`status`、`stop`；进程号文件；空闲计时与退出、SIGTERM（步骤 5）；客户端一侧的单次连接 | 常驻进程本体 | 2、5 |
+| `Sources/DeviceUseCommand/Logging.swift`、`Package.swift` | 新增、修改 | 命令行目标依赖 FrameworkToolbox 的 `FoundationToolbox`，日志与库同一个子系统 | 常驻进程要打日志 | 2 |
 | `Sources/DeviceUseCommand/CommandEnvironment.swift` · `CommandEnvironment` | 新增 | `@TaskLocal` 的工作目录与标准输入；`resolvedURL(forPath:)`、`standardInputText()` | 常驻进程不能为每个请求 `chdir`，路径与标准输入都要按请求解析 | 3 |
 | `Sources/DeviceUseCommand/ScreenshotDestination.swift`、`Script/ScriptRunner.swift`、`Commands/RunCommand.swift`、`Commands/ApplicationCommands.swift`、`Options.swift` | 修改 | 路径经 `CommandEnvironment.resolvedURL(forPath:)`，标准输入经 `CommandEnvironment.standardInputText()` | 同上；本进程执行时结果不变 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DaemonRequestRunner.swift` · `DaemonRequestRunner` | 新增 | 在请求的环境里解析参数，取设备会话，执行 `performInput` / `RunCommand.execute`，经转发的 `OutputStreams` 写回，换算退出码 | 整条命令在常驻进程里执行 | 3 |
@@ -89,8 +91,7 @@
 | `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | `daemon status [--json]`、`daemon stop [--all]`、隐藏的 `daemon serve [--idle-timeout]` | 管理与拉起 | 5、7 |
 | `Sources/DeviceUse/DeviceUseError.swift` · `DeviceUseError.Code.resultUnknown` | 修改 | 新增错误码 | 请求写出后常驻进程断开；错误表测试从这里读码 | 4 |
 | `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `processIdentifier(ofExecutableNamed:ofDevice:)`；`DevicectlModels.swift` · `DevicectlProcessList` | 新增、修改 | 读 `device info processes` 里 `dtuhidd` 的进程号 | CoreDevice 不报告连接失效 | 6 |
-| `Tests/DeviceUseCommandTests/Daemon*Tests.swift` | 新增 | 临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、`resultUnknown`、退回本进程、身份 | 不连设备地覆盖常驻进程 | 2–7 |
-| `Tests/TestingSupport/Fakes/RecordingDaemonEnvironment.swift` | 新增 | 可注入的会话工厂、时钟、拉起函数 | 测试替身 | 2 |
+| `Tests/DeviceUseCommandTests/Daemon*Tests.swift` | 新增 | `/tmp` 下临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、`resultUnknown`、退回本进程、身份；替身 `TemporaryDaemonFolder`、`ScriptedRunHandler`、`RunningDaemonServer` 也在这里 | 不连设备地覆盖常驻进程；`TestingSupport` 不能依赖可执行目标 | 2–7 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md`、`references/troubleshooting.md`、两份 `plugin.json` | 修改 | 常驻进程一节、耗时、错误表 `resultUnknown`、最低版本 0.11.0；排障加“常驻进程”几条 | skill 与命令行同批 | 8 |
 | `Documentations/Guides/CommandLineUsage.md`、`Documentations/Internal/CoreDeviceBinding.md`、`Documentations/Glossary.md`、`README.md`、`Documentations/README.md` | 修改 | 使用、实现取舍、术语“常驻进程”、耗时 | 文档与代码同批 | 8 |
 
@@ -106,7 +107,7 @@ DeviceUseCommand (executable)
 ├── + Daemon/
 │   ├── + DaemonFiles, DaemonIdentity    /tmp/device-use-<uid>/<identity>.{sock,pid,lock,log}
 │   ├── + DaemonProtocol                 DaemonRequest, DaemonEvent (one JSON object per line)
-│   ├── + DaemonServer                   NWListener(.unix), idle timer, SIGTERM
+│   ├── + DaemonSocket, DaemonServer     POSIX Unix socket, idle timer, SIGTERM
 │   ├── + DaemonRequestRunner            parse in request environment, run step, relay streams
 │   └── + DeviceSessionPool              actor per device: cached InputSession, queue, invalidation
 ├── + CommandEnvironment                 @TaskLocal workingDirectory, standardInput
@@ -148,35 +149,51 @@ after:   device-use tap 509 818            (client)
 
 ```swift
 /// What a client asks of the background process.
-enum DaemonRequest: Codable, Sendable {
-    /// Runs one command line as if typed in `workingDirectory`, with `standardInput` as its standard input.
-    case run(arguments: [String], workingDirectory: String, standardInput: Data?, clientIdentity: String)
+enum DaemonRequest: Codable, Sendable, Equatable {
+    case run(DaemonRunRequest)
     /// Answers with `DaemonEvent.status`.
     case status
     /// Cancels what is running and exits.
     case stop
 }
 
+/// One command line to run as if it were typed in `workingDirectory`.
+struct DaemonRunRequest: Codable, Sendable, Equatable {
+    var arguments: [String]
+    var workingDirectory: String
+    /// The client's standard input, read in full, for a command that reads it.
+    var standardInput: Data?
+    /// The `DaemonIdentity.digest` of the client's executable; another one is rejected.
+    var clientDigest: String
+}
+
 /// What the background process sends back, in order; `finished` or `rejected` is always last.
-enum DaemonEvent: Codable, Sendable {
-    case output(stream: OutputStream, line: String)
+enum DaemonEvent: Codable, Sendable, Equatable {
+    case output(stream: DaemonOutputStream, line: String)
     case finished(exitCode: Int32)
     case rejected(reason: String)
     case status(DaemonStatus)
-
-    enum OutputStream: String, Codable, Sendable {
-        case standardOutput
-        case standardError
-    }
 }
 
-struct DaemonStatus: Codable, Sendable {
+enum DaemonOutputStream: String, Codable, Sendable {
+    case standardOutput
+    case standardError
+}
+
+struct DaemonStatus: Codable, Sendable, Equatable {
     var processIdentifier: Int32
     var version: String
     var executablePath: String
     var startDate: Date
     var lastRequestEndDate: Date?
+    var runningRequestCount: Int
     var devices: [String]
+}
+
+/// Runs the command lines the background process receives; step 3 implements it on the session pool.
+protocol DaemonRunHandling: Sendable {
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32
+    func deviceNames() async -> [String]
 }
 ```
 
@@ -282,11 +299,11 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 行为：无代码；结论写进前期调研
    - 验收：用户拔插一次测试机的数据线，`run` 脚本在拔线前后各点一次“搜索” → 记下拔线后 `send` 是抛错、静默丢还是恢复，`RemoteDevice` 是否换了实例；逆向 `HIDXPCService` / `Mercury.XPCPeerConnection` 找失效状态 → 找到就写出接口与验证命令，找不到写明查过哪里
    - 证据：`device-use run unplug.script` 退出码 0，拔线 13 秒后第二张截图是搜索界面，设备日志里 `dtuhidd` 两个会话 15:09:57 / 15:10:01 开始、15:15:23 进程退出时才结束；`HIDXPCService` 只有 `_connection`、`_featureIdentifier`（dump UUID 与本机一致），`RemoteXPCPeerConnection` 只有 `setEventHandler(_:)`；取消时的收尾见 `InputSession.swift:979,1006`
-2. **协议、文件与服务端骨架** —— `DaemonFiles`、`DaemonIdentity`、`DaemonProtocol`、`DaemonServer`（ping、stop）、测试替身
+2. **协议、文件与服务端骨架**（已完成） —— `DaemonFiles`、`DaemonIdentity`、`DaemonProtocol`、`DaemonSocket`、`DaemonServer`（status、stop）、测试替身
    - 依赖：无
-   - 行为：`theDaemonDirectoryRefusesASymbolicLinkAndAnotherOwner`；`theIdentityChangesWithTheExecutableOrItsVersion`；`aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine`；`statusAnswersWithTheProcessAndItsSessions`；`stopEndsTheServerAndRemovesItsOwnFiles`
+   - 行为：`theDaemonFolderIsCreatedForItsOwnerOnly`；`theDaemonFolderRefusesASymbolicLinkAndAnotherOwner`；`theIdentityChangesWithTheExecutableOrItsVersion`；`filesAreNamedAfterTheDigest`；`aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine`；`aRunStreamsItsOutputAndEndsWithTheExitCode`；`aRequestFromAnotherExecutableIsRejected`；`statusAnswersWithTheProcessAndItsSessions`；`stopEndsTheServerAndRemovesItsOwnFiles`；`aClientThatGoesAwayCancelsItsRequest`；`stoppingCancelsARunningCommand`
    - 验收：`swift test --filter Daemon` 在临时目录里起真 socket → 全部通过
-   - 证据：（实现时填）
+   - 证据：`queued-build swift test --scratch-path … --filter Daemon` 退出码 0：`Test run with 11 tests in 3 suites passed after 0.024 seconds.`
 3. **在常驻进程里执行整条命令** —— `CommandEnvironment` 与各路径、标准输入调用点、`DaemonRequestRunner`、`DeviceSessionPool`（缓存与排队）、`performInput` 与 `ScreenshotCommand` 的方向
    - 依赖：步骤 2
    - 行为：`relativePathsResolveAgainstTheRequestsWorkingDirectory`；`standardInputComesFromTheRequest`；`outputLinesArriveInOrderAndTheExitCodeLast`；`runReportsEachStepAsItFinishes`；`twoRequestsForOneDeviceRunOneAfterTheOther`；`requestsForTwoDevicesRunTogether`；`aCachedSessionReadsTheOrientationFresh`；`aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne`
@@ -349,3 +366,4 @@ C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：�
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 2 步：socket 用 POSIX 接口自封装，不用 `NWListener` | 只要整行收发、可取消的等待与 `SO_NOSIGPIPE`，几十行就够，也省掉 Network.framework 对 Unix 端点支持程度的不确定；客户端断开时取消请求在这一步就做了 |

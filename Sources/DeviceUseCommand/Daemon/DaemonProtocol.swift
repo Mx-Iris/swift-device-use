@@ -1,0 +1,81 @@
+import Foundation
+
+// The wire format between a client and the background process: each message is one JSON object on one line,
+// ended by "\n". JSON never contains a raw newline (strings escape it), so a line is always a whole message.
+// The client writes one request; the background process answers with events, the last of them `finished`,
+// `rejected` or `status`, and closes the connection.
+
+/// What a client asks of the background process.
+enum DaemonRequest: Codable, Sendable, Equatable {
+    /// Runs one command line in the background process.
+    case run(DaemonRunRequest)
+    /// Answers with ``DaemonEvent/status(_:)``.
+    case status
+    /// Stops whatever is running and exits.
+    case stop
+}
+
+/// One command line to run as if it were typed in `workingDirectory`.
+struct DaemonRunRequest: Codable, Sendable, Equatable {
+    /// The arguments after `device-use`, exactly as the client got them.
+    var arguments: [String]
+    /// The client's working directory, which relative paths are resolved against.
+    var workingDirectory: String
+    /// The client's standard input, read in full, for a command that reads it; `nil` otherwise.
+    var standardInput: Data?
+    /// The ``DaemonIdentity/digest`` of the client's executable. A background process refuses a request
+    /// from another executable rather than run it with different code.
+    var clientDigest: String
+}
+
+/// Which of the client's streams an output line goes to.
+enum DaemonOutputStream: String, Codable, Sendable {
+    case standardOutput
+    case standardError
+}
+
+/// What the background process sends back, in order.
+enum DaemonEvent: Codable, Sendable, Equatable {
+    /// A line the command wrote, without its newline.
+    case output(stream: DaemonOutputStream, line: String)
+    /// The command ended with this exit status. Always the last event of a run.
+    case finished(exitCode: Int32)
+    /// The request was not run, for example because it came from another executable. Nothing was sent to
+    /// a device; the client runs the command in its own process.
+    case rejected(reason: String)
+    /// The answer to ``DaemonRequest/status``.
+    case status(DaemonStatus)
+}
+
+/// What `device-use daemon status` shows about one background process.
+struct DaemonStatus: Codable, Sendable, Equatable {
+    var processIdentifier: Int32
+    var version: String
+    var executablePath: String
+    var startDate: Date
+    /// When the last request ended; `nil` before the first one has.
+    var lastRequestEndDate: Date?
+    /// How many requests are running now.
+    var runningRequestCount: Int
+    /// The names of the devices the background process holds a session with.
+    var devices: [String]
+}
+
+/// Turns messages into lines and back.
+enum DaemonLine {
+    /// `value` as one line of JSON, newline included.
+    static func encode(_ value: some Encodable) throws -> Data {
+        var line = try JSONEncoder().encode(value)
+        line.append(UInt8(ascii: "\n"))
+        return line
+    }
+
+    /// The message on `line`, with or without its newline.
+    static func decode<Message: Decodable>(_ messageType: Message.Type, from line: Data) throws -> Message {
+        var line = line
+        if line.last == UInt8(ascii: "\n") {
+            line.removeLast()
+        }
+        return try JSONDecoder().decode(messageType, from: line)
+    }
+}

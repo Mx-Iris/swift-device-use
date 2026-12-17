@@ -1,0 +1,311 @@
+import Darwin
+import Foundation
+import Synchronization
+import Testing
+@testable import DeviceUseCommand
+
+/// A background process's files in a folder of their own under `/tmp`, short enough for a socket path, and
+/// removed when the test ends.
+final class TemporaryDaemonFolder {
+    let path: String
+    let files: DaemonFiles
+
+    init(identity: DaemonIdentity = TemporaryDaemonFolder.testIdentity) throws {
+        path = "/tmp/device-use-test-\(UUID().uuidString.prefix(8))"
+        files = DaemonFiles(folder: try DaemonFiles.preparedFolder(atPath: path), identity: identity)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(atPath: path)
+    }
+
+    static let testIdentity = DaemonIdentity(
+        version: "0.0.0-test", executablePath: "/test/device-use", modificationDate: Date(timeIntervalSince1970: 0))
+}
+
+/// A run handler that writes the given lines and returns the given exit status, or, with
+/// `waitsUntilCancelled`, waits until its task is cancelled and records that it was.
+final class ScriptedRunHandler: DaemonRunHandling {
+    let outputLines: [String]
+    let exitCode: Int32
+    let devices: [String]
+    let waitsUntilCancelled: Bool
+    private let recordedRequests = Mutex<[DaemonRunRequest]>([])
+    private let cancellations = Mutex(0)
+
+    init(outputLines: [String] = [], exitCode: Int32 = 0, devices: [String] = [], waitsUntilCancelled: Bool = false) {
+        self.outputLines = outputLines
+        self.exitCode = exitCode
+        self.devices = devices
+        self.waitsUntilCancelled = waitsUntilCancelled
+    }
+
+    var requests: [DaemonRunRequest] {
+        recordedRequests.withLock { $0 }
+    }
+
+    var cancellationCount: Int {
+        cancellations.withLock { $0 }
+    }
+
+    func run(_ request: DaemonRunRequest, emit: @escaping @Sendable (DaemonEvent) -> Void) async -> Int32 {
+        recordedRequests.withLock { $0.append(request) }
+        for line in outputLines {
+            emit(.output(stream: .standardOutput, line: line))
+        }
+        if waitsUntilCancelled {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            cancellations.withLock { $0 += 1 }
+        }
+        return exitCode
+    }
+
+    func deviceNames() async -> [String] {
+        devices
+    }
+}
+
+/// A server serving in a task of its own until the test stops it.
+struct RunningDaemonServer {
+    let server: DaemonServer
+    let files: DaemonFiles
+    let serving: Task<Void, any Error>
+
+    static func start(in folder: TemporaryDaemonFolder, handler: any DaemonRunHandling) async throws -> RunningDaemonServer {
+        let server = DaemonServer(files: folder.files, runHandler: handler)
+        let serving = Task { try await server.serve() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)) {
+            guard ContinuousClock.now < deadline else {
+                throw DaemonError("The test server did not start within 5 seconds.")
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return RunningDaemonServer(server: server, files: folder.files, serving: serving)
+    }
+
+    /// Sends `request` on a connection of its own and returns every event until the server closes it.
+    func events(answering request: DaemonRequest) async throws -> [DaemonEvent] {
+        let connection = try DaemonConnection.open(socketURL: files.socketURL)
+        defer { connection.close() }
+        try connection.send(request)
+        var events: [DaemonEvent] = []
+        while let event = try await connection.nextEvent() {
+            events.append(event)
+        }
+        return events
+    }
+
+    func stopAndWait() async throws {
+        await server.stop()
+        try await serving.value
+    }
+}
+
+@Suite("Background process files")
+struct DaemonFilesTests {
+    @Test("the folder is created for its owner alone, and a folder others can open is narrowed to its owner")
+    func theDaemonFolderIsCreatedForItsOwnerOnly() throws {
+        let path = "/tmp/device-use-test-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+
+        _ = try DaemonFiles.preparedFolder(atPath: path)
+        var status = stat()
+        #expect(stat(path, &status) == 0)
+        #expect(status.st_mode & 0o777 == 0o700)
+
+        #expect(chmod(path, 0o755) == 0)
+        _ = try DaemonFiles.preparedFolder(atPath: path)
+        #expect(stat(path, &status) == 0)
+        #expect(status.st_mode & 0o777 == 0o700)
+    }
+
+    @Test("a folder that is a symbolic link, or belongs to another user, is refused")
+    func theDaemonFolderRefusesASymbolicLinkAndAnotherOwner() throws {
+        let target = "/tmp/device-use-test-\(UUID().uuidString.prefix(8))"
+        let link = target + "-link"
+        defer {
+            try? FileManager.default.removeItem(atPath: link)
+            try? FileManager.default.removeItem(atPath: target)
+        }
+        _ = try DaemonFiles.preparedFolder(atPath: target)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: target)
+
+        #expect(throws: DaemonError.self) { try DaemonFiles.preparedFolder(atPath: link) }
+        #expect(throws: DaemonError.self) { try DaemonFiles.preparedFolder(atPath: target, owner: getuid() + 1) }
+    }
+
+    @Test("the identity changes with the version, the executable's path and its modification time")
+    func theIdentityChangesWithTheExecutableOrItsVersion() {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let identity = DaemonIdentity(version: "0.11.0", executablePath: "/a/device-use", modificationDate: date)
+
+        #expect(identity.digest.count == 16)
+        #expect(identity.digest.allSatisfy { character in character.isHexDigit })
+        #expect(identity == DaemonIdentity(version: "0.11.0", executablePath: "/a/device-use", modificationDate: date))
+        #expect(identity.digest != DaemonIdentity(version: "0.11.1", executablePath: "/a/device-use", modificationDate: date).digest)
+        #expect(identity.digest != DaemonIdentity(version: "0.11.0", executablePath: "/b/device-use", modificationDate: date).digest)
+        #expect(identity.digest != DaemonIdentity(
+            version: "0.11.0", executablePath: "/a/device-use", modificationDate: date.addingTimeInterval(1)).digest)
+    }
+
+    @Test("every file of one background process is named after its identity's digest")
+    func filesAreNamedAfterTheDigest() throws {
+        let folder = try TemporaryDaemonFolder()
+        let digest = TemporaryDaemonFolder.testIdentity.digest
+
+        #expect(folder.files.socketURL.lastPathComponent == "\(digest).sock")
+        #expect(folder.files.processIdentifierURL.lastPathComponent == "\(digest).pid")
+        #expect(folder.files.lockURL.lastPathComponent == "\(digest).lock")
+        #expect(folder.files.logURL.lastPathComponent == "\(digest).log")
+        #expect(folder.files.socketURL.path(percentEncoded: false).utf8.count < 104)
+    }
+}
+
+@Suite("Background process wire format")
+struct DaemonProtocolTests {
+    @Test("a request and every kind of event round-trip as one JSON object on one line")
+    func aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine() throws {
+        let run = DaemonRequest.run(DaemonRunRequest(
+            arguments: ["type", "line one\nline two"],
+            workingDirectory: "/Users/someone/project",
+            standardInput: Data("from stdin\n".utf8),
+            clientDigest: "0123456789abcdef"))
+        let status = DaemonStatus(
+            processIdentifier: 42, version: "0.11.0", executablePath: "/a/device-use",
+            startDate: Date(timeIntervalSince1970: 1_000), lastRequestEndDate: nil, runningRequestCount: 1,
+            devices: ["Lab iPhone"])
+        let events: [DaemonEvent] = [
+            .output(stream: .standardError, line: "Error: \"quoted\"\twith a tab"),
+            .finished(exitCode: 64),
+            .rejected(reason: "another executable"),
+            .status(status),
+        ]
+
+        for request in [run, .status, .stop] {
+            let line = try DaemonLine.encode(request)
+            #expect(line.last == UInt8(ascii: "\n"))
+            #expect(line.dropLast().contains(UInt8(ascii: "\n")) == false)
+            #expect(try DaemonLine.decode(DaemonRequest.self, from: line) == request)
+        }
+        for event in events {
+            let line = try DaemonLine.encode(event)
+            #expect(line.dropLast().contains(UInt8(ascii: "\n")) == false)
+            #expect(try DaemonLine.decode(DaemonEvent.self, from: line) == event)
+        }
+    }
+}
+
+@Suite("Background process server")
+struct DaemonServerTests {
+    private func runRequest(arguments: [String], digest: String = TemporaryDaemonFolder.testIdentity.digest) -> DaemonRequest {
+        .run(DaemonRunRequest(arguments: arguments, workingDirectory: "/tmp", standardInput: nil, clientDigest: digest))
+    }
+
+    @Test("a run sends its output lines in order and ends with the command's exit status")
+    func aRunStreamsItsOutputAndEndsWithTheExitCode() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(outputLines: ["first", "second"], exitCode: 1)
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler)
+
+        let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
+
+        #expect(events == [
+            .output(stream: .standardOutput, line: "first"),
+            .output(stream: .standardOutput, line: "second"),
+            .finished(exitCode: 1),
+        ])
+        #expect(handler.requests.map(\.arguments) == [["tap", "1", "2"]])
+        try await running.stopAndWait()
+    }
+
+    @Test("a request from another executable is rejected and never run")
+    func aRequestFromAnotherExecutableIsRejected() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(outputLines: ["should not appear"])
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler)
+
+        let events = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"], digest: "ffffffffffffffff"))
+
+        #expect(events.count == 1)
+        if case .rejected(let reason) = events.first {
+            #expect(reason.contains("/test/device-use"))
+        } else {
+            Issue.record("Expected a rejection, got \(events)")
+        }
+        #expect(handler.requests.isEmpty)
+        try await running.stopAndWait()
+    }
+
+    @Test("status answers with the process, its version and executable, and the devices it holds sessions with")
+    func statusAnswersWithTheProcessAndItsSessions() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler(devices: ["Lab iPhone"]))
+        _ = try await running.events(answering: runRequest(arguments: ["tap", "1", "2"]))
+
+        let events = try await running.events(answering: .status)
+
+        guard case .status(let status) = try #require(events.first) else {
+            Issue.record("Expected a status, got \(events)")
+            return
+        }
+        #expect(status.processIdentifier == getpid())
+        #expect(status.version == "0.0.0-test")
+        #expect(status.executablePath == "/test/device-use")
+        #expect(status.devices == ["Lab iPhone"])
+        #expect(status.runningRequestCount == 0)
+        #expect(status.lastRequestEndDate != nil)
+        try await running.stopAndWait()
+    }
+
+    @Test("stop ends the server and removes its socket and process identifier files")
+    func stopEndsTheServerAndRemovesItsOwnFiles() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let running = try await RunningDaemonServer.start(in: folder, handler: ScriptedRunHandler())
+        #expect(FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+
+        let events = try await running.events(answering: .stop)
+        try await running.serving.value
+
+        #expect(events == [.finished(exitCode: 0)])
+        #expect(!FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)))
+        #expect(!FileManager.default.fileExists(atPath: folder.files.processIdentifierURL.path(percentEncoded: false)))
+        #expect(throws: DaemonError.self) { try DaemonConnection.open(socketURL: folder.files.socketURL) }
+    }
+
+    @Test("a client that goes away cancels the command it asked for")
+    func aClientThatGoesAwayCancelsItsRequest() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(outputLines: ["started"], waitsUntilCancelled: true)
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler)
+        let connection = try DaemonConnection.open(socketURL: folder.files.socketURL)
+        try connection.send(runRequest(arguments: ["long-press", "1", "2"]))
+
+        #expect(try await connection.nextEvent() == .output(stream: .standardOutput, line: "started"))
+        connection.close()
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while handler.cancellationCount == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(handler.cancellationCount == 1)
+        try await running.stopAndWait()
+    }
+
+    @Test("stopping cancels a command that is still running before the server returns")
+    func stoppingCancelsARunningCommand() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = ScriptedRunHandler(outputLines: ["started"], waitsUntilCancelled: true)
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler)
+        let connection = try DaemonConnection.open(socketURL: folder.files.socketURL)
+        defer { connection.close() }
+        try connection.send(runRequest(arguments: ["long-press", "1", "2"]))
+        #expect(try await connection.nextEvent() == .output(stream: .standardOutput, line: "started"))
+
+        try await running.stopAndWait()
+
+        #expect(handler.cancellationCount == 1)
+    }
+}

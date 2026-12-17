@@ -33,6 +33,7 @@ let package = Package(
             dependencies: [
                 "DeviceUse",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
+                .product(name: "FoundationToolbox", package: "FrameworkToolbox"),
             ]
         ),
         // Shared test infrastructure. Not a product, so nothing outside this package can link it.
