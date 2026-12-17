@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 常驻进程：各条命令共用到设备的连接</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 常驻进程：各条命令共用到设备的连接</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-17</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-shared-connection-daemon.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+  <p><code>device-use</code> 的第一条命令自动拉起一个常驻进程，此后各条命令把自己整个交给它执行：它一直开着到每台设备的连接，设备上的 <code>dtuhidd</code> 不再每条命令多一个会话、多漏一条连接，每条命令也省掉建连接、取能力和 0.5 秒的等待。空闲 10 分钟自行退出；拉不起来时命令照旧在自己的进程里执行。命令行的子命令、选项、输出与退出码不变，只多出 <code>daemon status</code>、<code>daemon stop</code> 和一个错误码 <code>resultUnknown</code>。库的公开 API 不变。</p>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout">
+    <p class="callout-title">已批准，正在实现</p>
+    <ol>
+      <li>第 1 步会请你拔插一次测试机的数据线。</li>
+    </ol>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+    <li><i class="swatch swatch-kept"></i>不变</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 420" role="img" aria-label="Modules and dependencies after the change">
+    <rect class="group" x="10" y="10" width="600" height="400" rx="10"/>
+    <text class="group-label" x="22" y="30">DeviceUseCommand (executable)</text>
+    <rect class="box-changed" x="25" y="45" width="270" height="44" rx="6"/><text x="35" y="63">DeviceUseCommandLine.main()</text><text class="caption" x="35" y="80">parse locally, then route</text>
+    <rect class="box-added" x="25" y="100" width="270" height="44" rx="6"/><text x="35" y="118">DaemonClient</text><text class="caption" x="35" y="135">spawn under flock · relay events</text>
+    <rect class="box-added" x="25" y="155" width="270" height="44" rx="6"/><text x="35" y="173">CommandEnvironment</text><text class="caption" x="35" y="190">@TaskLocal directory and stdin</text>
+    <rect class="box-added" x="25" y="210" width="270" height="44" rx="6"/><text x="35" y="228">DaemonCommand</text><text class="caption" x="35" y="245">daemon status | stop | serve (hidden)</text>
+    <rect class="box-changed" x="25" y="265" width="270" height="44" rx="6"/><text x="35" y="283">performInput, RunCommand.execute</text><text class="caption" x="35" y="300">session from the pool</text>
+    <rect class="box-changed" x="25" y="320" width="270" height="44" rx="6"/><text x="35" y="338">path and stdin callers</text><text class="caption" x="35" y="355">resolve via CommandEnvironment</text>
+    <rect class="group" x="315" y="40" width="280" height="300" rx="8"/>
+    <text class="group-label" x="327" y="58">Daemon/</text>
+    <rect class="box-added" x="325" y="68" width="260" height="44" rx="6"/><text x="335" y="86">DaemonFiles, DaemonIdentity</text><text class="caption" x="335" y="103">/tmp/device-use-&lt;uid&gt;/</text>
+    <rect class="box-added" x="325" y="120" width="260" height="44" rx="6"/><text x="335" y="138">DaemonProtocol</text><text class="caption" x="335" y="155">DaemonRequest, DaemonEvent</text>
+    <rect class="box-added" x="325" y="172" width="260" height="44" rx="6"/><text x="335" y="190">DaemonServer</text><text class="caption" x="335" y="207">NWListener(.unix), idle exit</text>
+    <rect class="box-added" x="325" y="224" width="260" height="44" rx="6"/><text x="335" y="242">DaemonRequestRunner</text><text class="caption" x="335" y="259">parse in request environment</text>
+    <rect class="box-added" x="325" y="276" width="260" height="44" rx="6"/><text x="335" y="294">DeviceSessionPool</text><text class="caption" x="335" y="311">actor per device</text>
+    <rect class="group" x="640" y="10" width="350" height="400" rx="10"/>
+    <text class="group-label" x="652" y="30">DeviceUse (library)</text>
+    <rect class="box-changed" x="655" y="45" width="310" height="44" rx="6"/><text x="665" y="63">InputSession</text><text class="caption" x="665" y="80">package: inputConnectionIsUsable</text>
+    <rect class="box-changed" x="655" y="100" width="310" height="44" rx="6"/><text x="665" y="118">DeviceUseError.Code</text><text class="caption" x="665" y="135">+ resultUnknown</text>
+    <rect class="box-changed" x="655" y="155" width="310" height="44" rx="6"/><text x="665" y="173">DevicectlClient</text><text class="caption" x="665" y="190">+ processIdentifier (fallback)</text>
+    <rect class="box-changed" x="655" y="210" width="310" height="44" rx="6"/><text x="665" y="228">CoreDeviceInputTransport</text><text class="caption" x="665" y="245">package: invalidation, if found</text>
+    <rect class="box-kept" x="655" y="265" width="310" height="44" rx="6"/><text x="665" y="283">CapabilityLookupSettling</text><text class="caption" x="665" y="300">0.5 s once per capability per daemon</text>
+    <path class="arrow" d="M 160 89 L 160 100"/>
+    <path class="arrow arrow-weak" d="M 295 122 C 312 122 308 194 325 194"/>
+    <path class="arrow" d="M 455 216 L 455 224"/>
+    <path class="arrow" d="M 455 268 L 455 276"/>
+    <path class="arrow" d="M 325 252 C 310 252 310 287 295 287"/>
+    <path class="arrow" d="M 585 298 C 622 298 618 67 655 67"/>
+    <path class="arrow" d="M 965 67 C 984 67 984 232 965 232"/>
+  </svg>
+  </div>
+  <p class="figure-caption">改了什么：命令行里新增 <code>Daemon/</code> 一组类型、客户端与请求环境；库只多一个错误码和几处包级接口。虚线是 Unix socket。</p>
+
+  <div class="figure">
+  <svg viewBox="0 0 1000 300" role="img" aria-label="Path of one command through the background process">
+    <rect class="group" x="10" y="10" width="380" height="280" rx="10"/>
+    <text class="group-label" x="22" y="30">client: device-use tap 509 818</text>
+    <rect class="box-changed" x="25" y="42" width="350" height="44" rx="6"/><text x="35" y="60">parse + validate</text><text class="caption" x="35" y="77">usage errors exit 64 here</text>
+    <rect class="box-added" x="25" y="97" width="350" height="44" rx="6"/><text x="35" y="115">connect &lt;digest&gt;.sock</text><text class="caption" x="35" y="132">spawn if missing, else in-process</text>
+    <rect class="box-added" x="25" y="152" width="350" height="44" rx="6"/><text x="35" y="170">send DaemonRequest.run</text><text class="caption" x="35" y="187">arguments, directory, stdin</text>
+    <rect class="box-added" x="25" y="207" width="350" height="44" rx="6"/><text x="35" y="225">write lines, exit with the code</text><text class="caption" x="35" y="242">lost before finished: resultUnknown</text>
+    <rect class="group" x="420" y="10" width="570" height="280" rx="10"/>
+    <text class="group-label" x="432" y="30">background process</text>
+    <rect class="box-added" x="435" y="97" width="540" height="44" rx="6"/><text x="445" y="115">DaemonRequestRunner</text><text class="caption" x="445" y="132">parse again in the request's environment</text>
+    <rect class="box-added" x="435" y="152" width="540" height="44" rx="6"/><text x="445" y="170">DeviceSessionPool[device]</text><text class="caption" x="445" y="187">cached InputSession; validity check before input</text>
+    <rect class="box-kept" x="435" y="207" width="540" height="44" rx="6"/><text x="445" y="225">performInput / RunCommand.execute</text><text class="caption" x="445" y="242">orientation read fresh, input, barrier, settle</text>
+    <path class="arrow" d="M 200 86 L 200 97"/>
+    <path class="arrow" d="M 200 141 L 200 152"/>
+    <path class="arrow" d="M 375 174 C 405 174 405 119 435 119"/>
+    <path class="arrow" d="M 705 141 L 705 152"/>
+    <path class="arrow" d="M 705 196 L 705 207"/>
+    <path class="arrow arrow-weak" d="M 435 236 L 375 236"/>
+    <text class="caption" x="380" y="270">DaemonEvent.output … finished(exitCode)</text>
+  </svg>
+  </div>
+  <p class="figure-caption">一条命令的路径。之前：每条命令查设备（0.19 秒）、读屏幕（0.28 秒）、建连接、取能力（设备上新开一个 <code>dtuhidd</code> 会话、漏一条连接、等 0.5 秒），发完就断开。之后：会话留在常驻进程里，每条命令只重读界面方向再发输入。</p>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+  <p>无：命令行工具，没有界面；用户看到的只有输出文字，见详细设计。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+    <tbody>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DaemonFiles.swift</code> · <code>DaemonFiles</code>、<code>DaemonIdentity</code></td><td><span class="tag tag-added">新增</span></td><td><code>/tmp/device-use-&lt;uid&gt;/</code> 目录的创建与校验（拒收符号链接与别人的属主、0700）；身份散列；socket、pid、lock、log 路径</td><td>路径短于 104 字节；多个二进制互不干扰</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DaemonProtocol.swift</code> · <code>DaemonRequest</code>、<code>DaemonEvent</code></td><td><span class="tag tag-added">新增</span></td><td>一行一个 JSON 的请求与事件：执行命令、ping、停止；输出行、结束、拒收</td><td>客户端与常驻进程之间的线路格式</td><td class="numeric">2</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DaemonServer.swift</code> · <code>DaemonServer</code></td><td><span class="tag tag-added">新增</span></td><td><code>NWListener</code> 监听 Unix socket，每个连接读一个请求、分派、逐个写回事件；连接断开时取消请求；空闲计时与退出；SIGTERM</td><td>常驻进程本体</td><td class="numeric">2、5</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/CommandEnvironment.swift</code> · <code>CommandEnvironment</code></td><td><span class="tag tag-added">新增</span></td><td><code>@TaskLocal</code> 的工作目录与标准输入；<code>resolvedURL(forPath:)</code>、<code>standardInputText()</code></td><td>常驻进程不能为每个请求 <code>chdir</code>，路径与标准输入都要按请求解析</td><td class="numeric">3</td></tr>
+      <tr><td><code>ScreenshotDestination.swift</code>、<code>Script/ScriptRunner.swift</code>、<code>Commands/RunCommand.swift</code>、<code>Commands/ApplicationCommands.swift</code>、<code>Options.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>路径经 <code>CommandEnvironment.resolvedURL(forPath:)</code>，标准输入经 <code>CommandEnvironment.standardInputText()</code></td><td>同上；本进程执行时结果不变</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DaemonRequestRunner.swift</code> · <code>DaemonRequestRunner</code></td><td><span class="tag tag-added">新增</span></td><td>在请求的环境里解析参数，取设备会话，执行 <code>performInput</code> / <code>RunCommand.execute</code>，经转发的 <code>OutputStreams</code> 写回，换算退出码</td><td>整条命令在常驻进程里执行</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift</code> · <code>DeviceSessionPool</code>、<code>DeviceSessionSlot</code></td><td><span class="tag tag-added">新增</span></td><td>每台设备一个 actor：缓存 <code>InputSession</code>、请求排队、失败后丢弃、失效检查</td><td>共用连接的核心；同设备串行</td><td class="numeric">3、6</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/InputStep.swift</code> · <code>performInput</code></td><td><span class="tag tag-changed">修改</span></td><td>会话来源可由调用方给（已有 <code>startSession</code>）；常驻进程里让 <code>readsScreenOrientationFreshly</code> 为真</td><td>缓存的会话不能用开始时的方向</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift</code></td><td><span class="tag tag-changed">修改</span></td><td><code>readsScreenOrientationFreshly</code> 为真时 <code>--json</code> 的 <code>orientation</code> 重读</td><td>同上</td><td class="numeric">3</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Daemon/DaemonClient.swift</code> · <code>DaemonClient</code></td><td><span class="tag tag-added">新增</span></td><td>找常驻进程、<code>flock</code>、<code>posix_spawn</code> 拉起、等 socket、发请求、转写事件、<code>resultUnknown</code>、退回本进程</td><td>命令行这一端</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code> · <code>DeviceUseCommandLine</code></td><td><span class="tag tag-changed">修改</span></td><td><code>main()</code> 解析后分流：走常驻进程或本进程；子命令加 <code>DaemonCommand</code>；说明里的“每条命令自己连接”改写；版本 0.11.0</td><td>入口</td><td class="numeric">4、7、8</td></tr>
+      <tr><td><code>Sources/DeviceUseCommand/Commands/DaemonCommand.swift</code> · <code>DaemonCommand</code>、<code>DaemonStatusCommand</code>、<code>DaemonStopCommand</code>、<code>DaemonServeCommand</code></td><td><span class="tag tag-added">新增</span></td><td><code>daemon status [--json]</code>、<code>daemon stop [--all]</code>、隐藏的 <code>daemon serve [--idle-timeout]</code></td><td>管理与拉起</td><td class="numeric">5、7</td></tr>
+      <tr><td><code>Sources/DeviceUse/DeviceUseError.swift</code> · <code>DeviceUseError.Code.resultUnknown</code></td><td><span class="tag tag-changed">修改</span></td><td>新增错误码</td><td>请求写出后常驻进程断开；错误表测试从这里读码</td><td class="numeric">4</td></tr>
+      <tr><td><code>Sources/DeviceUse/Transport/CoreDeviceInputTransport.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>暴露包级的“连接是否失效”（逆向找到信号时）；找不到时不改</td><td>察觉 <code>dtuhidd</code> 退出</td><td class="numeric">6</td></tr>
+      <tr><td><code>Frameworks/CoreDevice.xcframework/…/arm64-apple-macos.swiftinterface</code>、<code>Frameworks/CoreDeviceRequiredSymbols.txt</code></td><td><span class="tag tag-changed">修改</span></td><td>视逆向结果：声明失效状态用到的 CoreDevice 接口</td><td>同上</td><td class="numeric">6</td></tr>
+      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>processIdentifier(ofExecutableNamed:ofDevice:)</code></td><td><span class="tag tag-added">新增</span></td><td>兜底时：读 <code>device info processes</code> 里 <code>dtuhidd</code> 的进程号</td><td>找不到失效信号时的兜底</td><td class="numeric">6</td></tr>
+      <tr><td><code>Sources/DeviceUse/InputSession.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>包级的 <code>inputConnectionIsUsable</code>（或等价物），转给传输层</td><td>会话池问会话还能不能用</td><td class="numeric">6</td></tr>
+      <tr><td><code>Tests/DeviceUseCommandTests/Daemon*Tests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、<code>resultUnknown</code>、退回本进程、身份</td><td>不连设备地覆盖常驻进程</td><td class="numeric">2–7</td></tr>
+      <tr><td><code>Tests/TestingSupport/Fakes/RecordingDaemonEnvironment.swift</code></td><td><span class="tag tag-added">新增</span></td><td>可注入的会话工厂、时钟、拉起函数</td><td>测试替身</td><td class="numeric">2</td></tr>
+      <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code>、两份 <code>plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>常驻进程一节、耗时、错误表 <code>resultUnknown</code>、最低版本 0.11.0；排障加“常驻进程”几条</td><td>skill 与命令行同批</td><td class="numeric">8</td></tr>
+      <tr><td><code>Documentations/Guides/CommandLineUsage.md</code>、<code>Documentations/Internal/CoreDeviceBinding.md</code>、<code>Documentations/Glossary.md</code>、<code>README.md</code>、<code>Documentations/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>使用、实现取舍、术语“常驻进程”、耗时</td><td>文档与代码同批</td><td class="numeric">8</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+  <p><strong>谁走常驻进程。</strong>发输入或读屏幕的子命令（遵循 <code>InputStep</code> 的 22 个）和 <code>run</code> 走常驻进程；<code>devices</code>、<code>daemon</code>、<code>--help</code>、<code>--version</code> 照旧在本进程执行。环境变量 <code>DEVICE_USE_NO_DAEMON=1</code> 让所有命令都在本进程执行，常驻进程自己执行请求时也是这条路。</p>
+  <p><strong>客户端先在本地解析。</strong>命令行进程照旧解析参数、跑 <code>validate()</code>，用法错误照旧在本地报出、退出码 64，不碰常驻进程。解析通过后，它记下完整参数、工作目录，命令要读标准输入（<code>type --stdin</code>、<code>paste --stdin</code>、<code>run</code> 不给文件或给 <code>-</code>）时把标准输入读完一起带上，再交给常驻进程。</p>
+  <p><strong>整条命令在常驻进程里执行。</strong>常驻进程用同一个 <code>DeviceUseCommandLine</code> 再解析一遍参数（工作目录与标准输入换成请求带来的），在缓存的会话上执行 <code>performInput</code> 或 <code>RunCommand.execute</code>，把标准输出、标准错误逐行传回，最后传回退出码。客户端原样写到自己的标准输出、标准错误，以那个退出码退出。<code>run</code> 的逐步进度因此照旧一步一行地出现。</p>
+  <p><strong>一个用户一个常驻进程，按可执行文件区分。</strong>常驻进程的身份是版本号、可执行文件路径与其修改时间的散列：换了一个二进制（agent 自己编的、用户装的、重新编过的）就是另一个常驻进程，各管各的，不互相顶掉；旧的那个空闲 10 分钟后自己退出。文件都在 <code>/tmp/device-use-&lt;uid&gt;/</code>：<code>&lt;身份&gt;.sock</code>、<code>.pid</code>、<code>.lock</code>、<code>.log</code>。</p>
+  <p><strong>每台设备一个会话。</strong>常驻进程里每台设备一个 actor，持有一个 <code>InputSession</code>（连接、三种能力、屏幕尺寸），同一台设备的请求排队按到达顺序执行，不同设备可以并行。带 <code>--device</code> 的请求按这个参数复用解析过的设备；不带的每次重新挑设备（“唯一一台连着的”会变）。界面方向每条命令都重读（<code>readsScreenOrientationFreshly</code>），截图的 <code>orientation</code> 也用重读的值。<code>--settle-duration</code> 不同的请求用各自的会话。</p>
+  <p><strong>会话失效就丢掉重建。</strong>发送失败（<code>coreDeviceFailed</code>、<code>deviceNotConnected</code>、建连接时的 <code>devicectlFailed</code>）后丢掉这台设备的会话，下一条请求重建。<code>dtuhidd</code> 退出这类静默失效：先逆向 CoreDevice 找它内部记下的连接失效状态，找到就在每条发输入的请求前看一眼；找不到就在发输入前核对 <code>dtuhidd</code> 的进程号（<code>devicectl device info processes</code>，约 0.43 秒），与上次不同就重建会话，距上次核对不到 30 秒时跳过。拔插数据线后的表现在第 1 步实测后定。</p>
+  <p><strong>绝不重复执行。</strong>客户端把请求完整写出之前失败（连不上、拉不起、写一半断开），就退回本进程执行这条命令，并往标准错误写一行 <code>device-use: the background process is unavailable (&lt;原因&gt;); running this command on its own.</code>；请求写出之后常驻进程断开，就报新错误码 <code>resultUnknown</code>（退出码 1），说明输入可能已经发出、先截图再决定，绝不自动重发。客户端断开（被杀、Ctrl-C）时，常驻进程取消这条请求的 <code>Task</code>，<code>InputSession</code> 的失败收尾抬起已按下的手指与按键。</p>
+  <p><strong>自动拉起与退出。</strong>找不到能用的常驻进程时，客户端在 <code>.lock</code> 上加 <code>flock</code>，再次确认，仍没有就用 <code>posix_spawn</code>（<code>POSIX_SPAWN_SETSID</code>，标准输入接 <code>/dev/null</code>，输出追加到 <code>.log</code>）执行自己的 <code>daemon serve</code>，最多等 5 秒 socket 出现。常驻进程在最后一条请求结束 10 分钟后退出，执行中的请求不计入空闲；收到 SIGTERM 或 <code>daemon stop</code> 时取消正在执行的请求、等收尾后退出。残留的 socket、pid 文件在拉起前清掉；退出时只删 pid 文件仍指向自己的那些。</p>
+  <p><strong>两个管理命令。</strong><code>device-use daemon status</code> 列出本用户正在运行的常驻进程：进程号、版本、可执行文件、运行多久、空闲多久、各设备的会话；<code>--json</code> 给结构化结果。<code>device-use daemon stop</code> 停掉这个可执行文件的常驻进程，<code>--all</code> 停掉全部。<code>daemon serve</code> 是隐藏的子命令，只供拉起用。</p>
+  <p><strong>文档。</strong>skill 加「常驻进程」一节（自动的、不用管；<code>DEVICE_USE_NO_DAEMON</code>；<code>daemon status|stop</code>；<code>resultUnknown</code> 该怎么办；重启 <code>dtuhidd</code> 或设备后先 <code>daemon stop</code>），更新耗时说明与错误表；版本升到 0.11.0，skill 的最低版本随之提高。</p>
+  <h3>非目标</h3>
+  <ul>
+    <li><strong>不给库加常驻进程</strong>：库的调用方本来就能复用一个 <code>InputSession</code>，常驻进程是命令行一次一个进程才有的问题。</li>
+    <li><strong>不自动结束 <code>dtuhidd</code>、不加清零命令</strong>：它也会结束 Xcode Device Hub 的会话；有了常驻进程泄漏增长很慢，清零仍按 skill 的步骤手动做。</li>
+    <li><strong>不用 launchd agent、不用 XPC 服务</strong>：前者要安装与卸载，后者要 bundle；自动拉起的子进程不需要任何安装。</li>
+    <li><strong>不预热 Vision</strong>：常驻进程里识别模型可能因此保持加载，算附带收益，不为它设计；冷启动是系统级的，另议。</li>
+    <li><strong>不支持经 Wi‑Fi 连接的设备、不支持模拟器</strong>：与现状一致，没测过。</li>
+  </ul>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+  <details open>
+    <summary>线路格式：一行一个 JSON 对象</summary>
+    <div class="details-body">
+<pre><code>/// What a client asks of the background process.
+enum DaemonRequest: Codable, Sendable {
+    /// Runs one command line as if typed in `workingDirectory`, with `standardInput` as its standard input.
+    case run(arguments: [String], workingDirectory: String, standardInput: Data?, clientIdentity: String)
+    /// Answers with `DaemonEvent.status`.
+    case status
+    /// Cancels what is running and exits.
+    case stop
+}
+
+/// What the background process sends back, in order; `finished` or `rejected` is always last.
+enum DaemonEvent: Codable, Sendable {
+    case output(stream: OutputStream, line: String)
+    case finished(exitCode: Int32)
+    case rejected(reason: String)
+    case status(DaemonStatus)
+
+    enum OutputStream: String, Codable, Sendable {
+        case standardOutput
+        case standardError
+    }
+}
+
+struct DaemonStatus: Codable, Sendable {
+    var processIdentifier: Int32
+    var version: String
+    var executablePath: String
+    var startDate: Date
+    var lastRequestEndDate: Date?
+    var devices: [String]
+}</code></pre>
+    </div>
+  </details>
+  <details open>
+    <summary>身份、路径与请求的环境</summary>
+    <div class="details-body">
+<pre><code>struct DaemonIdentity: Hashable, Sendable {
+    /// The first 16 hexadecimal digits of the SHA-256 of "&lt;version&gt;|&lt;executable path&gt;|&lt;modification time&gt;".
+    let digest: String
+    static func current() throws -&gt; DaemonIdentity
+}
+
+struct DaemonFiles: Sendable {
+    /// `/tmp/device-use-&lt;uid&gt;`, created 0700; refuses a symbolic link or another owner.
+    static func directory() throws -&gt; URL
+    init(identity: DaemonIdentity, directory: URL)
+    var socketURL: URL { get }   // &lt;digest&gt;.sock
+    var processIdentifierURL: URL { get }   // &lt;digest&gt;.pid
+    var lockURL: URL { get }   // &lt;digest&gt;.lock
+    var logURL: URL { get }   // &lt;digest&gt;.log
+}
+
+enum CommandEnvironment {
+    /// The directory relative paths are resolved against; the process's own outside the background process.
+    @TaskLocal static var workingDirectory: URL? = nil
+    /// The standard input a request brought along; `nil` reads the process's own.
+    @TaskLocal static var standardInput: Data? = nil
+
+    static func resolvedURL(forPath path: String) -&gt; URL
+    static func standardInputText() throws -&gt; String
+}</code></pre>
+    </div>
+  </details>
+  <details open>
+    <summary>会话池与失效检查</summary>
+    <div class="details-body">
+<pre><code>actor DeviceSessionPool {
+    init(startSession: @escaping @Sendable (_ device: String?, _ configuration: InputSession.Configuration) async throws -&gt; InputSession,
+         inputConnectionCheck: InputConnectionCheck,
+         clock: any Clock&lt;Duration&gt;)
+
+    /// Runs `body` with this device's session, after the requests before it, starting or restarting the
+    /// session as needed. A `DeviceUseError` whose code means the connection is gone drops the session.
+    func withSession&lt;Result: Sendable&gt;(
+        device: String?,
+        configuration: InputSession.Configuration,
+        sendsInput: Bool,
+        _ body: @Sendable (InputSession) async throws -&gt; Result
+    ) async throws -&gt; Result
+}
+
+/// How the pool tells a stale connection before input: CoreDevice's own invalidation state when step 6
+/// finds one, otherwise the process identifier of dtuhidd, read at most every 30 seconds.
+enum InputConnectionCheck: Sendable {
+    case connectionState
+    case inputServiceProcessIdentifier(recheckInterval: Duration)
+}</code></pre>
+    </div>
+  </details>
+  <h3>客户端的判断顺序</h3>
+  <ol>
+    <li><code>DEVICE_USE_NO_DAEMON=1</code>，或命令不在“走常驻进程”的那几类里 → 本进程执行。</li>
+    <li>连 <code>&lt;digest&gt;.sock</code>：连上就发请求。</li>
+    <li>连不上：<code>flock(&lt;digest&gt;.lock)</code>，再连一次；仍连不上就清掉残留文件、<code>posix_spawn</code> 自己的 <code>daemon serve --socket &lt;path&gt;</code>，每 50 ms 试连一次，最多 5 秒；解锁。</li>
+    <li>第 2、3 步失败，或请求没写完就断开 → 标准错误写一行提示，本进程执行。</li>
+    <li>请求写完后读事件：<code>output</code> 原样写到对应的流；<code>finished</code> 以它的退出码退出；<code>rejected</code>（身份不符、协议不认识）→ 本进程执行；连接在 <code>finished</code> 之前断开 → <code>resultUnknown</code>。</li>
+  </ol>
+  <p>新错误码的说明文字：<code>The background process stopped while running the command, so the input may or may not have been sent. Take a screenshot before sending it again; device-use daemon status shows whether it is running.</code></p>
+  <p>输出示例：</p>
+<pre><code>$ device-use daemon status
+pid 48211, device-use 0.11.0 at /Users/JH/.local/bin/device-use, running 23 minutes, idle 2 minutes; sessions: JH's Test iPhone
+$ device-use daemon stop
+Stopped the background process 48211.</code></pre>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+  <ul>
+    <li><strong>泄漏只被推迟，没有消失。</strong>2026-12-17 查明：设备上的 <code>dtuhidd</code> 每个会话向 <code>backboardd</code> 漏一条管理连接，触控屏接管的延迟随之线性变长；0.10.0 一天里两次在约百次会话后丢掉全部触摸。0.10.1 让每种输入先等 0.5 秒，只把失效推迟到约 450 次会话；每条命令用到几种输入就开几个会话，一次几百步的界面走查照样会走到那里，而且走到之前手势节奏就开始变形。</li>
+    <li><strong>每条命令都在重复付连接的钱。</strong>0.10.1 的单条 <code>tap</code> 约 1.34 秒（FormMaster 会话实测），其中查设备列表约 0.19 秒、读屏幕尺寸约 0.28 秒、CoreDevice 连接与取能力，再加 0.5 秒等待；点按本身 80 ms。agent 的「截图 → 操作 → 再截图」循环每一步都付一遍。</li>
+    <li><strong><code>run</code> 只救得了事先知道的几步。</strong>它在一个连接上执行整份脚本，但下一步取决于这一步结果的时候只能拆成单条命令，而这正是 agent 最常见的用法。</li>
+  </ul>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+  <details open>
+    <summary>小实验（2026-12-17，iPhone 11，iOS 27.2.1，有线）</summary>
+    <div class="details-body">
+    <ul>
+      <li><strong>同一条连接闲置后还能送达吗</strong>：<code>device-use run</code> 一个进程里点“搜索” → Home → 等 300 秒 → 点 → Home → 等 600 秒 → 点 → Home。闲置 5 分钟、15 分钟后都点开了搜索，968.6 秒、退出码 0。未建分支（只用现有命令，脚本与截图在 <code>/tmp/spikes/device-use-daemon-connection/</code>）。</li>
+      <li><strong>常驻连接下 <code>dtuhidd</code> 开几个会话</strong>：同一时段的设备日志里只有两个 “Began session”（触摸、按键各一），都在进程退出时才结束；泄漏不随命令数增长。触控屏 229 ms 后被接管（<code>dtuhidd</code> 当时已有约 210 次会话），0.5 秒等待盖住了它。</li>
+      <li><strong>持有连接时 <code>dtuhidd</code> 退出会怎样</strong>：第二次点按报成功、退出码 0，截图仍是主屏幕，触摸被静默丢弃，设备也没有重新拉起 <code>dtuhidd</code>。Mac 侧客户端日志同时有 “Connection Disconnected … Socket is not connected” 与 “delivering XPC_ERROR_CONNECTION_INVALID”，<code>HIDDigitizer.send</code> 却不抛错。所以常驻进程必须自己察觉服务连接失效。</li>
+      <li><strong>推测（未验证）</strong>：隧道多久关、关了以后持有的能力会不会同样静默失效没有测出来；拔插数据线、设备锁屏、与 Xcode Device Hub 同时使用都没有测。</li>
+    </ul>
+    </div>
+  </details>
+  <details>
+    <summary>现状代码</summary>
+    <div class="details-body">
+    <ul>
+      <li><code>Sources/DeviceUseCommand/InputStep.swift:106</code> <code>performInput(_:to:clock:startSession:)</code>：每条输入命令建一个 <code>InputSession(device:configuration:)</code>，执行 <code>report(on:)</code>，按需截图，经 <code>OutputStreams</code> 写结果；失败时写失败信封并抛 <code>ExitCode.failure</code>。<code>startSession</code> 与 <code>streams</code> 已可注入。</li>
+      <li><code>Sources/DeviceUseCommand/Commands/RunCommand.swift</code>：<code>execute(scriptText:startSession:clock:streams:)</code> 同样收下会话工厂与输出流；<code>run</code> 每完成一步就经 <code>OutputStreams</code> 写一行进度。</li>
+      <li><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift:52</code> <code>main()</code>：先查第一个词是不是子命令，再交给 ArgumentParser 的 <code>main(_:)</code>。</li>
+      <li>相对路径与标准输入都按进程自己的：<code>ScreenshotDestination.swift:13,59</code>、<code>ScriptRunner.swift:143</code>、<code>RunCommand.swift:64</code>、<code>ApplicationCommands.swift:23,30</code> 用 <code>URL(filePath:)</code>；<code>Options.swift:364</code> <code>readStandardInput()</code> 读 <code>FileHandle.standardInput</code>。各命令的 <code>validate()</code> 在解析时就检查路径。</li>
+      <li><code>Sources/DeviceUse/InputSession.swift:979,1006</code> 两个 <code>perform</code>：发送途中出错（包括 <code>clock.sleep</code> 因取消抛出的 <code>CancellationError</code>）就抬起已按下的键、结束已按下的触摸，再 barrier。所以取消一个请求所在的 <code>Task</code> 不会把手指留在屏幕上。</li>
+      <li><code>CoreDeviceInputTransport</code>：<code>init</code> 里 <code>RemoteDevice.connect()</code>，三种能力按需取一次、缓存到传输层销毁；<code>CapabilityLookupSettling.settleDuration</code> 是每次取到后的 0.5 秒。</li>
+      <li><code>ScreenshotCommand</code> 的 <code>--json</code> <code>orientation</code> 与单条坐标命令的 <code>auto</code> 方向用 <code>screenOrientationAtStart</code>；<code>run</code> 经 <code>InputStepContext.readsScreenOrientationFreshly</code> 让每步重读（约 0.3 秒）。</li>
+      <li><code>AgentPluginTests</code> 的 <code>skillErrorTableListsEveryErrorCode</code> 从 <code>DeviceUseError.swift</code> 读全部错误码，要求 skill 的错误表逐个列出；<code>skillAndReadmeListEverySubcommand</code> 要求列全子命令。</li>
+    </ul>
+    </div>
+  </details>
+  <details>
+    <summary>前人怎么做的：sim-use；系统能力；耗时</summary>
+    <div class="details-body">
+    <ul>
+      <li><strong>sim-use</strong>（上游 <code>lycorp-jp/sim-use</code>，0.16.1，<code>docs/ai/001-daemon-and-hid-lifecycle/</code>）：第一条命令拉起每台模拟器一个常驻进程（<code>Process</code> 执行自身的 <code>daemon start</code>，stdin 接 <code>/dev/null</code>），<code>/tmp/sim-use-&lt;uid&gt;/&lt;udid&gt;.sock</code>（不用 <code>$TMPDIR</code>：路径会超过 Unix socket 的 104 字节上限；目录拒收符号链接与别人的属主、收回 0700），一行 JSON 请求一行 JSON 响应，请求串行，空闲 600 秒退出，<code>_ping</code> 比对版本不一致就重启，<code>SIM_USE_NO_DAEMON=1</code> 退回本进程；请求写出后连接断开报 <code>ambiguousExecution</code>、绝不重发；发送限时 30 秒。它也遇到过 <code>dtuhidd</code> 丢掉短命客户端的事件，同样靠常驻连接解决。真机支持是它尚未实现的 issue #120，卡在设备断开怎么察觉、会话怎么收尾。</li>
+      <li><strong>系统能力</strong>：<code>NWEndpoint.unix(path:)</code>（Network.framework，macOS 10.14 起）可作 <code>NWListener</code> / <code>NWConnection</code> 的端点；<code>&lt;sys/spawn.h&gt;</code> 有 <code>POSIX_SPAWN_SETSID</code>。</li>
+      <li><strong>耗时</strong>：<code>devicectl list devices</code> 0.18–0.19 秒，<code>device info displays</code> 0.26–0.31 秒，<code>device info processes</code> 0.43 秒；0.10.1 单条 <code>tap</code> 约 1.34 秒。</li>
+    </ul>
+    </div>
+  </details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+  <h3>源码兼容性</h3>
+  <p>纯新增：库只多一个错误码 <code>DeviceUseError.Code.resultUnknown</code>（<code>Code</code> 的文档写明会新增种类）。命令行的子命令、选项、输出与退出码不变；新增 <code>daemon</code> 子命令、错误码 <code>resultUnknown</code>，常驻进程拉不起时标准错误多一行提示。</p>
+  <h3>下游影响</h3>
+  <ul>
+    <li>本仓库：<code>DeviceUseCommand</code> 的入口与路径、标准输入的读法；测试多出一组用真 socket 的套件。</li>
+    <li>使用 agent 插件的项目（如 FormMaster 的验收会话）：命令变快，<code>dtuhidd</code> 不再随命令数恶化；要知道 <code>resultUnknown</code> 与 <code>daemon stop</code>，由 skill 0.11.0 告诉它们。</li>
+  </ul>
+  <h3>文档与示例</h3>
+  <p>release note 一句：device-use now keeps one connection per device in a background process, so commands are faster and the device's input service no longer degrades after hundreds of commands; set <code>DEVICE_USE_NO_DAEMON=1</code> to opt out.</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+  <ol>
+    <li><strong>小实验与逆向：拔插数据线、连接失效信号、取消时的收尾</strong> —— 前期调研、详细设计里的 <code>InputConnectionCheck</code>
+      <ul>
+        <li>依赖：无</li>
+        <li>行为：无代码；结论写进前期调研</li>
+        <li>验收：用户拔插一次测试机的数据线，<code>run</code> 脚本在拔线前后各点一次“搜索” → 记下拔线后 <code>send</code> 是抛错、静默丢还是恢复，<code>RemoteDevice</code> 是否换了实例；逆向 <code>HIDXPCService</code> / <code>Mercury.XPCPeerConnection</code> 找失效状态 → 找到就写出接口与验证命令，找不到写明查过哪里</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong>协议、文件与服务端骨架</strong> —— <code>DaemonFiles</code>、<code>DaemonIdentity</code>、<code>DaemonProtocol</code>、<code>DaemonServer</code>（ping、stop）、测试替身
+      <ul>
+        <li>依赖：无</li>
+        <li>行为：<code>theDaemonDirectoryRefusesASymbolicLinkAndAnotherOwner</code>；<code>theIdentityChangesWithTheExecutableOrItsVersion</code>；<code>aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine</code>；<code>statusAnswersWithTheProcessAndItsSessions</code>；<code>stopEndsTheServerAndRemovesItsOwnFiles</code></li>
+        <li>验收：<code>swift test --filter Daemon</code> 在临时目录里起真 socket → 全部通过</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong>在常驻进程里执行整条命令</strong> —— <code>CommandEnvironment</code> 与各路径、标准输入调用点、<code>DaemonRequestRunner</code>、<code>DeviceSessionPool</code>（缓存与排队）、<code>performInput</code> 与 <code>ScreenshotCommand</code> 的方向
+      <ul>
+        <li>依赖：步骤 2</li>
+        <li>行为：<code>relativePathsResolveAgainstTheRequestsWorkingDirectory</code>；<code>standardInputComesFromTheRequest</code>；<code>outputLinesArriveInOrderAndTheExitCodeLast</code>；<code>runReportsEachStepAsItFinishes</code>；<code>twoRequestsForOneDeviceRunOneAfterTheOther</code>；<code>requestsForTwoDevicesRunTogether</code>；<code>aCachedSessionReadsTheOrientationFresh</code>；<code>aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne</code></li>
+        <li>验收：同上，测试用 <code>InputSession.recording</code> 与记录的 devicectl → 全部通过，本进程执行的既有测试不变</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong>客户端：拉起、转发、退回本进程、结果未知</strong> —— <code>DaemonClient</code>、<code>DeviceUseCommandLine.main()</code> 分流、<code>resultUnknown</code>
+      <ul>
+        <li>依赖：步骤 3</li>
+        <li>行为：<code>usageErrorsStayLocalWithExitStatus64</code>；<code>theFirstCommandStartsTheDaemonAndTheSecondReusesIt</code>；<code>twoClientsStartingAtOnceStartOneDaemon</code>；<code>anUnreachableDaemonFallsBackInProcessWithOneLineOnStandardError</code>；<code>aConnectionLostAfterTheRequestReportsResultUnknownAndIsNotRetried</code>；<code>noDaemonEnvironmentVariableRunsInProcess</code>；<code>aDifferentExecutableGetsItsOwnDaemon</code></li>
+        <li>验收：编出的 <code>device-use</code> 在没有设备时跑 <code>screenshot /tmp/x.png --device 不存在的名字</code> 两次 → 两次都 <code>deviceNotFound</code>、退出码 1，<code>daemon status</code> 显示一个常驻进程；<code>DEVICE_USE_NO_DAEMON=1</code> 时 <code>daemon status</code> 不变</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong>生命周期：空闲退出、SIGTERM、残留文件</strong> —— <code>DaemonServer</code> 的计时与信号、<code>DaemonServeCommand</code>
+      <ul>
+        <li>依赖：步骤 4</li>
+        <li>行为：<code>theDaemonExitsTenMinutesAfterTheLastRequestEnds</code>；<code>aRunningRequestKeepsTheDaemonAlive</code>；<code>sigtermCancelsTheRunningRequestAndExits</code>；<code>staleSocketAndProcessFilesAreClearedBeforeStarting</code>；<code>anExitingDaemonLeavesItsSuccessorsFilesAlone</code></li>
+        <li>验收：<code>daemon serve --idle-timeout 2</code> 起一个常驻进程，3 秒后 <code>daemon status</code> → 没有常驻进程，目录里没有它的文件</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong>连接失效与客户端断开</strong> —— <code>InputConnectionCheck</code> 按第 1 步的结论实现、<code>InputSession</code> 与传输层的包级接口（或 <code>processIdentifier(ofExecutableNamed:ofDevice:)</code>）、客户端断开时取消
+      <ul>
+        <li>依赖：步骤 1、3</li>
+        <li>行为：<code>aStaleInputConnectionIsReplacedBeforeTheInputIsSent</code>；<code>theInputServiceIsRecheckedAtMostEveryThirtySeconds</code>；<code>aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger</code></li>
+        <li>验收：经用户同意，在真机上先 <code>device-use tap</code>（拉起常驻进程），用 <code>devicectl device process signal</code> 结束 <code>dtuhidd</code>，再 <code>device-use tap --text 搜索 --screenshot …</code> → 截图是搜索界面</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+    <li><strong><code>daemon status</code> 与 <code>daemon stop</code></strong> —— <code>DaemonCommand</code> 及子命令
+      <ul>
+        <li>依赖：步骤 5</li>
+        <li>行为：<code>statusListsEveryRunningDaemonOfThisUser</code>；<code>statusJSONHasTheProcessVersionAndSessions</code>；<code>stopStopsThisExecutablesDaemon</code>；<code>stopAllStopsEveryDaemon</code>；<code>stopWithNothingRunningSaysSo</code></li>
+        <li>验收：起两个不同路径的二进制各执行一条命令 → <code>daemon status</code> 列出两个；<code>daemon stop --all</code> 后列出零个</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+  </ol>
+  <div class="callout callout-note">
+    <p class="callout-title">C1. 检查点：真机上几百条单独命令不再恶化 —— 依赖：步骤 4、5、6、7</p>
+    <ul>
+      <li>验收：经用户同意，在主屏幕第二页空白处连续单独执行 300 次 <code>device-use tap 414 1200</code>，再点 Dock 上的 Safari → Safari 打开；同期设备日志里 <code>dtuhidd</code> 的新会话不超过 3 个；单条 <code>tap</code> 的耗时比 0.10.1 的 1.34 秒低（记录中位数）</li>
+      <li>证据：（实现时填）</li>
+    </ul>
+  </div>
+  <ol start="8">
+    <li><strong>skill、文档与版本</strong> —— skill、troubleshooting、两份 <code>plugin.json</code>、使用指南、实现说明、术语表、README、索引；版本 0.11.0
+      <ul>
+        <li>依赖：C1</li>
+        <li>行为：<code>skillErrorTableListsEveryErrorCode</code>（含 <code>resultUnknown</code>）；<code>skillAndReadmeListEverySubcommand</code>（含 <code>daemon</code>）；<code>everyDocumentNamesTheSameMinimumCommandLineVersion</code></li>
+        <li>验收：<code>swift test</code> 全部通过；<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>… .claude-plugin/marketplace.json --strict</code> → 都通过</li>
+        <li>证据：（实现时填）</li>
+      </ul>
+    </li>
+  </ol>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+  <p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+  <ul>
+    <li><strong>经 Wi‑Fi 连接的设备</strong>：常驻连接在网络断续时的表现没测过，等有需求再做。</li>
+    <li><strong>Vision 预热</strong>：常驻进程里识别模型是否保持加载、冷启动是否消失，C1 时顺带记录；要专门预热另写提案。</li>
+    <li><strong><code>dtuhidd</code> 的泄漏本身</strong>：是 Apple 的问题，值得报 Feedback；常驻进程之后每次拉起仍会新增几个会话。</li>
+  </ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+  <details>
+    <summary>11 条，最近一条：用户批准，开始实现</summary>
+    <div class="details-body">
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="numeric">2026-12-17</td><td>Created as Draft</td><td>0.10.1 用每种输入先等 0.5 秒推迟了 <code>dtuhidd</code> 的泄漏；用户要根治：各条命令共用一条到设备的连接。完整档</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>可选工序</td><td>用了带验收、独立方案对比、做小实验</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>独立方案对比</td><td>差异 8 处：问用户 3 处（代理范围、生命周期与默认开启、清零命令；库是否走常驻进程随代理范围定掉），查证吸收 3 处（客户端断开时抬起手指、先拆耗时、拔插后设备对象可能换实例），转小实验 2 处（长连接闲置后的送达、连接失效时的表现）</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>整条命令交给常驻进程</td><td>用户选定；省得最多（设备、屏幕尺寸可缓存），代价是路径与标准输入要按请求解析。否了只代理输入事件：命令行契约不动、库也能用，但每条命令仍付约 0.5 秒的 devicectl 查询</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>自动拉起、空闲 10 分钟退出、默认开启</td><td>用户选定；<code>DEVICE_USE_NO_DAEMON=1</code> 关掉。否了显式 <code>daemon start</code>：agent 忘了就回到泄漏</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>拉不起时退回本进程</td><td>用户选定；标准错误写一行提示。否了直接报错：会卡住 agent</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>只公开 <code>daemon status</code>、<code>daemon stop</code></td><td>用户选定；不加结束 <code>dtuhidd</code> 的命令，它会结束 Device Hub 的会话</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>一个用户一个常驻进程、按可执行文件区分</td><td>主会话定：设备列表在进程内就有，一个进程管多台更省；按二进制区分让 agent 自编的与用户装的互不顶掉</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>失效检查的兜底</td><td>用户选定：逆向找不到失效信号时，发输入前核对 <code>dtuhidd</code> 进程号，30 秒内不重复核对</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>拔线实测</td><td>用户同意在第 1 步拔插一次数据线</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>Accepted</td><td>用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
