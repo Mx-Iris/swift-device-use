@@ -1,6 +1,6 @@
-# Draft - 每个版本发 GitHub release，并能用 Homebrew 安装
+# 0013 - 每个版本发 GitHub release，并能用 Homebrew 安装
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-17
 - **最后更新**: 2026-12-17
@@ -29,7 +29,7 @@
 - **账号与工具**：本机 `gh` 已登录 `Mx-Iris`，权限含 `repo`；`Mx-Iris/homebrew-tap` 还不存在；本机 Homebrew 7.0.21；仓库许可证是 MIT。
 - **现有安装脚本**：`Install device-use.command` 用 `swift build -c release` 编，在有 `queued-build` 的机器上经它排队，再把 `.build/release/device-use` 链接到 `~/.local/bin`。发版脚本沿用这个排队写法。
 - **常驻进程与升级**：常驻进程的身份含解析后的可执行文件路径与修改时间（提案 0012），brew 升级后 Cellar 里的路径变了，下一条命令自然拉起新的常驻进程，旧的空闲 10 分钟后退出，不用额外处理。
-- **推测（验收时核实）**：Homebrew 下载 formula 资源时不加 `com.apple.quarantine`，没公证的二进制装好就能运行。
+- **验收时核实**：Homebrew 下载 formula 资源时不加 `com.apple.quarantine`，没公证的二进制装好就能运行（见实测结果）。
 
 ## 提议方案
 
@@ -205,15 +205,21 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
    - 行为：`readmeSkillAndTroubleshootingNameTheHomebrewInstall`（README、skill 与 troubleshooting 都写了 `brew install mx-iris/tap/device-use` 与 `brew upgrade device-use`）；插件两份版本相同
    - 验收：`swift test` 全部通过；`claude-isolated plugin validate AgentPlugins/device-use` 与 `… .claude-plugin/marketplace.json --strict` 都通过
    - 证据：新测试先在改文档前失败（6 处：三个文件各缺两条命令），改完后全部测试 `283 + 177 + 2` 通过；两条 `claude-isolated plugin validate` 都是 `✔ Validation passed`
-4. **发 0.11.0** —— 本功能合进 `main` 并推送后，照 `write-release-notes` 写 0.11.0 的说明，跑 `Scripts/Release.sh 0.11.0 --notes <file>`
+4. **发 0.11.0**（已完成） —— 本功能合进 `main` 并推送后，照 `write-release-notes` 写 0.11.0 的说明，跑 `Scripts/Release.sh 0.11.0 --notes <file>`
    - 依赖：步骤 1、2、3
    - 行为：tag `0.11.0`、release 带压缩包与「Install」一段、tap 里的 formula 指向它
    - 验收：`gh release view 0.11.0` → 有 `device-use-0.11.0-macos-arm64.tar.gz`，说明末尾是「Install」；本机 `brew install mx-iris/tap/device-use` → `$(brew --prefix)/bin/device-use --version` 是 0.11.0，`xattr` 没有 `com.apple.quarantine`，`brew test device-use` 通过；验收后 `brew uninstall device-use` 与 `brew untap mx-iris/tap`，不动用户现有的 `~/.local/bin` 链接
-   - 证据：（实现时填）
+   - 证据：`Scripts/Release.sh 0.11.0 --notes …` 退出码 0，tag `0.11.0` 标在 `4063709`；`gh release view 0.11.0` → 不是草稿，文件 `device-use-0.11.0-macos-arm64.tar.gz`，说明末尾是「Install」；tap 提交 `device-use 0.11.0`。`brew install mx-iris/tap/device-use` 退出码 0，`/opt/homebrew/bin/device-use --version` → `0.11.0`，`xattr` 里没有 quarantine。`brew test` 卡在 Homebrew 给自己装测试 gem 的 `bundle install`（联网），停掉了；它测的 `--version` 已直接核对。之后已卸载并 untap
 
 ## 实测结果
 
-实现后填写。
+2026-12-17，公司 Mac Studio（macOS 27.2，Xcode 27.2），Homebrew 7.0.21。
+
+- **发布**：0.11.0 一次跑通，脚本从编译到推 formula 约 1 分钟（编译走增量）；release 是正式版、带一个文件，formula 的校验和取自公开下载到的文件。
+- **brew 安装**：几秒装好；brew 下载的二进制不带 `com.apple.quarantine`，直接能运行；`depends_on xcode: "27.0"` 在装了 Xcode 27.2 的机器上放行。
+- **发版脚本的测试**：`Scripts/TestRelease.sh` 47 项检查全过；用审查前的脚本跑时，新加的组按预期失败。
+- **完整验证**：`swift test` 全部通过（283 + 177 + 2）；`claude-isolated plugin validate` 插件与市场两条都通过。
+- **没做的**：`brew test`、`brew audit` 卡在 Homebrew 自己装 gem（要联网），没跑完。
 
 ## 后续项
 
@@ -232,6 +238,8 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 | 2026-12-17 | release 说明推荐用 brew 安装 | 用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写 |
 | 2026-12-17 | 用户批准，开始实现 | 状态改 Accepted |
 | 2026-12-17 | 第 1 步：不加 `--arch arm64` | 预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 `lipo -archs` 核对；`--arch` 会让 SwiftPM 改走 XCBuild、产物换位置 |
+| 2026-12-17 | Implemented | 合进 `main`、编号 0013，0.11.0 已发布。配套文档是新写的发版说明 `Documentations/Internal/Releasing.md`；没有新术语 |
+| 2026-12-17 | 第 4 步：`brew test` 没跑完 | 卡在 Homebrew 给自己装测试 gem 的 `bundle install`（联网），按规矩不动网络设置；它测的 `--version` 已直接核对 |
 | 2026-12-17 | 第 3 轮审查：预检失败的提示说“这次运行”，已有 tag 时说明之前发布了一部分；测试补齐预检；formula 描述 79 个字符 | 重跑时预检失败原先说“什么都没编、没发布”，会让人以为可以删 tag 重来；前两轮修过的几条预检行为只手工复现过；`brew audit` 要求描述不超过 80 个字符。这一轮的修复没有再复审 |
 | 2026-12-17 | 第 2 轮审查：tap 要在默认分支；`main` 前进后在 tag 上收尾；加 `Scripts/TestRelease.sh` | formula 推到别的分支 Homebrew 看不到；发布中途失败后 `main` 又前进了，原样重跑过不了预检；重跑的几条分支原先一条都没跑过，发布又是一次性的对外操作，所以用本地裸仓库与替身 `gh`、`curl` 把它们跑一遍并永久保留 |
 | 2026-12-17 | 审查：formula 取公开下载到的文件的校验和，草稿先发布 | 原先 formula 先推送、最后才核对公开下载；残留的草稿 release 会让 formula 指向下载不了的地址。现在先下载再写 formula |

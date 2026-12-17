@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 每个版本发 GitHub release，并能用 Homebrew 安装</title>
+<title>0013 - 每个版本发 GitHub release，并能用 Homebrew 安装</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -178,13 +178,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 每个版本发 GitHub release，并能用 Homebrew 安装</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0013</span></p>
+  <h1><span class="proposal-number">0013</span> 每个版本发 GitHub release，并能用 Homebrew 安装</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-17</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-releases-and-homebrew.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0013-releases-and-homebrew.md</code></dd></div>
   </dl>
 </header>
 
@@ -216,7 +216,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="decide">
   <h2>要你定</h2>
-  <div class="callout"><p>批准这份提案后开始实现：建 tap 仓库、写发版脚本与文档，合进 <code>main</code> 后发 0.11.0。</p></div>
+  <p>无：已落地，0.11.0 已发布。</p>
 </section>
 
 <section id="architecture">
@@ -286,17 +286,18 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <table>
   <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
   <tbody>
-    <tr><td><code>Scripts/Release.sh</code></td><td><span class="tag tag-added">新增</span></td><td>检查、编译、核对、打包、打 tag、建 release、重写 formula、核对 SHA-256；<code>--dry-run</code>、<code>--tap</code>、<code>--scratch-path</code>；可重跑</td><td>每个版本都用同一套步骤发</td><td class="numeric">1</td></tr>
+    <tr><td><code>Scripts/Release.sh</code></td><td><span class="tag tag-added">新增</span></td><td>检查、编译、核对、打包、打 tag、建 release、下载公开文件、重写 formula；<code>--dry-run</code>、<code>--tap</code>、<code>--scratch-path</code>；可重跑，<code>main</code> 前进后可在 tag 上收尾</td><td>每个版本都用同一套步骤发</td><td class="numeric">1</td></tr>
+    <tr><td><code>Scripts/TestRelease.sh</code></td><td><span class="tag tag-added">新增</span></td><td>用本地裸仓库与替身 <code>gh</code>、<code>curl</code> 把发版脚本的各种情况跑一遍，不发到 GitHub</td><td>发布是一次性的对外操作，重跑的分支要先跑过</td><td class="numeric">审查</td></tr>
     <tr><td><code>Mx-Iris/homebrew-tap</code>（新仓库）· <code>README.md</code></td><td><span class="tag tag-added">新增</span></td><td>tap 的用法与收录的工具</td><td>brew 安装的来源</td><td class="numeric">2</td></tr>
     <tr><td><code>Mx-Iris/homebrew-tap</code> · <code>Formula/device-use.rb</code></td><td><span class="tag tag-added">新增</span></td><td>预编译二进制的 formula，由发版脚本整份写出</td><td>同上</td><td class="numeric">4</td></tr>
-    <tr><td><code>CLAUDE.md</code>、<code>AGENTS.md</code></td><td><span class="tag tag-changed">修改</span></td><td>加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本</td><td>让以后每次收尾的 agent 都发</td><td class="numeric">3</td></tr>
+    <tr><td><code>AGENTS.md</code>（<code>CLAUDE.md</code> 是指向它的符号链接）</td><td><span class="tag tag-changed">修改</span></td><td>加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本</td><td>让以后每次收尾的 agent 都发</td><td class="numeric">3</td></tr>
     <tr><td><code>Documentations/Internal/Releasing.md</code></td><td><span class="tag tag-added">新增</span></td><td>发版步骤、脚本参数与出错后怎么重跑、tap 的位置</td><td>维护者文档</td><td class="numeric">3</td></tr>
     <tr><td><code>Documentations/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记发版说明与本提案</td><td>文档索引</td><td class="numeric">3</td></tr>
     <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>「Install」先写 brew，再写源码编</td><td>用户首选的安装方式</td><td class="numeric">3</td></tr>
     <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>安装与升级指引加 brew 命令</td><td>agent 能告诉用户最省事的装法</td><td class="numeric">3</td></tr>
     <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>版本 0.11.1</td><td>skill 改了就升插件版本</td><td class="numeric">3</td></tr>
     <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>开头加「安装」</td><td>使用指南从安装讲起</td><td class="numeric">3</td></tr>
-    <tr><td><code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>新测试：README 与 skill 都写了 brew 的安装与升级命令</td><td>文档改动有测试守着</td><td class="numeric">3</td></tr>
+    <tr><td><code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>新测试：README、skill 与 troubleshooting 都写了 brew 的安装与升级命令</td><td>文档改动有测试守着</td><td class="numeric">3</td></tr>
   </tbody>
 </table>
 </div>
@@ -308,13 +309,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <p><strong>tag。</strong> 写成 <code>&lt;version&gt;</code>，不带 v（与 <code>swift-section</code> 一致），带注释，指向发版时已推送的 <code>main</code> 提交。</p>
 <p><strong>发版脚本。</strong> <code>Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt;</code>，在装了 Xcode 27 的 Apple Silicon Mac 上跑，依次：</p>
 <ul>
-  <li>检查：在 <code>main</code> 上、工作区干净、与 <code>origin/main</code> 一致；参数与 <code>version</code> 相同；tag 没被别的提交占用；<code>gh</code> 已登录；tap 检出干净且与远端一致；说明文件存在且不空。</li>
-  <li>编译：<code>swift build -c release --arch arm64</code>，有 <code>queued-build</code> 就经它排队；<code>--scratch-path</code> 可以指定，agent 照规矩用自己的目录。</li>
+  <li>检查：参数与 <code>version</code> 相同；说明文件存在且不空；tap 检出在默认分支上（Homebrew 只读它）、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）；正式发布时另查工作区干净、<code>gh</code> 已登录 github.com，还没有这个 tag 时要在 <code>main</code> 上且与 <code>origin/main</code> 一致，已有 tag 时要正好在 tag 那个提交上、且它在 <code>origin/main</code> 里（<code>main</code> 前进后在 tag 上收尾）。检查里的任何失败（包括 <code>git fetch</code>）都是退出码 2，什么都没编、没发布。</li>
+  <li>编译：<code>swift build -c release</code>（预检已要求在 Apple Silicon 上跑，原生编出来就是 arm64），有 <code>queued-build</code> 就经它排队；<code>--scratch-path</code> 可以指定，agent 照规矩用自己的目录。</li>
   <li>核对：编出的 <code>device-use --version</code> 等于版本号，<code>lipo -archs</code> 是 <code>arm64</code>，链接着 CoreDevice。</li>
   <li>打包：<code>device-use-&lt;version&gt;-macos-arm64.tar.gz</code>，内含 <code>device-use</code> 与 <code>LICENSE</code>，算 SHA-256。</li>
-  <li>发布：打 tag 并推送；<code>gh release create</code> 上传压缩包，说明用 <code>--notes</code> 的文件，末尾由脚本接上固定的「Install」一段；整份重写 tap 里的 <code>Formula/device-use.rb</code>，提交并推送；最后下载 release 上的压缩包，核对 SHA-256 与 formula 一致。</li>
-  <li><code>--dry-run</code> 只做检查（不查分支与推送状态）、编译、核对、打包，并打印 formula 的预览，什么都不发布。</li>
-  <li>中途失败可以原样重跑：tag 已在当前提交上就跳过；release 已存在就不重新上传，改用它已有压缩包的 SHA-256 写 formula。这样 release 上的文件与 formula 永远对得上。</li>
+  <li>发布：打 tag 并推送；<code>gh release create</code> 上传压缩包，说明用 <code>--notes</code> 的文件，末尾由脚本接上固定的「Install」一段；从公开地址下载这个压缩包，用下载到的文件的 SHA-256 整份重写 tap 里的 <code>Formula/device-use.rb</code>，提交并推送。先确认能公开下载再写 formula，formula 不会指向下载不了的地址。</li>
+  <li><code>--dry-run</code> 做检查（不查本仓库的分支与推送状态，tap 照查）、编译、核对、打包，并打印 formula 的预览，什么都不发布。</li>
+  <li>中途失败可以原样重跑：tag 已在当前提交上就跳过；release 已存在就不重新上传，缺文件时补传、还是草稿就发布；formula 提交了却没推上去的，预检放行、接着推送。formula 一律取公开下载到的文件的校验和，与用户下载到的永远对得上。编译、核对、打包失败时退出码 1、什么都没发布；发布阶段失败时退出码 1、重跑接着做。</li>
 </ul>
 <p><strong>release 说明。</strong> 收尾的 agent 照 <code>write-release-notes</code> skill 写用户看得到的变化。脚本在末尾接上固定的「Install」：推荐 <code>brew install mx-iris/tap/device-use</code>，已装的 <code>brew upgrade device-use</code>；写明要 Apple Silicon 与 Xcode 27；从源码编的办法放在后面。</p>
 <p><strong>tap 仓库。</strong> 新建公开仓库 <code>Mx-Iris/homebrew-tap</code>，本地检出放在 <code>/Volumes/Repositories/Private/Personal/Other/homebrew-tap</code>（脚本默认找这里，<code>--tap &lt;path&gt;</code> 可改）。里面是 <code>Formula/device-use.rb</code> 与一份英文 README；以后别的工具也可以放进来。formula 安装预编译二进制，要求 arm64 与 Xcode 27，<code>brew test</code> 跑 <code>device-use --version</code>。</p>
@@ -343,10 +344,11 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   --scratch-path     SwiftPM build folder (default &lt;repository&gt;/.build)
   --dry-run          check, build, verify and package only; print the formula
 
-Exit status: 0 published (or dry run passed), 1 a step failed (rerun to continue), 2 usage or preflight error.</code></pre>
+Exit status: 0 published (or dry run passed), 1 a step failed (rerun to continue), 2 usage or preflight error
+(nothing built or published).</code></pre>
 <p>formula（版本与 SHA-256 由脚本填）：</p>
 <pre><code>class DeviceUse &lt; Formula
-  desc "Drive a physical iPhone or iPad from the Mac: touches, keys, buttons, screenshots"
+  desc "Drive a physical iPhone or iPad from a Mac: touches, keys, buttons, screenshots"
   homepage "https://github.com/Mx-Iris/swift-device-use"
   url "https://github.com/Mx-Iris/swift-device-use/releases/download/0.11.0/device-use-0.11.0-macos-arm64.tar.gz"
   sha256 "&lt;sha256&gt;"
@@ -366,13 +368,15 @@ end</code></pre>
 <p>release 说明末尾接上的「Install」：</p>
 <pre><code>## Install
 
-    brew install mx-iris/tap/device-use
+```sh
+brew install mx-iris/tap/device-use
+```
 
-Already installed with Homebrew: `brew upgrade device-use`. Needs an Apple silicon Mac with Xcode 27 installed and opened once. To build from source instead, see the README.</code></pre>
+Already installed with Homebrew: `brew upgrade device-use`. It needs an Apple silicon Mac with Xcode 27 installed and opened once. To build from source instead, see the [README](https://github.com/Mx-Iris/swift-device-use#install).</code></pre>
 <p><code>CLAUDE.md</code> 与 <code>AGENTS.md</code> 新增的一节：</p>
 <pre><code>## Releases
 
-Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt;` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap`. If a step fails, run it again: it skips what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.</code></pre>
+Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt;` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary and an Install section that recommends Homebrew, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap` (checked out at `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`; `--tap` picks another checkout). If a step fails, run the same command again: it keeps what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.</code></pre>
   </div>
 </details>
 </section>
@@ -399,7 +403,7 @@ Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swif
   <li><strong>账号与工具</strong>：本机 <code>gh</code> 已登录 <code>Mx-Iris</code>，权限含 <code>repo</code>；<code>Mx-Iris/homebrew-tap</code> 还不存在；本机 Homebrew 7.0.21；仓库许可证是 MIT。</li>
   <li><strong>现有安装脚本</strong>：<code>Install device-use.command</code> 用 <code>swift build -c release</code> 编，在有 <code>queued-build</code> 的机器上经它排队，再把 <code>.build/release/device-use</code> 链接到 <code>~/.local/bin</code>。发版脚本沿用这个排队写法。</li>
   <li><strong>常驻进程与升级</strong>：常驻进程的身份含解析后的可执行文件路径与修改时间（提案 0012），brew 升级后 Cellar 里的路径变了，下一条命令自然拉起新的常驻进程，旧的空闲 10 分钟后退出，不用额外处理。</li>
-  <li><strong>推测（验收时核实）</strong>：Homebrew 下载 formula 资源时不加 <code>com.apple.quarantine</code>，没公证的二进制装好就能运行。</li>
+  <li><strong>验收时核实</strong>：Homebrew 下载 formula 资源时不加 <code>com.apple.quarantine</code>，没公证的二进制装好就能运行（见实测结果）。</li>
 </ul>
   </div>
 </details>
@@ -421,36 +425,36 @@ Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swif
 <section id="steps">
   <h2>落地步骤</h2>
 <ol>
-  <li><strong>发版脚本</strong> —— <code>Scripts/Release.sh</code>
+  <li><strong>发版脚本</strong>（已完成） —— <code>Scripts/Release.sh</code>
     <ul>
       <li>依赖：无</li>
       <li>行为：版本号对不上就报用法错误（退出码 2）；<code>--dry-run</code> 编出 arm64 的 <code>device-use</code>、版本正确、打出含 <code>device-use</code> 与 <code>LICENSE</code> 的压缩包，并打印 formula；正式发布中途失败后重跑会跳过已做的步骤</li>
       <li>验收：在功能分支上跑 <code>Scripts/Release.sh 0.11.0 --notes &lt;file&gt; --dry-run --scratch-path &lt;agent 目录&gt;</code> → 退出码 0，压缩包里两个文件，<code>device-use --version</code> 是 0.11.0，<code>lipo -archs</code> 是 arm64，formula 预览里的 SHA-256 与 <code>shasum -a 256</code> 一致；再跑 <code>Scripts/Release.sh 0.10.9 --notes &lt;file&gt; --dry-run</code> → 退出码 2，说明版本对不上</li>
-      <li>证据：（实现时填）</li>
+      <li>证据：dry run 退出码 0，<code>tar -tzf</code> 列出 <code>device-use</code>、<code>LICENSE</code>，解开后 <code>--version</code> 输出 <code>0.11.0</code>、<code>lipo -archs</code> 输出 <code>arm64</code>，预览里的 <code>sha256</code> 与 <code>shasum -a 256</code> 同为 <code>556ec8e1…8ad1</code>；<code>0.10.9</code> 退出码 2：<code>Error: 0.10.9 is not the command line's version, 0.11.0 (…)</code></li>
     </ul>
   </li>
-  <li><strong>tap 仓库</strong> —— 新建 <code>Mx-Iris/homebrew-tap</code>，写 README，检出到默认位置
+  <li><strong>tap 仓库</strong>（已完成） —— 新建 <code>Mx-Iris/homebrew-tap</code>，写 README，检出到默认位置
     <ul>
       <li>依赖：无</li>
       <li>行为：公开仓库，<code>brew tap mx-iris/tap</code> 能加上</li>
       <li>验收：<code>gh repo view Mx-Iris/homebrew-tap --json visibility</code> → <code>PUBLIC</code>；<code>brew tap mx-iris/tap</code> 退出码 0，之后 <code>brew untap mx-iris/tap</code></li>
-      <li>证据：（实现时填）</li>
+      <li>证据：<code>gh repo view</code> → <code>PUBLIC main</code>；<code>brew tap mx-iris/tap</code> → <code>Tapped (13 files, 5.3KB).</code>、退出码 0；<code>brew untap mx-iris/tap</code> → <code>Untapped</code>。本地检出在 <code>/Volumes/Repositories/Private/Personal/Other/homebrew-tap</code></li>
     </ul>
   </li>
-  <li><strong>文档与规则</strong> —— <code>CLAUDE.md</code>、<code>AGENTS.md</code>、<code>Releasing.md</code>、README、skill、troubleshooting、两份 <code>plugin.json</code>、使用指南、索引、插件测试
+  <li><strong>文档与规则</strong>（已完成） —— <code>CLAUDE.md</code>、<code>AGENTS.md</code>、<code>Releasing.md</code>、README、skill、troubleshooting、两份 <code>plugin.json</code>、使用指南、索引、插件测试
     <ul>
       <li>依赖：步骤 1</li>
-      <li>行为：<code>readmeAndSkillNameTheHomebrewInstall</code>（README 与 skill 都写了 <code>brew install mx-iris/tap/device-use</code> 与 <code>brew upgrade device-use</code>）；插件两份版本相同</li>
+      <li>行为：<code>readmeSkillAndTroubleshootingNameTheHomebrewInstall</code>（README、skill 与 troubleshooting 都写了 <code>brew install mx-iris/tap/device-use</code> 与 <code>brew upgrade device-use</code>）；插件两份版本相同</li>
       <li>验收：<code>swift test</code> 全部通过；<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>… .claude-plugin/marketplace.json --strict</code> 都通过</li>
-      <li>证据：（实现时填）</li>
+      <li>证据：新测试先在改文档前失败（6 处：三个文件各缺两条命令），改完后全部测试 <code>283 + 177 + 2</code> 通过；两条 <code>claude-isolated plugin validate</code> 都是 <code>✔ Validation passed</code></li>
     </ul>
   </li>
-  <li><strong>发 0.11.0</strong> —— 本功能合进 <code>main</code> 并推送后，照 <code>write-release-notes</code> 写 0.11.0 的说明，跑 <code>Scripts/Release.sh 0.11.0 --notes &lt;file&gt;</code>
+  <li><strong>发 0.11.0</strong>（已完成） —— 本功能合进 <code>main</code> 并推送后，照 <code>write-release-notes</code> 写 0.11.0 的说明，跑 <code>Scripts/Release.sh 0.11.0 --notes &lt;file&gt;</code>
     <ul>
       <li>依赖：步骤 1、2、3</li>
       <li>行为：tag <code>0.11.0</code>、release 带压缩包与「Install」一段、tap 里的 formula 指向它</li>
       <li>验收：<code>gh release view 0.11.0</code> → 有 <code>device-use-0.11.0-macos-arm64.tar.gz</code>，说明末尾是「Install」；本机 <code>brew install mx-iris/tap/device-use</code> → <code>$(brew --prefix)/bin/device-use --version</code> 是 0.11.0，<code>xattr</code> 没有 <code>com.apple.quarantine</code>，<code>brew test device-use</code> 通过；验收后 <code>brew uninstall device-use</code> 与 <code>brew untap mx-iris/tap</code>，不动用户现有的 <code>~/.local/bin</code> 链接</li>
-      <li>证据：（实现时填）</li>
+      <li>证据：<code>Scripts/Release.sh 0.11.0 --notes …</code> 退出码 0，tag <code>0.11.0</code> 标在 <code>4063709</code>；<code>gh release view 0.11.0</code> → 不是草稿，文件 <code>device-use-0.11.0-macos-arm64.tar.gz</code>，说明末尾是「Install」；tap 提交 <code>device-use 0.11.0</code>。<code>brew install mx-iris/tap/device-use</code> 退出码 0，<code>/opt/homebrew/bin/device-use --version</code> → <code>0.11.0</code>，<code>xattr</code> 里没有 quarantine。<code>brew test</code> 卡在 Homebrew 给自己装测试 gem 的 <code>bundle install</code>（联网），停掉了；它测的 <code>--version</code> 已直接核对。之后已卸载并 untap</li>
     </ul>
   </li>
 </ol>
@@ -458,7 +462,14 @@ Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swif
 
 <section id="results">
   <h2>实测结果</h2>
-<p>实现后填写。</p>
+<p>2026-12-17，公司 Mac Studio（macOS 27.2，Xcode 27.2），Homebrew 7.0.21。</p>
+<ul>
+  <li><strong>发布</strong>：0.11.0 一次跑通，脚本从编译到推 formula 约 1 分钟（编译走增量）；release 是正式版、带一个文件，formula 的校验和取自公开下载到的文件。</li>
+  <li><strong>brew 安装</strong>：几秒装好；brew 下载的二进制不带 <code>com.apple.quarantine</code>，直接能运行；<code>depends_on xcode: "27.0"</code> 在装了 Xcode 27.2 的机器上放行。</li>
+  <li><strong>发版脚本的测试</strong>：<code>Scripts/TestRelease.sh</code> 47 项检查全过；用审查前的脚本跑时，新加的组按预期失败。</li>
+  <li><strong>完整验证</strong>：<code>swift test</code> 全部通过（283 + 177 + 2）；<code>claude-isolated plugin validate</code> 插件与市场两条都通过。</li>
+  <li><strong>没做的</strong>：<code>brew test</code>、<code>brew audit</code> 卡在 Homebrew 自己装 gem（要联网），没跑完。</li>
+</ul>
 </section>
 
 <section id="follow-ups">
@@ -472,7 +483,7 @@ Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swif
 <section id="log">
   <h2>决策日志</h2>
 <details>
-  <summary>6 条</summary>
+  <summary>15 条</summary>
   <div class="details-body">
 <div class="table-wrap">
 <table>
@@ -484,6 +495,15 @@ Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swif
     <tr><td class="numeric">2026-12-17</td><td>brew 装预编译的 arm64 二进制</td><td>用户选定；几秒装好。否了装时从源码编：要编 swift-syntax，一次几分钟</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>本地脚本发版</td><td>用户选定；在有 Xcode 27 的 Mac 上编最可靠。否了 GitHub Actions：runner 未必有 Xcode 27，出问题难查</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>release 说明推荐用 brew 安装</td><td>用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>用户批准，开始实现</td><td>状态改 Accepted</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>第 1 步：不加 <code>--arch arm64</code></td><td>预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 <code>lipo -archs</code> 核对；<code>--arch</code> 会让 SwiftPM 改走 XCBuild、产物换位置</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>Implemented</td><td>合进 <code>main</code>、编号 0013，0.11.0 已发布。配套文档是新写的发版说明 <code>Documentations/Internal/Releasing.md</code>；没有新术语</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>第 4 步：<code>brew test</code> 没跑完</td><td>卡在 Homebrew 给自己装测试 gem 的 <code>bundle install</code>（联网），按规矩不动网络设置；它测的 <code>--version</code> 已直接核对</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>第 3 轮审查：预检失败的提示说“这次运行”，已有 tag 时说明之前发布了一部分；测试补齐预检；formula 描述 79 个字符</td><td>重跑时预检失败原先说“什么都没编、没发布”，会让人以为可以删 tag 重来；前两轮修过的几条预检行为只手工复现过；<code>brew audit</code> 要求描述不超过 80 个字符。这一轮的修复没有再复审</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>第 2 轮审查：tap 要在默认分支；<code>main</code> 前进后在 tag 上收尾；加 <code>Scripts/TestRelease.sh</code></td><td>formula 推到别的分支 Homebrew 看不到；发布中途失败后 <code>main</code> 又前进了，原样重跑过不了预检；重跑的几条分支原先一条都没跑过，发布又是一次性的对外操作，所以用本地裸仓库与替身 <code>gh</code>、<code>curl</code> 把它们跑一遍并永久保留</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>审查：formula 取公开下载到的文件的校验和，草稿先发布</td><td>原先 formula 先推送、最后才核对公开下载；残留的草稿 release 会让 formula 指向下载不了的地址。现在先下载再写 formula</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>审查：tap 只许领先本版本的 formula 提交；预检失败一律退出码 2；dry run 也查 tap</td><td>推 formula 失败后原样重跑会被“与远端一致”的检查拦下；预检里 <code>git fetch</code> 失败原先退出码是 1，还提示重跑会保留已做的；dry run 查 tap 才能在发布前发现 tap 的问题，也让这条能复现</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>第 1 步：每次打的压缩包校验和不同</td><td>tar 里带文件时间，重编一次校验和就变；所以 formula 一律取 release 上那份文件的校验和，重跑时不重新上传</td></tr>
   </tbody>
 </table>
 </div>

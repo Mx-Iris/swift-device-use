@@ -1,6 +1,6 @@
 # device-use 怎么发版
 
-> 面向维护者与收尾的 agent。配套提案：[每个版本发 GitHub release，并能用 Homebrew 安装](../Evolutions/draft-releases-and-homebrew.md)。
+> 面向维护者与收尾的 agent。配套提案：[每个版本发 GitHub release，并能用 Homebrew 安装](../Evolutions/0013-releases-and-homebrew.md)。
 
 ## 什么时候发
 
@@ -51,6 +51,6 @@ agent 跑脚本时照全局规则给 `--scratch-path` 指定自己的目录；�
 ## formula 与安装
 
 - 安装的是 release 上的预编译二进制，不在用户机器上编译；formula 要求 `arch: :arm64` 与 Xcode 27（`depends_on xcode: "27.0"`），`brew test` 跑 `device-use --version`。
-- Homebrew 下载 formula 的文件不加 `com.apple.quarantine`，没公证的二进制装好就能运行（发 0.11.0 时核实）。
+- Homebrew 下载 formula 的文件不加 `com.apple.quarantine`，没公证的二进制装好就能运行（发 0.11.0 时核实）。`brew test`、`brew audit` 第一次跑要先给 Homebrew 装 gem，要能联网。
 - brew 升级后可执行文件换了路径，下一条命令自然拉起新的常驻进程，旧的空闲 10 分钟后退出。
 - 用户同时有 brew 版和 `~/.local/bin` 的源码版时，`PATH` 里排在前面的那个生效；README 让用户只留一种。
