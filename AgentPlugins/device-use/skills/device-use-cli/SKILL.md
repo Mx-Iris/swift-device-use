@@ -199,7 +199,7 @@ Since 0.11.0, every command but `devices` and `daemon` runs in a background proc
 - Output, exit status and files are the same as when a command runs on its own; relative paths and `--stdin` work as in the shell that ran it.
 - When it cannot be used, the command runs in its own process and says so on standard error: `device-use: the background process is unavailable (<reason>); running this command on its own.` The result is the same, only slower. Set `DEVICE_USE_NO_DAEMON=1` to run every command that way.
 - `device-use daemon status` lists the background processes running for this user: process, version, executable, how long it has run, and the devices it holds a connection to (`--json` for an object); one that is `exiting once its commands end` has handed its place to a new one and only finishes what it runs. `device-use daemon stop` stops this executable's one, cancelling a command running in it (one that does not end within 5 seconds is killed); `--all` stops every one.
-- **After restarting `dtuhidd` or the device yourself, run `device-use daemon stop` before the next command.** The background process notices a restarted input service at its next check, up to 30 seconds later, and touches it sends before then are dropped without an error.
+- **After restarting `dtuhidd` or the device yourself, run `device-use daemon stop` before the next command** (for `dtuhidd`, once its old pid is gone, as in [section 5](#5-when-a-command-fails)). The background process notices a restarted input service at its next check, up to 30 seconds later, and touches it sends before then are dropped without an error.
 - `resultUnknown` means the background process went away, or was stopped, in the middle of a command, so whether its input arrived is not known: take a screenshot before sending it again. A command it had not started yet runs on its own instead.
 
 ### Several steps over one connection: `run`
@@ -271,9 +271,12 @@ EOF
 devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl
 "$devicectl_path" device info processes --device <udid> | grep dtuhidd   # the number before the path is its pid
 "$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
+# It keeps running for a second or more; a command sent meanwhile is lost. Wait until that pid is gone:
+while "$devicectl_path" device info processes --device <udid> | grep -q "^<pid> .*dtuhidd"; do sleep 1; done
+device-use daemon stop
 ```
 
-Then run `device-use daemon stop`, tap again and check the screenshot. Restarting the device clears it too; run `device-use daemon stop` after that as well.
+Then tap again and check the screenshot. Restarting the device clears it too; run `device-use daemon stop` after that as well.
 
 More symptoms and their causes are in `references/troubleshooting.md`.
 

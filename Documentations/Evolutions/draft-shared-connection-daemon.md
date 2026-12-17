@@ -119,16 +119,19 @@ DeviceUseCommand (executable)
 ├── + Daemon/
 │   ├── + DaemonFiles, DaemonIdentity    /tmp/device-use-<uid>/<identity>.{sock,pid,lock,log}
 │   ├── + DaemonProtocol                 DaemonRequest, DaemonEvent (one JSON object per line)
-│   ├── + DaemonSocket, DaemonServer     POSIX Unix socket, idle timer, SIGTERM
+│   ├── + DaemonSocket, DaemonServer     POSIX Unix socket, accepted event, idle timer, draining socket, SIGTERM
 │   ├── + DaemonRequestRunner            parse in request environment, run step, relay streams
-│   └── + DeviceSessionPool              actor per device: cached InputSession, queue, invalidation
+│   ├── + DeviceSessionPool              actor per device: cached InputSessions, one queue, stale -> process exits
+│   └── + DaemonManagement               status / stop of every background process of this user
 ├── + CommandEnvironment                 @TaskLocal workingDirectory, standardInput
 ├── + Commands/DaemonCommand             daemon status | stop | serve (hidden)
 └── InputStep.performInput, RunCommand   unchanged shape; session comes from the pool in the daemon
 
 DeviceUse (library)
 ├── DeviceUseError.Code                  + resultUnknown
-└── Devicectl/DevicectlClient            + processIdentifier(ofExecutableNamed:ofDevice:)   reads dtuhidd's pid
+├── Devicectl/DevicectlClient            + processIdentifier(ofExecutableNamed:ofDevice:)   reads dtuhidd's pid
+├── InputSession                         ~ sends nothing from a cancelled task
+└── Transport/CapabilityLookupSettling   ~ waitAfterLookup: checks cancelling after the 0.5 s wait
 ```
 
 一条命令的路径（之前与之后）：
@@ -145,7 +148,8 @@ after:   device-use tap 509 818            (client)
            -> DaemonRequest.run(arguments, workingDirectory, standardInput)
                                            (daemon)
            -> DaemonRequestRunner          parse again in the request's environment
-           -> DeviceSessionPool[device]    cached InputSession; dtuhidd pid check before input
+           -> DeviceSessionPool[device]    cached InputSession; dtuhidd pid check before input (every 30 s)
+                                           stale: rejected (client runs it itself), then the daemon exits
            -> performInput                 orientation read fresh (0.28 s), tap, barrier, settle
            <- DaemonEvent.accepted, DaemonEvent.output(line) ... DaemonEvent.finished(exitCode)
            -> client writes lines, exits with exitCode
@@ -397,7 +401,15 @@ C1. **检查点：真机上几百条单独命令不再恶化**（已完成） �
 
 ## 实测结果
 
-实现后填写。
+2026-12-17，公司 Mac Studio（macOS 27.2），iPhone 11（iOS 27.2.1）有线，release 版。
+
+- **完整验证**：`swift test` 461 个测试全部通过（282 + 177 + 2），第 1 轮审查修复后连跑三遍无失败；`claude-isolated plugin validate` 插件与市场两条都通过。
+- **耗时**：常驻进程拉起后的第一条命令约 2 秒；之后 `button home` 0.26 秒，`tap` 中位数 0.543 秒（300 次，最小 0.49、最大 1.45；超过 1 秒的 4 次是每 30 秒一次的 `dtuhidd` 核对），审查修复后复查 30 次中位数 0.560 秒（0.525–0.601）。0.10.1 单条 `tap` 是 1.34 秒。
+- **会话数**：300 条单独的 `tap` 加一次点 Safari，设备上 `dtuhidd` 只开了 2 个会话，进程号不变；前 50 次与后 50 次的耗时中位数相同（0.523 秒），不随命令数变慢。
+- **连接失效**：结束 `dtuhidd` 并等过核对间隔后，下一条命令输出 `the background process is unavailable (The remote input service … restarted (dtuhidd 854 → not running); …)`、自己执行并生效，旧常驻进程退出；照恢复步骤结束 `dtuhidd`、等它退出、`daemon stop` 后，新常驻进程建会话时 `dtuhidd` 没在跑，第一次点按后读到新进程号作基准，点按生效。
+- **拔线**：持有连接时拔线 13 秒再插回，隧道迁到网络上，点按照常生效（第 1 步）。
+- **收尾复查发现**：被 SIGTERM 的 `dtuhidd` 还会再跑 1–3 秒，这期间连上它的点按报成功却没生效（不论是否经常驻进程）；恢复步骤改为先等旧进程号从进程列表里消失，改后复查两次点按都生效。
+- **没做的**：iPad、只经 Wi‑Fi 连接的设备、超过 13 秒的拔线；常驻进程里 Vision 识别模型冷启动是否变少没有测。
 
 ## 后续项
 
@@ -421,6 +433,8 @@ C1. **检查点：真机上几百条单独命令不再恶化**（已完成） �
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 收尾复查：恢复步骤加“等旧 `dtuhidd` 退出” | 真机上被 SIGTERM 的 `dtuhidd` 还会再跑 1–3 秒，新常驻进程连上它、记它为基准，点按报成功却丢了；它随后退出，下一条取新能力的命令报 `inputUnavailable` 后常驻进程换新。这与命令是否经常驻进程无关，改文档：skill、排障与使用指南的恢复步骤先等旧进程号消失再 `daemon stop` |
+| 2026-12-17 | 实现完成，待用户看过后收尾 | 8 步与检查点 C1 都已验收；整体自审三轮，第 3 轮的修复未再复审 |
 | 2026-12-17 | 第 3 轮审查：等 `accepted` 有 10 秒上限；截图只在 `--json` 时读方向；`dtuhidd` 基准不明时在第一次输入后读 | 被挂起或卡死的常驻进程原先让每条命令一直卡住；常驻进程里每张截图原先多 0.3 秒且读方向失败会让存好的截图报错；会话建立时 `dtuhidd` 没在跑（照恢复步骤结束它之后正是如此）或读取失败，原先到下一次核对才把读到的当基准，那之前的重启永远查不出 |
 | 2026-12-17 | 第 3 轮审查：收尾 socket 上的连接并行处理且不计入活动；状态里后加的字段缺失时取默认值 | 一条不说话的连接原先能让收尾中的进程退不掉；`daemon status`、`stop --all` 会问别的版本的进程，少一个字段原先就解码失败、当成不应答 |
 | 2026-12-17 | 第 2 轮审查：收尾期间经 `.draining.sock` 应答 `status` 与 `stop` | 换进程时主 socket 一开始就删了（让位给新进程），等别的设备上的命令做完的那最多 10 分钟里，`daemon status`、`stop` 都找不到旧进程；保留主 socket 又会让新命令被拒收、全退回本进程执行，所以另开一个只管状态与停止的 socket |

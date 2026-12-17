@@ -63,9 +63,10 @@ Since 0.11.0 commands run in a background process that keeps one connection per 
 devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl
 "$devicectl_path" device info processes --device <udid> | grep dtuhidd   # the number before the path is its pid
 "$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
+while "$devicectl_path" device info processes --device <udid> | grep -q "^<pid> .*dtuhidd"; do sleep 1; done
 ```
 
-Then run `device-use daemon stop`, so the next command connects anew (see the next section). Restarting the device clears it too.
+The old `dtuhidd` goes on running for a second or more after SIGTERM, and a command that connects to it meanwhile is lost without an error (seen on an iPhone 11: a tap three seconds after SIGTERM did nothing); the loop waits until its pid is gone. Then run `device-use daemon stop`, so the next command connects anew (see the next section). Restarting the device clears it too.
 
 ## Touches report success but change nothing right after `dtuhidd` or the device restarted
 

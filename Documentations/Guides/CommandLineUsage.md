@@ -501,9 +501,10 @@ EOF
 devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl
 "$devicectl_path" device info processes --device <udid> | grep dtuhidd   # 路径前面的数字是 pid
 "$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
+while "$devicectl_path" device info processes --device <udid> | grep -q "^<pid> .*dtuhidd"; do sleep 1; done   # 等旧进程退出
 ```
 
-之后先执行 `device-use daemon stop`：常驻进程的连接随旧的 `dtuhidd` 一起失效，它最多 30 秒才核对一次。重启设备同样有效，之后同样先 `daemon stop`。
+旧的 `dtuhidd` 收到 SIGTERM 后还会再跑一两秒，这期间连上它的命令照样报成功、输入却丢了（2026-12-17 实测：SIGTERM 后约 3 秒的一次点按没生效），所以先等它的进程号从列表里消失。之后执行 `device-use daemon stop`：常驻进程的连接随旧的 `dtuhidd` 一起失效，它最多 30 秒才核对一次。重启设备同样有效，之后同样先 `daemon stop`。
 
 ## 已知限制
 
