@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)、[真机走查反馈：等画面静止、截图截一块、脚本逐步截图](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)、[各条命令共用每台设备一条连接的常驻进程](../Evolutions/draft-shared-connection-daemon.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)、[真机走查反馈：等画面静止、截图截一块、脚本逐步截图](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)、[各条命令共用每台设备一条连接的常驻进程](../Evolutions/0012-shared-connection-daemon.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 

@@ -17,4 +17,4 @@
 | 0009 | [截图找字：按文字定位、点击与等待，并据此处理粘贴确认框、恢复剪贴板](0009-screen-text-recognition.md) | Implemented |
 | 0010 | [自动判断界面方向：坐标命令默认按屏幕当前方向换算](0010-automatic-orientation.md) | Implemented |
 | 0011 | [真机走查反馈：等画面静止、截图截一块、脚本逐步截图](0011-stable-screen-regions-and-step-screenshots.md) | Implemented |
-| draft | [常驻进程：各条命令共用到设备的连接](draft-shared-connection-daemon.md) | In Progress |
+| 0012 | [常驻进程：各条命令共用到设备的连接](0012-shared-connection-daemon.md) | Implemented |

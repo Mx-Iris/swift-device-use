@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - 常驻进程：各条命令共用到设备的连接</title>
+<title>0012 - 常驻进程：各条命令共用到设备的连接</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> 常驻进程：各条命令共用到设备的连接</h1>
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">0012</span></p>
+  <h1><span class="proposal-number">0012</span> 常驻进程：各条命令共用到设备的连接</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-17</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-shared-connection-daemon.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0012-shared-connection-daemon.md</code></dd></div>
   </dl>
 </header>
 
@@ -215,7 +215,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="decide">
   <h2>要你定</h2>
-  <p>无：实现已完成，待用户看过后收尾。</p>
+  <p>无：已落地。</p>
 </section>
 
 <section id="architecture">
@@ -678,7 +678,9 @@ Killed the background process 48211: it had not ended 5 seconds after it was ask
   <h2>后续项</h2>
 <ul>
   <li><strong>经 Wi‑Fi 连接的设备</strong>：常驻连接在网络断续时的表现没测过，等有需求再做。</li>
-  <li><strong>Vision 预热</strong>：常驻进程里识别模型是否保持加载、冷启动是否消失，C1 时顺带记录；要专门预热另写提案。</li>
+  <li><strong>Vision 预热</strong>：常驻进程里识别模型是否保持加载、冷启动是否消失，C1 没有记到，下次长时间使用时留意；要专门预热另写提案。</li>
+  <li><strong>没测过的设备与连接</strong>：iPad、超过 13 秒的拔线。</li>
+  <li><strong>监听队列满被当成进程已死</strong>：已把队列提到 <code>SOMAXCONN</code> 缓解；真遇到再按进程号与可执行文件判断存活（见已裁决清单）。</li>
   <li><strong><code>dtuhidd</code> 的泄漏本身</strong>：是 Apple 的问题，值得报 Feedback；常驻进程之后每次拉起仍会新增几个会话。</li>
 </ul>
 </section>
@@ -686,7 +688,7 @@ Killed the background process 48211: it had not ended 5 seconds after it was ask
 <section id="log">
   <h2>决策日志</h2>
 <details>
-  <summary>32 条</summary>
+  <summary>33 条</summary>
   <div class="details-body">
 <div class="table-wrap">
 <table>
@@ -704,6 +706,7 @@ Killed the background process 48211: it had not ended 5 seconds after it was ask
     <tr><td class="numeric">2026-12-17</td><td>拔线实测</td><td>用户同意在第 1 步拔插一次数据线</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>Accepted</td><td>用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>第 1 步：失效检查只用 <code>dtuhidd</code> 进程号，拔线不处理</td><td>逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>Implemented</td><td>用户看过后落地，合进 <code>main</code>、编号 0012。配套文档：使用指南加“常驻进程”一节，实现说明加相关取舍，不另写新文档；新术语“常驻进程”已登记进术语表</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>收尾复查：恢复步骤加“等旧 <code>dtuhidd</code> 退出”</td><td>真机上被 SIGTERM 的 <code>dtuhidd</code> 还会再跑 1–3 秒，新常驻进程连上它、记它为基准，点按报成功却丢了；它随后退出，下一条取新能力的命令报 <code>inputUnavailable</code> 后常驻进程换新。这与命令是否经常驻进程无关，改文档：skill、排障与使用指南的恢复步骤先等旧进程号消失再 <code>daemon stop</code></td></tr>
     <tr><td class="numeric">2026-12-17</td><td>实现完成，待用户看过后收尾</td><td>8 步与检查点 C1 都已验收；整体自审三轮，第 3 轮的修复未再复审</td></tr>
     <tr><td class="numeric">2026-12-17</td><td>第 3 轮审查：等 <code>accepted</code> 有 10 秒上限；截图只在 <code>--json</code> 时读方向；<code>dtuhidd</code> 基准不明时在第一次输入后读</td><td>被挂起或卡死的常驻进程原先让每条命令一直卡住；常驻进程里每张截图原先多 0.3 秒且读方向失败会让存好的截图报错；会话建立时 <code>dtuhidd</code> 没在跑（照恢复步骤结束它之后正是如此）或读取失败，原先到下一次核对才把读到的当基准，那之前的重启永远查不出</td></tr>
