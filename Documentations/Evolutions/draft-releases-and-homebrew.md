@@ -1,6 +1,6 @@
 # Draft - 每个版本发 GitHub release，并能用 Homebrew 安装
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-17
 - **最后更新**: 2026-12-17
@@ -99,7 +99,7 @@ user's Mac
 ```text
 Scripts/Release.sh 0.12.0 --notes notes.md
   -> preflight   main, clean, == origin/main, version matches, tag free, gh logged in, tap clean
-  -> build       swift build -c release --arch arm64   (through queued-build when present)
+  -> build       swift build -c release (arm64 host)   (through queued-build when present)
   -> check       --version == 0.12.0, lipo: arm64, links CoreDevice
   -> package     device-use-0.12.0-macos-arm64.tar.gz (device-use, LICENSE) + sha256
                  (--dry-run stops here and prints the formula)
@@ -185,11 +185,11 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 
 ## 落地步骤
 
-1. **发版脚本** —— `Scripts/Release.sh`
+1. **发版脚本**（已完成） —— `Scripts/Release.sh`
    - 依赖：无
    - 行为：版本号对不上就报用法错误（退出码 2）；`--dry-run` 编出 arm64 的 `device-use`、版本正确、打出含 `device-use` 与 `LICENSE` 的压缩包，并打印 formula；正式发布中途失败后重跑会跳过已做的步骤
    - 验收：在功能分支上跑 `Scripts/Release.sh 0.11.0 --notes <file> --dry-run --scratch-path <agent 目录>` → 退出码 0，压缩包里两个文件，`device-use --version` 是 0.11.0，`lipo -archs` 是 arm64，formula 预览里的 SHA-256 与 `shasum -a 256` 一致；再跑 `Scripts/Release.sh 0.10.9 --notes <file> --dry-run` → 退出码 2，说明版本对不上
-   - 证据：（实现时填）
+   - 证据：dry run 退出码 0，`tar -tzf` 列出 `device-use`、`LICENSE`，解开后 `--version` 输出 `0.11.0`、`lipo -archs` 输出 `arm64`，预览里的 `sha256` 与 `shasum -a 256` 同为 `556ec8e1…8ad1`；`0.10.9` 退出码 2：`Error: 0.10.9 is not the command line's version, 0.11.0 (…)`
 2. **tap 仓库** —— 新建 `Mx-Iris/homebrew-tap`，写 README，检出到默认位置
    - 依赖：无
    - 行为：公开仓库，`brew tap mx-iris/tap` 能加上
@@ -226,3 +226,5 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 | 2026-12-17 | 本地脚本发版 | 用户选定；在有 Xcode 27 的 Mac 上编最可靠。否了 GitHub Actions：runner 未必有 Xcode 27，出问题难查 |
 | 2026-12-17 | release 说明推荐用 brew 安装 | 用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写 |
 | 2026-12-17 | 用户批准，开始实现 | 状态改 Accepted |
+| 2026-12-17 | 第 1 步：不加 `--arch arm64` | 预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 `lipo -archs` 核对；`--arch` 会让 SwiftPM 改走 XCBuild、产物换位置 |
+| 2026-12-17 | 第 1 步：每次打的压缩包校验和不同 | tar 里带文件时间，重编一次校验和就变；所以 formula 一律取 release 上那份文件的校验和，重跑时不重新上传 |
