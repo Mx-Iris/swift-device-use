@@ -172,6 +172,7 @@ device-use wait-for-text <text> [--timeout <s>] [--gone]            until the te
 device-use wait-for-stable-screen [--for <s>] [--timeout <s>] [--region <x>,<y>,<width>,<height>] [--screenshot <path>]
                                                                      until the screen holds still for --for (1 s); default 10 s
 device-use run [<script-file> | -] [--screenshot-each <folder>] [--screenshot-on-failure <path>]   steps from a file or stdin
+device-use daemon status [--json] | stop [--all]                    the background process that keeps device connections
 ```
 
 Every input command also takes `--device <id>` and `--json`. Every one except `devices`, `screenshot`, `run`, `find-text`, `wait-for-text` and `wait-for-stable-screen` takes `--screenshot <path>` and `--screenshot-delay <seconds>` (default 0.5, see [the loop](#2-the-loop-look-compute-act-look-again)); `find-text` takes only `--screenshot <path>`, which saves the screenshot it read, and `wait-for-stable-screen` the same, saving the still screenshot it ended on. Coordinate commands, and `find-text`, take `--orientation auto|portrait|landscape-left|landscape-right|portrait-upside-down` (default `auto`, the interface's orientation; see [Landscape](#landscape)); coordinate commands also take `--space pixels|points|normalized` (default `pixels`). `find-text`, `wait-for-text` and `--text` take `--language <code>`, see [Text on the screen](#text-on-the-screen).

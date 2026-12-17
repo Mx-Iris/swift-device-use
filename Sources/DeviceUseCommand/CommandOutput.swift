@@ -137,6 +137,7 @@ enum CommandOutput {
     private static func encode<Payload: Encodable>(_ envelope: CommandEnvelope<Payload>) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(envelope) else {
             return #"{"error":{"code":"unexpected","message":"The result could not be encoded."},"ok":false}"#
         }

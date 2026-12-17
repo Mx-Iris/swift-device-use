@@ -1,0 +1,95 @@
+import Darwin
+import Foundation
+
+/// Finds, describes and stops the background processes whose files are in a folder.
+enum DaemonManagement {
+    /// The sockets in `folder`, each named `<digest>.sock`, with their digests.
+    static func sockets(in folder: URL) -> [(digest: String, url: URL)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        return names
+            .filter { name in name.hasSuffix(".sock") }
+            .sorted()
+            .map { name in (String(name.dropLast(".sock".count)), folder.appending(path: name)) }
+    }
+
+    /// The status of every background process in `folder` that answers, oldest first. A socket nothing
+    /// answers at is left over from a process that died and is skipped.
+    static func statuses(in folder: URL) async -> [DaemonStatus] {
+        var statuses: [DaemonStatus] = []
+        for socket in sockets(in: folder) {
+            if let status = await status(at: socket.url) {
+                statuses.append(status)
+            }
+        }
+        return statuses.sorted { first, second in first.startDate < second.startDate }
+    }
+
+    /// Stops the background process of `digest` in `folder`, or every one when `digest` is `nil`, and
+    /// returns the process identifiers of those that were running.
+    ///
+    /// Each is asked to stop, which cancels a running command and removes its files; one that still
+    /// answers after `timeout` gets SIGTERM through `terminate`.
+    static func stop(
+        in folder: URL,
+        digest: String?,
+        timeout: Duration = .seconds(3),
+        terminate: (Int32) -> Void = { processIdentifier in kill(processIdentifier, SIGTERM) }
+    ) async -> [Int32] {
+        var stopped: [Int32] = []
+        for socket in sockets(in: folder) where digest == nil || socket.digest == digest {
+            guard let runningStatus = await status(at: socket.url) else {
+                continue
+            }
+            if let connection = try? DaemonConnection.open(socketURL: socket.url) {
+                try? connection.send(.stop)
+                _ = try? await connection.nextEvent()
+                connection.close()
+            }
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline, await status(at: socket.url) != nil {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if await status(at: socket.url) != nil {
+                terminate(runningStatus.processIdentifier)
+            }
+            stopped.append(runningStatus.processIdentifier)
+        }
+        return stopped
+    }
+
+    /// What the background process listening at `socketURL` says about itself; `nil` when nothing answers.
+    static func status(at socketURL: URL) async -> DaemonStatus? {
+        guard let connection = try? DaemonConnection.open(socketURL: socketURL) else {
+            return nil
+        }
+        defer { connection.close() }
+        guard (try? connection.send(.status)) != nil,
+              case .status(let status)? = try? await connection.nextEvent()
+        else {
+            return nil
+        }
+        return status
+    }
+
+    /// One line describing `status` at `now`, such as `pid 48211, device-use 0.11.0 at /usr/local/bin/device-use,
+    /// running 23 minutes, idle 2 minutes; sessions: Lab iPhone`.
+    static func humanReadable(_ status: DaemonStatus, now: Date = Date()) -> String {
+        let running = spokenDuration(now.timeIntervalSince(status.startDate))
+        let activity = status.runningRequestCount > 0
+            ? "running \(status.runningRequestCount == 1 ? "a command" : "\(status.runningRequestCount) commands")"
+            : "idle \(spokenDuration(now.timeIntervalSince(status.lastRequestEndDate ?? status.startDate)))"
+        let sessions = status.devices.isEmpty ? "no sessions" : "sessions: \(status.devices.joined(separator: ", "))"
+        return "pid \(status.processIdentifier), device-use \(status.version) at \(status.executablePath), running \(running), \(activity); \(sessions)"
+    }
+
+    /// `seconds` in whole seconds, minutes or hours, such as `40 seconds` or `1 minute`.
+    static func spokenDuration(_ seconds: TimeInterval) -> String {
+        let wholeSeconds = max(0, Int(seconds))
+        let (amount, unit) = switch wholeSeconds {
+        case ..<60: (wholeSeconds, "second")
+        case ..<3600: (wholeSeconds / 60, "minute")
+        default: (wholeSeconds / 3600, "hour")
+        }
+        return "\(amount) \(unit)\(amount == 1 ? "" : "s")"
+    }
+}

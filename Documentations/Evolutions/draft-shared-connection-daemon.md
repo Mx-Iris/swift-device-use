@@ -95,7 +95,9 @@
 | `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient`、`FileLock` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起（新会话、信号恢复默认、只留 0/1/2 三个描述符）、等 socket、发请求、转写事件、`resultUnknown` | 命令行这一端 | 4 |
 | `Sources/DeviceUseCommand/CommandRouting.swift` · `CommandRouting`、`DeviceUseCommandLine.runInDaemon`、`runInProcess` | 新增 | 哪些命令走常驻进程、`DEVICE_USE_NO_DAEMON`、要不要先读标准输入、退回本进程时的提示行 | 入口分流 | 4 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` · `DeviceUseCommandLine` | 修改 | `main()` 解析后分流：走常驻进程或本进程；子命令加 `DaemonCommand`；说明里的“每条命令自己连接”改写；版本 0.11.0 | 入口 | 4、7、8 |
-| `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | 隐藏的 `daemon serve`（步骤 4），`--idle-timeout`（步骤 5）；`daemon status [--json]`、`daemon stop [--all]`（步骤 7，`daemon` 组从此在帮助里显示） | 管理与拉起 | 4、5、7 |
+| `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | 隐藏的 `daemon serve`（步骤 4），`--idle-timeout`（步骤 5）；`daemon status [--json]`、`daemon stop [--all] [--json]`（步骤 7，`daemon` 组从此在帮助里显示） | 管理与拉起 | 4、5、7 |
+| `Sources/DeviceUseCommand/Daemon/DaemonManagement.swift` · `DaemonManagement` | 新增 | 列出文件夹里的套接字、逐个问状态（不应答的残留跳过）；`stop` 先发停止请求，3 秒后还在就发 SIGTERM；状态行的人话格式 | `daemon status` / `stop` 的实现，可在临时文件夹里测 | 7 |
+| `Sources/DeviceUseCommand/CommandOutput.swift` | 修改 | JSON 输出的日期用 ISO 8601 | `daemon status --json` 是第一个带日期的输出，默认编码是 2001 年起算的秒数 | 7 |
 | `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | “skill 与 README 列全子命令”只要求帮助里显示的子命令 | 隐藏的 `daemon serve` 不该写进文档 | 4 |
 | `Sources/DeviceUse/DeviceUseError.swift` · `DeviceUseError.Code.resultUnknown` | 修改 | 新增错误码 | 请求写出后常驻进程断开；错误表测试从这里读码 | 4 |
 | `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `processIdentifier(ofExecutableNamed:ofDevice:)`；`DevicectlModels.swift` · `DevicectlProcessList` | 新增、修改 | 读 `device info processes` 里 `dtuhidd` 的进程号 | CoreDevice 不报告连接失效 | 6 |
@@ -358,11 +360,11 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 验收：经用户同意，在真机上先 `device-use tap`（拉起常驻进程），用 `devicectl device process signal` 结束 `dtuhidd`，再 `device-use tap … --screenshot …` → 截图是搜索界面
    - 证据：常驻进程里按 Home 0.26 秒、点“搜索”截图是搜索界面；结束 `dtuhidd` 并等过 30 秒的核对间隔后，点按输出 `device-use: the background process is unavailable (The remote input service on JH's Test iPhone restarted (dtuhidd 782 → not running); …)` 后自己执行，截图是搜索界面，旧常驻进程已退出，下一条命令拉起新的；全部测试 `255 tests in 24 suites passed`
 
-7. **`daemon status` 与 `daemon stop`** —— `DaemonCommand` 及子命令
+7. **`daemon status` 与 `daemon stop`**（已完成） —— `DaemonCommand` 及子命令、`DaemonManagement`
    - 依赖：步骤 5
    - 行为：`statusListsEveryRunningDaemonOfThisUser`；`statusJSONHasTheProcessVersionAndSessions`；`stopStopsThisExecutablesDaemon`；`stopAllStopsEveryDaemon`；`stopWithNothingRunningSaysSo`
    - 验收：起两个不同路径的二进制各执行一条命令 → `daemon status` 列出两个；`daemon stop --all` 后列出零个
-   - 证据：（实现时填）
+   - 证据：两份复制到 `/tmp/claude/daemon-accept/{a,b}/` 的二进制各执行一次 `screenshot --device "No Such Device"`（拉起常驻进程、不碰真机）→ `daemon status` 列出 `…/a/device-use` 与 `…/b/device-use` 两行；`a` 的 `daemon stop` 只停了 `a` 的；`daemon stop --all` 退出码 0，之后 `No background process is running.`、`pgrep` 无进程；全部测试 `261 tests in 25 suites passed`
 
 C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：步骤 4、5、6、7
    - 验收：经用户同意，在主屏幕第二页空白处连续单独执行 300 次 `device-use tap 414 1200`，再点 Dock 上的 Safari → Safari 打开；同期设备日志里 `dtuhidd` 的新会话不超过 3 个；单条 `tap` 的耗时比 0.10.1 的 1.34 秒低（记录中位数）
@@ -400,6 +402,7 @@ C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：�
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 7 步：命令行 JSON 输出的日期用 ISO 8601 | `daemon status --json` 是第一个带日期的输出，`JSONEncoder` 默认写 2001 年起算的秒数，调用方读不懂；以前的输出都没有日期，不影响它们 |
 | 2026-12-17 | 第 6 步：连接失效时换进程，不在进程内重建会话 | 真机验收发现 CoreDevice 把能力实现缓存到进程结束，进程内新建的会话拿回同一条死连接；照 sim-use 处理失效模拟器的办法，答完（或拒收）当前请求后常驻进程退出，下一条命令拉起新的 |
 | 2026-12-17 | 第 6 步：打开的连接算空闲计时里的活动 | 原先只看正在执行的请求，客户端恰在到期时连上会丢请求、报 `resultUnknown`；空闲或重启退出时也不取消在途的连接，新请求拒收、客户端自己执行。空闲计时的时间源可注入，测试手动推进；其余测试等待放宽到 30 秒，因为测试进程开头常停顿 5 秒上下（加常驻进程之前就有） |
 | 2026-12-17 | 第 4 步：拉起时把信号恢复成默认 | 验收时发现：从忽略 SIGTERM 的环境（agent 的 shell）拉起的常驻进程继承了“忽略”，`kill -TERM` 结束不了它；`posix_spawn` 加 `POSIX_SPAWN_SETSIGDEF` 与空的信号屏蔽后正常 |

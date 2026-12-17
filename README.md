@@ -62,6 +62,7 @@ device-use open-url <url>
 device-use find-text [<text>] [--orientation <orientation>] [--language <code> ...] [--screenshot <path>]
 device-use wait-for-text <text> [--timeout <seconds>] [--gone] [--language <code> ...]
 device-use wait-for-stable-screen [--for <seconds>] [--timeout <seconds>] [--region <x,y,width,height>] [--screenshot <path>]
+device-use daemon status [--json] | stop [--all] [--json]
 device-use run [<script> | -] [--device <id>] [--json] [--screenshot-each <folder>] [--screenshot-on-failure <path>]
 ```
 
