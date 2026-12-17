@@ -184,7 +184,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 自动判断界面方向（2026-12-15）：`swift test` 全部通过，新增角度与方向的对应、两种读取方向的方式、`--orientation auto` 的解析与默认、脚本在两步之间转屏、自己截图的命令横竖对照与重试、横屏确认框被点掉、新横屏提示与 `screenshot --json` 的 `orientation`。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari：`landscape-left` 下不写方向的 `tap 896 68` 点中地址栏；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中，整份 19.7 秒。
 - 等画面静止、截一块、逐步截图（2026-12-16）：`swift test` 全部通过，新增像素比较与裁剪、等待静止、三个命令行功能的测试。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：release 版本在静止的主屏幕上拍三张后返回（当时每张截图 0.85–0.92 秒，共 2.73 秒；debug 版本逐像素比较更慢），光标闪烁时 1.96 秒；秒表走着时报 `screenNotStable`、范围框住跳动的数字，`--region` 避开后 1.87 秒；网页 4.84 秒；`screenshot --region` 与 `run --screenshot-each`、`--screenshot-on-failure` 的产物都核对过。
 
-- 触控失效与剪贴板为空（2026-12-17）：`swift test` 全部通过，新增每种输入都等、原来为空的剪贴板写回成空（正常写回与 Command-V 失败两条路，库与命令行两层，含 `pasteboardWasEmpty`）、13 个数值选项后接负数、`key` 输出修饰键、`type` 拒收时指向 `device-use paste` 的测试。真机上只做了诊断：经用户同意结束 `dtuhidd` 后点按恢复；`itemCount: 0` 与空内容写入用从没写过的命名设备剪贴板核对，没碰通用剪贴板。0.5 秒等待之后的触摸送达还没有在真机上重新核实。
+- 触控失效与剪贴板为空（2026-12-17）：`swift test` 全部通过，新增每种输入都等、原来为空的剪贴板写回成空（正常写回与 Command-V 失败两条路，库与命令行两层，含 `pasteboardWasEmpty`）、13 个数值选项后接负数、`key` 输出修饰键、`type` 拒收时指向 `device-use paste` 的测试。真机上：经用户同意结束 `dtuhidd` 后点按恢复；`itemCount: 0` 与空内容写入先用从没写过的命名设备剪贴板核对。随后 FormMaster 会话用 0.10.1 的 release 版本复核：`dtuhidd` 已有约 60 次会话时，再连续单独执行 150 次 `tap`（每次一个新进程，共 203 秒，没有报错），之后点 Safari 图标一次就打开，单条 `tap` 约 1.34 秒；通用剪贴板为空（`pasteboard info` 为 `Items: 0`）时 `paste --allow-prompt --restore-pasteboard` 输出 `emptied the pasteboard again`，之后剪贴板是一个读出空字符串的文字项。
 
 ## 已知降级
 
