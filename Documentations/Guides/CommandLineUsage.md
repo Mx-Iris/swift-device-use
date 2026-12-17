@@ -5,6 +5,14 @@
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
+## 安装
+
+```sh
+brew install mx-iris/tap/device-use      # 升级：brew upgrade device-use
+```
+
+要 Apple Silicon 的 Mac，装好 Xcode 27 并打开过一次（它会装上 CoreDevice）。也可以在仓库里双击 `Install device-use.command` 从源码编，它把 `.build/release/device-use` 链接到 `~/.local/bin`；两种只留一种，`PATH` 里排在前面的那个生效。每个版本改了什么见 GitHub 上的 release。
+
 ## 快速上手
 
 ```sh

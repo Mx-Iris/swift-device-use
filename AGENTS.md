@@ -20,6 +20,10 @@ A Swift package that sends touch, keyboard and hardware-button input to a physic
 - The directory is `AgentPlugins/`, never `plugins/`: on a case-insensitive disk that collides with SwiftPM's `Plugins/`. The marketplaces are `.claude-plugin/marketplace.json` (Claude Code) and `.agents/plugins/marketplace.json` (Codex).
 - The skill is public documentation and stays in English.
 
+## Releases
+
+Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh <version> --notes <file>` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary and an Install section that recommends Homebrew, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap` (checked out at `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`; `--tap` picks another checkout). If a step fails, run the same command again: it keeps what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.
+
 ## Documentation
 
 - Documentation lands together with the code it describes: in the same feature branch, fast-forwarded into `main` with it. A proposal's steps may commit code and documentation separately. Every document is listed in `Documentations/README.md`.

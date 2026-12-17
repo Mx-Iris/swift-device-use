@@ -25,14 +25,22 @@ device-use key v --modifiers command           # a keyboard shortcut
 
 ## Install
 
-Double-click `Install device-use.command`. It builds a release binary and links it into `~/.local/bin`. To do the same by hand:
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install mx-iris/tap/device-use
+```
+
+Upgrade with `brew upgrade device-use`. Each [release](https://github.com/Mx-Iris/swift-device-use/releases) lists what changed.
+
+To build from source instead, double-click `Install device-use.command`. It builds a release binary and links it into `~/.local/bin`. To do the same by hand:
 
 ```sh
 swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.11.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. Keep one of the two installations: whichever comes first on your `PATH` runs. `device-use --version` shows which version is installed; the agent plugin needs 0.11.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 

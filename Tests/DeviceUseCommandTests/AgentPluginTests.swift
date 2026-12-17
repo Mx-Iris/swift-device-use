@@ -82,6 +82,15 @@ struct AgentPluginTests {
             .compactMap { subcommand in subcommand.configuration.commandName }
     }
 
+    @Test func readmeSkillAndTroubleshootingNameTheHomebrewInstall() throws {
+        let paths = ["README.md", Self.skillPath, "AgentPlugins/device-use/skills/device-use-cli/references/troubleshooting.md"]
+        for path in paths {
+            let text = try contents(of: path)
+            #expect(text.contains("brew install mx-iris/tap/device-use"), "\(path) does not name the Homebrew install")
+            #expect(text.contains("brew upgrade device-use"), "\(path) does not name the Homebrew upgrade")
+        }
+    }
+
     @Test func skillAndReadmeListEverySubcommand() throws {
         let skill = try contents(of: Self.skillPath)
         let readme = try contents(of: "README.md")

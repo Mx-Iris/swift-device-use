@@ -67,14 +67,14 @@
 | `Scripts/Release.sh` | 新增 | 检查、编译、核对、打包、打 tag、建 release、重写 formula、核对 SHA-256；`--dry-run`、`--tap`、`--scratch-path`；可重跑 | 每个版本都用同一套步骤发 | 1 |
 | `Mx-Iris/homebrew-tap`（新仓库）· `README.md` | 新增 | tap 的用法与收录的工具 | brew 安装的来源 | 2 |
 | `Mx-Iris/homebrew-tap` · `Formula/device-use.rb` | 新增 | 预编译二进制的 formula，由发版脚本整份写出 | 同上 | 4 |
-| `CLAUDE.md`、`AGENTS.md` | 修改 | 加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本 | 让以后每次收尾的 agent 都发 | 3 |
+| `AGENTS.md`（`CLAUDE.md` 是指向它的符号链接） | 修改 | 加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本 | 让以后每次收尾的 agent 都发 | 3 |
 | `Documentations/Internal/Releasing.md` | 新增 | 发版步骤、脚本参数与出错后怎么重跑、tap 的位置 | 维护者文档 | 3 |
 | `Documentations/README.md` | 修改 | 登记发版说明与本提案 | 文档索引 | 3 |
 | `README.md` | 修改 | 「Install」先写 brew，再写源码编 | 用户首选的安装方式 | 3 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md`、`references/troubleshooting.md` | 修改 | 安装与升级指引加 brew 命令 | agent 能告诉用户最省事的装法 | 3 |
 | `AgentPlugins/device-use/.claude-plugin/plugin.json`、`.codex-plugin/plugin.json` | 修改 | 版本 0.11.1 | skill 改了就升插件版本 | 3 |
 | `Documentations/Guides/CommandLineUsage.md` | 修改 | 开头加「安装」 | 使用指南从安装讲起 | 3 |
-| `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | 新测试：README 与 skill 都写了 brew 的安装与升级命令 | 文档改动有测试守着 | 3 |
+| `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | 新测试：README、skill 与 troubleshooting 都写了 brew 的安装与升级命令 | 文档改动有测试守着 | 3 |
 
 ## 架构图
 
@@ -195,11 +195,11 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
    - 行为：公开仓库，`brew tap mx-iris/tap` 能加上
    - 验收：`gh repo view Mx-Iris/homebrew-tap --json visibility` → `PUBLIC`；`brew tap mx-iris/tap` 退出码 0，之后 `brew untap mx-iris/tap`
    - 证据：`gh repo view` → `PUBLIC main`；`brew tap mx-iris/tap` → `Tapped (13 files, 5.3KB).`、退出码 0；`brew untap mx-iris/tap` → `Untapped`。本地检出在 `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`
-3. **文档与规则** —— `CLAUDE.md`、`AGENTS.md`、`Releasing.md`、README、skill、troubleshooting、两份 `plugin.json`、使用指南、索引、插件测试
+3. **文档与规则**（已完成） —— `CLAUDE.md`、`AGENTS.md`、`Releasing.md`、README、skill、troubleshooting、两份 `plugin.json`、使用指南、索引、插件测试
    - 依赖：步骤 1
-   - 行为：`readmeAndSkillNameTheHomebrewInstall`（README 与 skill 都写了 `brew install mx-iris/tap/device-use` 与 `brew upgrade device-use`）；插件两份版本相同
+   - 行为：`readmeSkillAndTroubleshootingNameTheHomebrewInstall`（README、skill 与 troubleshooting 都写了 `brew install mx-iris/tap/device-use` 与 `brew upgrade device-use`）；插件两份版本相同
    - 验收：`swift test` 全部通过；`claude-isolated plugin validate AgentPlugins/device-use` 与 `… .claude-plugin/marketplace.json --strict` 都通过
-   - 证据：（实现时填）
+   - 证据：新测试先在改文档前失败（6 处：三个文件各缺两条命令），改完后全部测试 `283 + 177 + 2` 通过；两条 `claude-isolated plugin validate` 都是 `✔ Validation passed`
 4. **发 0.11.0** —— 本功能合进 `main` 并推送后，照 `write-release-notes` 写 0.11.0 的说明，跑 `Scripts/Release.sh 0.11.0 --notes <file>`
    - 依赖：步骤 1、2、3
    - 行为：tag `0.11.0`、release 带压缩包与「Install」一段、tap 里的 formula 指向它
