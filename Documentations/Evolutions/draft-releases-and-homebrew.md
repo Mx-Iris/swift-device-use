@@ -190,11 +190,11 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
    - 行为：版本号对不上就报用法错误（退出码 2）；`--dry-run` 编出 arm64 的 `device-use`、版本正确、打出含 `device-use` 与 `LICENSE` 的压缩包，并打印 formula；正式发布中途失败后重跑会跳过已做的步骤
    - 验收：在功能分支上跑 `Scripts/Release.sh 0.11.0 --notes <file> --dry-run --scratch-path <agent 目录>` → 退出码 0，压缩包里两个文件，`device-use --version` 是 0.11.0，`lipo -archs` 是 arm64，formula 预览里的 SHA-256 与 `shasum -a 256` 一致；再跑 `Scripts/Release.sh 0.10.9 --notes <file> --dry-run` → 退出码 2，说明版本对不上
    - 证据：dry run 退出码 0，`tar -tzf` 列出 `device-use`、`LICENSE`，解开后 `--version` 输出 `0.11.0`、`lipo -archs` 输出 `arm64`，预览里的 `sha256` 与 `shasum -a 256` 同为 `556ec8e1…8ad1`；`0.10.9` 退出码 2：`Error: 0.10.9 is not the command line's version, 0.11.0 (…)`
-2. **tap 仓库** —— 新建 `Mx-Iris/homebrew-tap`，写 README，检出到默认位置
+2. **tap 仓库**（已完成） —— 新建 `Mx-Iris/homebrew-tap`，写 README，检出到默认位置
    - 依赖：无
    - 行为：公开仓库，`brew tap mx-iris/tap` 能加上
    - 验收：`gh repo view Mx-Iris/homebrew-tap --json visibility` → `PUBLIC`；`brew tap mx-iris/tap` 退出码 0，之后 `brew untap mx-iris/tap`
-   - 证据：（实现时填）
+   - 证据：`gh repo view` → `PUBLIC main`；`brew tap mx-iris/tap` → `Tapped (13 files, 5.3KB).`、退出码 0；`brew untap mx-iris/tap` → `Untapped`。本地检出在 `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`
 3. **文档与规则** —— `CLAUDE.md`、`AGENTS.md`、`Releasing.md`、README、skill、troubleshooting、两份 `plugin.json`、使用指南、索引、插件测试
    - 依赖：步骤 1
    - 行为：`readmeAndSkillNameTheHomebrewInstall`（README 与 skill 都写了 `brew install mx-iris/tap/device-use` 与 `brew upgrade device-use`）；插件两份版本相同
