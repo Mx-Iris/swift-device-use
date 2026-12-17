@@ -180,7 +180,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
   <h1><span class="proposal-number">Draft</span> 常驻进程：各条命令共用到设备的连接</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-17</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
     <div><dt>原文</dt><dd><code>draft-shared-connection-daemon.md</code></dd></div>
@@ -215,12 +215,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 
 <section id="decide">
   <h2>要你定</h2>
-  <div class="callout">
-    <p class="callout-title">已批准，正在实现</p>
-    <ol>
-      <li>第 1 步会请你拔插一次测试机的数据线。</li>
-    </ol>
-  </div>
+  <p>无：已批准，正在实现。</p>
 </section>
 
 <section id="architecture">
@@ -249,10 +244,10 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <rect class="box-added" x="325" y="276" width="260" height="44" rx="6"/><text x="335" y="294">DeviceSessionPool</text><text class="caption" x="335" y="311">actor per device</text>
     <rect class="group" x="640" y="10" width="350" height="400" rx="10"/>
     <text class="group-label" x="652" y="30">DeviceUse (library)</text>
-    <rect class="box-changed" x="655" y="45" width="310" height="44" rx="6"/><text x="665" y="63">InputSession</text><text class="caption" x="665" y="80">package: inputConnectionIsUsable</text>
+    <rect class="box-kept" x="655" y="45" width="310" height="44" rx="6"/><text x="665" y="63">InputSession</text><text class="caption" x="665" y="80">unchanged</text>
     <rect class="box-changed" x="655" y="100" width="310" height="44" rx="6"/><text x="665" y="118">DeviceUseError.Code</text><text class="caption" x="665" y="135">+ resultUnknown</text>
-    <rect class="box-changed" x="655" y="155" width="310" height="44" rx="6"/><text x="665" y="173">DevicectlClient</text><text class="caption" x="665" y="190">+ processIdentifier (fallback)</text>
-    <rect class="box-changed" x="655" y="210" width="310" height="44" rx="6"/><text x="665" y="228">CoreDeviceInputTransport</text><text class="caption" x="665" y="245">package: invalidation, if found</text>
+    <rect class="box-changed" x="655" y="155" width="310" height="44" rx="6"/><text x="665" y="173">DevicectlClient</text><text class="caption" x="665" y="190">+ processIdentifier (dtuhidd pid)</text>
+    <rect class="box-kept" x="655" y="210" width="310" height="44" rx="6"/><text x="665" y="228">CoreDeviceInputTransport</text><text class="caption" x="665" y="245">unchanged</text>
     <rect class="box-kept" x="655" y="265" width="310" height="44" rx="6"/><text x="665" y="283">CapabilityLookupSettling</text><text class="caption" x="665" y="300">0.5 s once per capability per daemon</text>
     <path class="arrow" d="M 160 89 L 160 100"/>
     <path class="arrow arrow-weak" d="M 295 122 C 312 122 308 194 325 194"/>
@@ -263,7 +258,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <path class="arrow" d="M 965 67 C 984 67 984 232 965 232"/>
   </svg>
   </div>
-  <p class="figure-caption">改了什么：命令行里新增 <code>Daemon/</code> 一组类型、客户端与请求环境；库只多一个错误码和几处包级接口。虚线是 Unix socket。</p>
+  <p class="figure-caption">改了什么：命令行里新增 <code>Daemon/</code> 一组类型、客户端与请求环境；库只多一个错误码和一个读 <code>dtuhidd</code> 进程号的包级方法。虚线是 Unix socket。</p>
 
   <div class="figure">
   <svg viewBox="0 0 1000 300" role="img" aria-label="Path of one command through the background process">
@@ -276,7 +271,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <rect class="group" x="420" y="10" width="570" height="280" rx="10"/>
     <text class="group-label" x="432" y="30">background process</text>
     <rect class="box-added" x="435" y="97" width="540" height="44" rx="6"/><text x="445" y="115">DaemonRequestRunner</text><text class="caption" x="445" y="132">parse again in the request's environment</text>
-    <rect class="box-added" x="435" y="152" width="540" height="44" rx="6"/><text x="445" y="170">DeviceSessionPool[device]</text><text class="caption" x="445" y="187">cached InputSession; validity check before input</text>
+    <rect class="box-added" x="435" y="152" width="540" height="44" rx="6"/><text x="445" y="170">DeviceSessionPool[device]</text><text class="caption" x="445" y="187">cached InputSession; dtuhidd pid check before input</text>
     <rect class="box-kept" x="435" y="207" width="540" height="44" rx="6"/><text x="445" y="225">performInput / RunCommand.execute</text><text class="caption" x="445" y="242">orientation read fresh, input, barrier, settle</text>
     <path class="arrow" d="M 200 86 L 200 97"/>
     <path class="arrow" d="M 200 141 L 200 152"/>
@@ -314,10 +309,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td><code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code> · <code>DeviceUseCommandLine</code></td><td><span class="tag tag-changed">修改</span></td><td><code>main()</code> 解析后分流：走常驻进程或本进程；子命令加 <code>DaemonCommand</code>；说明里的“每条命令自己连接”改写；版本 0.11.0</td><td>入口</td><td class="numeric">4、7、8</td></tr>
       <tr><td><code>Sources/DeviceUseCommand/Commands/DaemonCommand.swift</code> · <code>DaemonCommand</code>、<code>DaemonStatusCommand</code>、<code>DaemonStopCommand</code>、<code>DaemonServeCommand</code></td><td><span class="tag tag-added">新增</span></td><td><code>daemon status [--json]</code>、<code>daemon stop [--all]</code>、隐藏的 <code>daemon serve [--idle-timeout]</code></td><td>管理与拉起</td><td class="numeric">5、7</td></tr>
       <tr><td><code>Sources/DeviceUse/DeviceUseError.swift</code> · <code>DeviceUseError.Code.resultUnknown</code></td><td><span class="tag tag-changed">修改</span></td><td>新增错误码</td><td>请求写出后常驻进程断开；错误表测试从这里读码</td><td class="numeric">4</td></tr>
-      <tr><td><code>Sources/DeviceUse/Transport/CoreDeviceInputTransport.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>暴露包级的“连接是否失效”（逆向找到信号时）；找不到时不改</td><td>察觉 <code>dtuhidd</code> 退出</td><td class="numeric">6</td></tr>
-      <tr><td><code>Frameworks/CoreDevice.xcframework/…/arm64-apple-macos.swiftinterface</code>、<code>Frameworks/CoreDeviceRequiredSymbols.txt</code></td><td><span class="tag tag-changed">修改</span></td><td>视逆向结果：声明失效状态用到的 CoreDevice 接口</td><td>同上</td><td class="numeric">6</td></tr>
-      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>processIdentifier(ofExecutableNamed:ofDevice:)</code></td><td><span class="tag tag-added">新增</span></td><td>兜底时：读 <code>device info processes</code> 里 <code>dtuhidd</code> 的进程号</td><td>找不到失效信号时的兜底</td><td class="numeric">6</td></tr>
-      <tr><td><code>Sources/DeviceUse/InputSession.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>包级的 <code>inputConnectionIsUsable</code>（或等价物），转给传输层</td><td>会话池问会话还能不能用</td><td class="numeric">6</td></tr>
+      <tr><td><code>Sources/DeviceUse/Devicectl/DevicectlClient.swift</code> · <code>processIdentifier(ofExecutableNamed:ofDevice:)</code>；<code>DevicectlModels.swift</code> · <code>DevicectlProcessList</code></td><td><span class="tag tag-added">新增</span> <span class="tag tag-changed">修改</span></td><td>读 <code>device info processes</code> 里 <code>dtuhidd</code> 的进程号</td><td>CoreDevice 不报告连接失效</td><td class="numeric">6</td></tr>
       <tr><td><code>Tests/DeviceUseCommandTests/Daemon*Tests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、<code>resultUnknown</code>、退回本进程、身份</td><td>不连设备地覆盖常驻进程</td><td class="numeric">2–7</td></tr>
       <tr><td><code>Tests/TestingSupport/Fakes/RecordingDaemonEnvironment.swift</code></td><td><span class="tag tag-added">新增</span></td><td>可注入的会话工厂、时钟、拉起函数</td><td>测试替身</td><td class="numeric">2</td></tr>
       <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code>、两份 <code>plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>常驻进程一节、耗时、错误表 <code>resultUnknown</code>、最低版本 0.11.0；排障加“常驻进程”几条</td><td>skill 与命令行同批</td><td class="numeric">8</td></tr>
@@ -334,7 +326,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <p><strong>整条命令在常驻进程里执行。</strong>常驻进程用同一个 <code>DeviceUseCommandLine</code> 再解析一遍参数（工作目录与标准输入换成请求带来的），在缓存的会话上执行 <code>performInput</code> 或 <code>RunCommand.execute</code>，把标准输出、标准错误逐行传回，最后传回退出码。客户端原样写到自己的标准输出、标准错误，以那个退出码退出。<code>run</code> 的逐步进度因此照旧一步一行地出现。</p>
   <p><strong>一个用户一个常驻进程，按可执行文件区分。</strong>常驻进程的身份是版本号、可执行文件路径与其修改时间的散列：换了一个二进制（agent 自己编的、用户装的、重新编过的）就是另一个常驻进程，各管各的，不互相顶掉；旧的那个空闲 10 分钟后自己退出。文件都在 <code>/tmp/device-use-&lt;uid&gt;/</code>：<code>&lt;身份&gt;.sock</code>、<code>.pid</code>、<code>.lock</code>、<code>.log</code>。</p>
   <p><strong>每台设备一个会话。</strong>常驻进程里每台设备一个 actor，持有一个 <code>InputSession</code>（连接、三种能力、屏幕尺寸），同一台设备的请求排队按到达顺序执行，不同设备可以并行。带 <code>--device</code> 的请求按这个参数复用解析过的设备；不带的每次重新挑设备（“唯一一台连着的”会变）。界面方向每条命令都重读（<code>readsScreenOrientationFreshly</code>），截图的 <code>orientation</code> 也用重读的值。<code>--settle-duration</code> 不同的请求用各自的会话。</p>
-  <p><strong>会话失效就丢掉重建。</strong>发送失败（<code>coreDeviceFailed</code>、<code>deviceNotConnected</code>、建连接时的 <code>devicectlFailed</code>）后丢掉这台设备的会话，下一条请求重建。<code>dtuhidd</code> 退出这类静默失效：先逆向 CoreDevice 找它内部记下的连接失效状态，找到就在每条发输入的请求前看一眼；找不到就在发输入前核对 <code>dtuhidd</code> 的进程号（<code>devicectl device info processes</code>，约 0.43 秒），与上次不同就重建会话，距上次核对不到 30 秒时跳过。拔插数据线后的表现在第 1 步实测后定。</p>
+  <p><strong>会话失效就丢掉重建。</strong>发送失败（<code>coreDeviceFailed</code>、<code>deviceNotConnected</code>、建连接时的 <code>devicectlFailed</code>）后丢掉这台设备的会话，下一条请求重建。<code>dtuhidd</code> 退出这类静默失效，CoreDevice 不告诉调用方（见调研里的逆向），所以发输入的请求先核对 <code>dtuhidd</code> 的进程号（<code>devicectl device info processes</code>，约 0.43 秒）：与会话建立时记下的不同就重建会话；核对本身失败也丢掉会话、重建后再发；距上次核对不到 30 秒时跳过。拔插数据线不用处理：隧道迁到网络上，连接照常（见调研）。</p>
   <p><strong>绝不重复执行。</strong>客户端把请求完整写出之前失败（连不上、拉不起、写一半断开），就退回本进程执行这条命令，并往标准错误写一行 <code>device-use: the background process is unavailable (&lt;原因&gt;); running this command on its own.</code>；请求写出之后常驻进程断开，就报新错误码 <code>resultUnknown</code>（退出码 1），说明输入可能已经发出、先截图再决定，绝不自动重发。客户端断开（被杀、Ctrl-C）时，常驻进程取消这条请求的 <code>Task</code>，<code>InputSession</code> 的失败收尾抬起已按下的手指与按键。</p>
   <p><strong>自动拉起与退出。</strong>找不到能用的常驻进程时，客户端在 <code>.lock</code> 上加 <code>flock</code>，再次确认，仍没有就用 <code>posix_spawn</code>（<code>POSIX_SPAWN_SETSID</code>，标准输入接 <code>/dev/null</code>，输出追加到 <code>.log</code>）执行自己的 <code>daemon serve</code>，最多等 5 秒 socket 出现。常驻进程在最后一条请求结束 10 分钟后退出，执行中的请求不计入空闲；收到 SIGTERM 或 <code>daemon stop</code> 时取消正在执行的请求、等收尾后退出。残留的 socket、pid 文件在拉起前清掉；退出时只删 pid 文件仍指向自己的那些。</p>
   <p><strong>两个管理命令。</strong><code>device-use daemon status</code> 列出本用户正在运行的常驻进程：进程号、版本、可执行文件、运行多久、空闲多久、各设备的会话；<code>--json</code> 给结构化结果。<code>device-use daemon stop</code> 停掉这个可执行文件的常驻进程，<code>--all</code> 停掉全部。<code>daemon serve</code> 是隐藏的子命令，只供拉起用。</p>
@@ -422,7 +414,7 @@ enum CommandEnvironment {
     <div class="details-body">
 <pre><code>actor DeviceSessionPool {
     init(startSession: @escaping @Sendable (_ device: String?, _ configuration: InputSession.Configuration) async throws -&gt; InputSession,
-         inputConnectionCheck: InputConnectionCheck,
+         inputServiceCheck: InputServiceCheck,
          clock: any Clock&lt;Duration&gt;)
 
     /// Runs `body` with this device's session, after the requests before it, starting or restarting the
@@ -435,11 +427,12 @@ enum CommandEnvironment {
     ) async throws -&gt; Result
 }
 
-/// How the pool tells a stale connection before input: CoreDevice's own invalidation state when step 6
-/// finds one, otherwise the process identifier of dtuhidd, read at most every 30 seconds.
-enum InputConnectionCheck: Sendable {
-    case connectionState
-    case inputServiceProcessIdentifier(recheckInterval: Duration)
+/// How the pool tells a stale connection before input: CoreDevice does not report one, so it compares the
+/// process identifier of dtuhidd with the one read when the session started, at most every `recheckInterval`.
+struct InputServiceCheck: Sendable {
+    /// Reads dtuhidd's process identifier on a device; `nil` when it is not running.
+    var processIdentifier: @Sendable (_ coreDeviceIdentifier: String) async throws -&gt; Int32?
+    var recheckInterval: Duration = .seconds(30)
 }</code></pre>
     </div>
   </details>
@@ -477,7 +470,9 @@ Stopped the background process 48211.</code></pre>
       <li><strong>同一条连接闲置后还能送达吗</strong>：<code>device-use run</code> 一个进程里点“搜索” → Home → 等 300 秒 → 点 → Home → 等 600 秒 → 点 → Home。闲置 5 分钟、15 分钟后都点开了搜索，968.6 秒、退出码 0。未建分支（只用现有命令，脚本与截图在 <code>/tmp/spikes/device-use-daemon-connection/</code>）。</li>
       <li><strong>常驻连接下 <code>dtuhidd</code> 开几个会话</strong>：同一时段的设备日志里只有两个 “Began session”（触摸、按键各一），都在进程退出时才结束；泄漏不随命令数增长。触控屏 229 ms 后被接管（<code>dtuhidd</code> 当时已有约 210 次会话），0.5 秒等待盖住了它。</li>
       <li><strong>持有连接时 <code>dtuhidd</code> 退出会怎样</strong>：第二次点按报成功、退出码 0，截图仍是主屏幕，触摸被静默丢弃，设备也没有重新拉起 <code>dtuhidd</code>。Mac 侧客户端日志同时有 “Connection Disconnected … Socket is not connected” 与 “delivering XPC_ERROR_CONNECTION_INVALID”，<code>HIDDigitizer.send</code> 却不抛错。所以常驻进程必须自己察觉服务连接失效。</li>
-      <li><strong>推测（未验证）</strong>：隧道多久关、关了以后持有的能力会不会同样静默失效没有测出来；拔插数据线、设备锁屏、与 Xcode Device Hub 同时使用都没有测。</li>
+      <li><strong>持有连接时拔插数据线</strong>：<code>run</code> 里点“搜索” → Home → 等 300 秒，其间用户拔下测试机的数据线约 13 秒再插回，再点“搜索” → Home。拔线期间 Mac 的 <code>remotepairingd</code> 记下 “Migrating primary connection … due to failure of previous primary”，隧道迁到网络上；设备上两个 <code>dtuhidd</code> 会话没有中断，插回后同一条连接照常点开了搜索。所以拔插数据线不用重连（Mac 与设备在同一网络时）。</li>
+      <li><strong>逆向：CoreDevice 有没有记下连接失效</strong>：读 CoreDevice 689.2 的 swift-section 导出（Mach-O UUID <code>4B7CF0B7-61D7-37B2-9A3A-1FA4170D095B</code>，与本机一致），再导出它实际链接的 <code>/Library/Apple/System/Library/PrivateFrameworks/Mercury.framework</code>。<code>HIDXPCService</code> 只有 <code>_connection</code> 与 <code>_featureIdentifier</code> 两个字段，扩展里只有协议一致性；<code>Mercury.RemoteXPCPeerConnection</code> 只把失效错误交给 <code>setEventHandler(_:)</code> 设的回调，没有状态属性。调用方读不到失效，只能自己核对 <code>dtuhidd</code>。</li>
+      <li><strong>推测（未验证）</strong>：隧道多久关、关了以后持有的能力会不会同样静默失效没有测出来；Mac 与设备不在同一网络时拔线、设备锁屏、与 Xcode Device Hub 同时使用都没有测。</li>
     </ul>
     </div>
   </details>
@@ -524,12 +519,12 @@ Stopped the background process 48211.</code></pre>
 <section id="steps">
   <h2>落地步骤</h2>
   <ol>
-    <li><strong>小实验与逆向：拔插数据线、连接失效信号、取消时的收尾</strong> —— 前期调研、详细设计里的 <code>InputConnectionCheck</code>
+    <li><strong>小实验与逆向：拔插数据线、连接失效信号、取消时的收尾</strong>（已完成） —— 前期调研、详细设计里的 <code>InputServiceCheck</code>
       <ul>
         <li>依赖：无</li>
         <li>行为：无代码；结论写进前期调研</li>
         <li>验收：用户拔插一次测试机的数据线，<code>run</code> 脚本在拔线前后各点一次“搜索” → 记下拔线后 <code>send</code> 是抛错、静默丢还是恢复，<code>RemoteDevice</code> 是否换了实例；逆向 <code>HIDXPCService</code> / <code>Mercury.XPCPeerConnection</code> 找失效状态 → 找到就写出接口与验证命令，找不到写明查过哪里</li>
-        <li>证据：（实现时填）</li>
+        <li>证据：<code>device-use run unplug.script</code> 退出码 0，拔线 13 秒后第二张截图是搜索界面，设备日志里 <code>dtuhidd</code> 两个会话 15:09:57 / 15:10:01 开始、15:15:23 进程退出时才结束；<code>HIDXPCService</code> 只有 <code>_connection</code>、<code>_featureIdentifier</code>（dump UUID 与本机一致），<code>RemoteXPCPeerConnection</code> 只有 <code>setEventHandler(_:)</code>；取消时的收尾见 <code>InputSession.swift:979,1006</code></li>
       </ul>
     </li>
     <li><strong>协议、文件与服务端骨架</strong> —— <code>DaemonFiles</code>、<code>DaemonIdentity</code>、<code>DaemonProtocol</code>、<code>DaemonServer</code>（ping、stop）、测试替身
@@ -564,10 +559,10 @@ Stopped the background process 48211.</code></pre>
         <li>证据：（实现时填）</li>
       </ul>
     </li>
-    <li><strong>连接失效与客户端断开</strong> —— <code>InputConnectionCheck</code> 按第 1 步的结论实现、<code>InputSession</code> 与传输层的包级接口（或 <code>processIdentifier(ofExecutableNamed:ofDevice:)</code>）、客户端断开时取消
+    <li><strong>连接失效与客户端断开</strong> —— <code>InputServiceCheck</code>、<code>DevicectlClient.processIdentifier(ofExecutableNamed:ofDevice:)</code>、客户端断开时取消
       <ul>
         <li>依赖：步骤 1、3</li>
-        <li>行为：<code>aStaleInputConnectionIsReplacedBeforeTheInputIsSent</code>；<code>theInputServiceIsRecheckedAtMostEveryThirtySeconds</code>；<code>aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger</code></li>
+        <li>行为：<code>aChangedInputServiceProcessReplacesTheSessionBeforeTheInputIsSent</code>；<code>theInputServiceIsRecheckedAtMostEveryThirtySeconds</code>；<code>aFailedInputServiceCheckDropsTheSession</code>；<code>requestsThatSendNoInputSkipTheCheck</code>；<code>aClientThatGoesAwayCancelsItsRequestAndLiftsTheFinger</code></li>
         <li>验收：经用户同意，在真机上先 <code>device-use tap</code>（拉起常驻进程），用 <code>devicectl device process signal</code> 结束 <code>dtuhidd</code>，再 <code>device-use tap --text 搜索 --screenshot …</code> → 截图是搜索界面</li>
         <li>证据：（实现时填）</li>
       </ul>
@@ -617,7 +612,7 @@ Stopped the background process 48211.</code></pre>
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>11 条，最近一条：用户批准，开始实现</summary>
+    <summary>12 条，最近一条：第 1 步：失效检查只用 dtuhidd 进程号，拔线不处理</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -634,6 +629,7 @@ Stopped the background process 48211.</code></pre>
           <tr><td class="numeric">2026-12-17</td><td>失效检查的兜底</td><td>用户选定：逆向找不到失效信号时，发输入前核对 <code>dtuhidd</code> 进程号，30 秒内不重复核对</td></tr>
           <tr><td class="numeric">2026-12-17</td><td>拔线实测</td><td>用户同意在第 1 步拔插一次数据线</td></tr>
           <tr><td class="numeric">2026-12-17</td><td>Accepted</td><td>用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据</td></tr>
+          <tr><td class="numeric">2026-12-17</td><td>第 1 步：失效检查只用 <code>dtuhidd</code> 进程号，拔线不处理</td><td>逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑</td></tr>
         </tbody>
       </table>
       </div>
