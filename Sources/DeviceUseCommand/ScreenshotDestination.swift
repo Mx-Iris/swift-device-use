@@ -10,7 +10,7 @@ struct ScreenshotDestination: Equatable {
     var path: String
 
     private var url: URL {
-        URL(filePath: path)
+        CommandEnvironment.resolvedURL(forPath: path)
     }
 
     /// Takes a screenshot through `session`, writes it, or only `region` of it, to ``path`` and reports what
@@ -37,7 +37,7 @@ struct ScreenshotDestination: Equatable {
     /// Copies the PNG a step already saved, described by `record`, to ``path``, replacing a file there, and
     /// reports the copy.
     func copy(of record: ScreenshotRecord) throws -> ScreenshotRecord {
-        let data = try Data(contentsOf: URL(filePath: record.path))
+        let data = try Data(contentsOf: CommandEnvironment.resolvedURL(forPath: record.path))
         try data.write(to: url, options: .atomic)
         var copy = record
         copy.path = path
@@ -56,7 +56,7 @@ extension ScreenshotDestination {
         guard !path.hasSuffix("/") else {
             throw ValidationError("\(path) ends in a slash, which names a folder; give the path of the PNG file to write, such as \(path)screen.png.")
         }
-        let folder = URL(filePath: path).deletingLastPathComponent()
+        let folder = CommandEnvironment.resolvedURL(forPath: path).deletingLastPathComponent()
         var isFolder: ObjCBool = false
         guard fileManager.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder),
               isFolder.boolValue
@@ -64,8 +64,9 @@ extension ScreenshotDestination {
             throw ValidationError("The folder for \(path) does not exist.")
         }
         var pathIsFolder: ObjCBool = false
-        if fileManager.fileExists(atPath: path, isDirectory: &pathIsFolder), pathIsFolder.boolValue {
-            throw ValidationError("\(path) is a folder; give the path of the PNG file to write, such as \(URL(filePath: path).appending(path: "screen.png").path(percentEncoded: false)).")
+        let resolvedPath = CommandEnvironment.resolvedURL(forPath: path).path(percentEncoded: false)
+        if fileManager.fileExists(atPath: resolvedPath, isDirectory: &pathIsFolder), pathIsFolder.boolValue {
+            throw ValidationError("\(path) is a folder; give the path of the PNG file to write, such as \(CommandEnvironment.resolvedURL(forPath: path).appending(path: "screen.png").path(percentEncoded: false)).")
         }
         self.init(path: path)
     }

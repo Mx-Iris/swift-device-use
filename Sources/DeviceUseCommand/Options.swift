@@ -360,13 +360,10 @@ func roundedToHundredthsOfASecond(_ duration: Duration) -> Duration {
     .milliseconds(Int((duration / .milliseconds(10)).rounded()) * 10)
 }
 
-/// Reads all of standard input as UTF-8 text.
+/// Reads all of standard input as UTF-8 text: the request's in the background process, the process's own
+/// otherwise.
 func readStandardInput() throws -> String {
-    let data = FileHandle.standardInput.readDataToEndOfFile()
-    guard let text = String(data: data, encoding: .utf8) else {
-        throw ValidationError("Standard input is not valid UTF-8.")
-    }
-    return text
+    try CommandEnvironment.standardInputText()
 }
 
 /// Reads the arguments of `touch`: keyframes and durations in turn, each keyframe `x,y` for one finger or

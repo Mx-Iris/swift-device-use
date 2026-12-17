@@ -49,16 +49,21 @@ struct ScreenshotCommand: AsyncParsableCommand, InputStep {
     /// tells a caller who got a landscape picture of a portrait screen that coordinates read off it are
     /// converted on their own. For a region, it also says how the region's pixels map to the screen.
     ///
-    /// The orientation costs nothing to report; for about a second after the interface turns it may
-    /// disagree with the screenshot's shape.
+    /// The orientation is the one read when the session started, at no cost, unless the caller's session
+    /// outlives a turn of the interface (``InputStepContext/readsScreenOrientationFreshly``, as in the
+    /// background process), which reads it again (about 0.3 seconds). For about a second after the interface
+    /// turns it may disagree with the screenshot's shape.
     func report(on session: InputSession) async throws -> InputReport {
         let record = try await ScreenshotDestination(path: path).capture(from: session, region: region)
         let notes = [record.regionNote, record.landscapeNote].compactMap { $0 }
+        let orientation = InputStepContext.readsScreenOrientationFreshly
+            ? try await session.screenOrientation
+            : session.screenOrientationAtStart
         return InputReport(
             detail: record.detail,
             note: notes.isEmpty ? nil : notes.joined(separator: " "),
             landscape: record.landscape,
-            orientation: session.screenOrientationAtStart,
+            orientation: orientation,
             region: region.map(PixelRegionRecord.init))
     }
 

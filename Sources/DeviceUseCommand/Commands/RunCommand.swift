@@ -37,7 +37,8 @@ struct RunCommand: AsyncParsableCommand {
     func validate() throws {
         if let screenshotEachFolder {
             var isFolder: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: screenshotEachFolder, isDirectory: &isFolder), isFolder.boolValue else {
+            let folderPath = CommandEnvironment.resolvedURL(forPath: screenshotEachFolder).path(percentEncoded: false)
+            guard FileManager.default.fileExists(atPath: folderPath, isDirectory: &isFolder), isFolder.boolValue else {
                 throw ValidationError("The folder \(screenshotEachFolder) for --screenshot-each does not exist.")
             }
         }
@@ -61,7 +62,7 @@ struct RunCommand: AsyncParsableCommand {
             return try readStandardInput()
         }
         do {
-            return try String(contentsOf: URL(filePath: scriptPath), encoding: .utf8)
+            return try String(contentsOf: CommandEnvironment.resolvedURL(forPath: scriptPath), encoding: .utf8)
         } catch {
             throw ValidationError("Cannot read the script at \(scriptPath): \(error.localizedDescription)")
         }
@@ -94,6 +95,7 @@ struct RunCommand: AsyncParsableCommand {
         do {
             session = try await startSession()
         } catch {
+            CommandEnvironment.recordFailure(error)
             streams.writeFailure(CommandOutput.render(failure: error, json: json), json: json)
             throw ExitCode.failure
         }
@@ -116,6 +118,7 @@ struct RunCommand: AsyncParsableCommand {
                 humanReadable: "Ran \(stepCountText) on \(session.device.name).",
                 json: json))
         } catch {
+            CommandEnvironment.recordFailure(error.underlyingError)
             streams.writeFailure(CommandOutput.render(scriptFailure: error, stepCount: script.steps.count, json: json), json: json)
             throw ExitCode.failure
         }

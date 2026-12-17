@@ -80,11 +80,11 @@
 | `Sources/DeviceUseCommand/Daemon/DaemonSocket.swift` · `DaemonChannel`、`DaemonListener` | 新增 | POSIX Unix socket：监听与接受连接，按行读（`DispatchSource`，可取消的 `nextLine()`、`waitUntilClosed()`），整行写（`SO_NOSIGPIPE`）；关闭时只删仍属于自己的 socket 文件 | 常驻进程与客户端共用的收发 | 2 |
 | `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `DaemonServer`、`DaemonRunHandling`、`DaemonConnection` | 新增 | 每个连接读一个请求、分派、逐个写回事件；请求与“对端断开”谁先结束就取消另一个；`status`、`stop`；进程号文件；空闲计时与退出、SIGTERM（步骤 5）；客户端一侧的单次连接 | 常驻进程本体 | 2、5 |
 | `Sources/DeviceUseCommand/Logging.swift`、`Package.swift` | 新增、修改 | 命令行目标依赖 FrameworkToolbox 的 `FoundationToolbox`，日志与库同一个子系统 | 常驻进程要打日志 | 2 |
-| `Sources/DeviceUseCommand/CommandEnvironment.swift` · `CommandEnvironment` | 新增 | `@TaskLocal` 的工作目录与标准输入；`resolvedURL(forPath:)`、`standardInputText()` | 常驻进程不能为每个请求 `chdir`，路径与标准输入都要按请求解析 | 3 |
+| `Sources/DeviceUseCommand/CommandEnvironment.swift` · `CommandEnvironment`、`CommandFailureRecorder` | 新增 | `@TaskLocal` 的工作目录、标准输入与失败记录；`resolvedURL(forPath:)`、`standardInputText()`、`recordFailure(_:)` | 常驻进程不能为每个请求 `chdir`，路径与标准输入都要按请求解析；命令自己写出失败后，会话池仍要知道错误码 | 3 |
 | `Sources/DeviceUseCommand/ScreenshotDestination.swift`、`Script/ScriptRunner.swift`、`Commands/RunCommand.swift`、`Commands/ApplicationCommands.swift`、`Options.swift` | 修改 | 路径经 `CommandEnvironment.resolvedURL(forPath:)`，标准输入经 `CommandEnvironment.standardInputText()` | 同上；本进程执行时结果不变 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DaemonRequestRunner.swift` · `DaemonRequestRunner` | 新增 | 在请求的环境里解析参数，取设备会话，执行 `performInput` / `RunCommand.execute`，经转发的 `OutputStreams` 写回，换算退出码 | 整条命令在常驻进程里执行 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionPool`、`DeviceSessionSlot` | 新增 | 每台设备一个 actor：缓存 `InputSession`、请求排队、失败后丢弃、失效检查 | 共用连接的核心；同设备串行 | 3、6 |
-| `Sources/DeviceUseCommand/InputStep.swift` · `performInput` | 修改 | 会话来源可由调用方给（已有 `startSession`）；常驻进程里让 `readsScreenOrientationFreshly` 为真 | 缓存的会话不能用开始时的方向 | 3 |
+| `Sources/DeviceUseCommand/InputStep.swift` · `performInput`、`Commands/RunCommand.swift` · `execute` | 修改 | 失败时经 `CommandEnvironment.recordFailure(_:)` 记下错误（`run` 记步骤底层的错误）；会话照旧经 `startSession` 取 | 会话池据此判断连接是否丢了 | 3 |
 | `Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift` | 修改 | `readsScreenOrientationFreshly` 为真时 `--json` 的 `orientation` 重读 | 同上 | 3 |
 | `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起、等 socket、发请求、转写事件、`resultUnknown`、退回本进程 | 命令行这一端 | 4 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` · `DeviceUseCommandLine` | 修改 | `main()` 解析后分流：走常驻进程或本进程；子命令加 `DaemonCommand`；说明里的“每条命令自己连接”改写；版本 0.11.0 | 入口 | 4、7、8 |
@@ -235,18 +235,28 @@ enum CommandEnvironment {
 
 ```swift
 actor DeviceSessionPool {
-    init(startSession: @escaping @Sendable (_ device: String?, _ configuration: InputSession.Configuration) async throws -> InputSession,
-         inputServiceCheck: InputServiceCheck,
-         clock: any Clock<Duration>)
+    /// Finds the device a `--device` argument names (`nil`: the only connected one).
+    typealias DeviceResolution = @Sendable (_ deviceArgument: String?) async throws -> DeviceDescription
+    typealias SessionStart = @Sendable (_ device: DeviceDescription, _ configuration: InputSession.Configuration) async throws -> InputSession
 
-    /// Runs `body` with this device's session, after the requests before it, starting or restarting the
-    /// session as needed. A `DeviceUseError` whose code means the connection is gone drops the session.
-    func withSession<Result: Sendable>(
-        device: String?,
+    /// coreDeviceFailed, deviceNotConnected, inputUnavailable: the session is dropped after them.
+    static let connectionLossCodes: Set<DeviceUseError.Code>
+
+    init(resolveDevice: @escaping DeviceResolution, startSession: @escaping SessionStart)
+    static func live() -> DeviceSessionPool
+
+    /// Runs `body` with a way to get the device's session, which the command calls when it starts, so a
+    /// failure to find the device or to connect is reported like any other. Getting it waits for the
+    /// requests before it on that device; when `body` ends the device is free again, and a session whose
+    /// command recorded one of `connectionLossCodes` is dropped.
+    nonisolated func withSession<Result>(
+        device deviceArgument: String?,
         configuration: InputSession.Configuration,
-        sendsInput: Bool,
-        _ body: @Sendable (InputSession) async throws -> Result
+        failureRecorder: CommandFailureRecorder,
+        _ body: (_ startSession: @escaping @Sendable () async throws -> InputSession) async throws -> Result
     ) async throws -> Result
+
+    func deviceNames() async -> [String]
 }
 
 /// How the pool tells a stale connection before input: CoreDevice does not report one, so it compares the
@@ -304,11 +314,11 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 行为：`theDaemonFolderIsCreatedForItsOwnerOnly`；`theDaemonFolderRefusesASymbolicLinkAndAnotherOwner`；`theIdentityChangesWithTheExecutableOrItsVersion`；`filesAreNamedAfterTheDigest`；`aRequestAndItsEventsRoundTripAsOneJSONObjectPerLine`；`aRunStreamsItsOutputAndEndsWithTheExitCode`；`aRequestFromAnotherExecutableIsRejected`；`statusAnswersWithTheProcessAndItsSessions`；`stopEndsTheServerAndRemovesItsOwnFiles`；`aClientThatGoesAwayCancelsItsRequest`；`stoppingCancelsARunningCommand`
    - 验收：`swift test --filter Daemon` 在临时目录里起真 socket → 全部通过
    - 证据：`queued-build swift test --scratch-path … --filter Daemon` 退出码 0：`Test run with 11 tests in 3 suites passed after 0.024 seconds.`
-3. **在常驻进程里执行整条命令** —— `CommandEnvironment` 与各路径、标准输入调用点、`DaemonRequestRunner`、`DeviceSessionPool`（缓存与排队）、`performInput` 与 `ScreenshotCommand` 的方向
+3. **在常驻进程里执行整条命令**（已完成） —— `CommandEnvironment` 与各路径、标准输入调用点、`DaemonRequestRunner`、`DeviceSessionPool`（缓存与排队）、`performInput` 与 `ScreenshotCommand` 的方向
    - 依赖：步骤 2
    - 行为：`relativePathsResolveAgainstTheRequestsWorkingDirectory`；`standardInputComesFromTheRequest`；`outputLinesArriveInOrderAndTheExitCodeLast`；`runReportsEachStepAsItFinishes`；`twoRequestsForOneDeviceRunOneAfterTheOther`；`requestsForTwoDevicesRunTogether`；`aCachedSessionReadsTheOrientationFresh`；`aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne`
    - 验收：同上，测试用 `InputSession.recording` 与记录的 devicectl → 全部通过，本进程执行的既有测试不变
-   - 证据：（实现时填）
+   - 证据：`queued-build swift test --scratch-path …` 退出码 0：`Test run with 231 tests in 20 suites passed`、`172 tests in 20 suites passed`（含新增的 8 个与第 2 步的 11 个）
 4. **客户端：拉起、转发、退回本进程、结果未知** —— `DaemonClient`、`DeviceUseCommandLine.main()` 分流、`resultUnknown`
    - 依赖：步骤 3
    - 行为：`usageErrorsStayLocalWithExitStatus64`；`theFirstCommandStartsTheDaemonAndTheSecondReusesIt`；`twoClientsStartingAtOnceStartOneDaemon`；`anUnreachableDaemonFallsBackInProcessWithOneLineOnStandardError`；`aConnectionLostAfterTheRequestReportsResultUnknownAndIsNotRetried`；`noDaemonEnvironmentVariableRunsInProcess`；`aDifferentExecutableGetsItsOwnDaemon`
@@ -366,4 +376,5 @@ C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：�
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 3 步：会话以闭包交给命令，失败码经 `CommandEnvironment` 记下 | 找不到设备、连不上这类失败照旧由命令自己写出；命令写出失败后会话池仍要知道错误码。坐标越界这类普通失败不丢会话；不带 `--device` 的请求每次重新挑设备 |
 | 2026-12-17 | 第 2 步：socket 用 POSIX 接口自封装，不用 `NWListener` | 只要整行收发、可取消的等待与 `SO_NOSIGPIPE`，几十行就够，也省掉 Network.framework 对 Unix 端点支持程度的不确定；客户端断开时取消请求在这一步就做了 |

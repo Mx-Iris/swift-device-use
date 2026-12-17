@@ -148,6 +148,7 @@ func performInput(
         let humanReadable = (textRows + [sentences.joined(separator: " ")]).joined(separator: "\n")
         streams.standardOutput(CommandOutput.render(success: result, humanReadable: humanReadable, json: options.json))
     } catch {
+        CommandEnvironment.recordFailure(error)
         streams.writeFailure(CommandOutput.render(failure: error, json: options.json), json: options.json)
         throw ExitCode.failure
     }

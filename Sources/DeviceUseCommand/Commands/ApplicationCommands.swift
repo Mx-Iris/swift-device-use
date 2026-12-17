@@ -20,14 +20,14 @@ struct InstallCommand: AsyncParsableCommand, InputStep {
 
     func validate() throws {
         do {
-            _ = try ApplicationBundle.bundleIdentifier(ofApplicationAt: URL(filePath: path))
+            _ = try ApplicationBundle.bundleIdentifier(ofApplicationAt: CommandEnvironment.resolvedURL(forPath: path))
         } catch let error as DeviceUseError {
             throw ValidationError(error.description)
         }
     }
 
     func perform(on session: InputSession) async throws -> String {
-        let bundleIdentifier = try await session.installApplication(at: URL(filePath: path))
+        let bundleIdentifier = try await session.installApplication(at: CommandEnvironment.resolvedURL(forPath: path))
         return "Installed \(bundleIdentifier)"
     }
 

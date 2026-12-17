@@ -140,6 +140,6 @@ struct ScriptRunner {
         let lineText = String(lineNumber)
         let paddedLineText = String(repeating: "0", count: max(0, digits - lineText.count)) + lineText
         let name = failed ? "line-\(paddedLineText)-failed.png" : "line-\(paddedLineText).png"
-        return URL(filePath: folder).appending(path: name).path(percentEncoded: false)
+        return CommandEnvironment.resolvedURL(forPath: folder, directoryHint: .isDirectory).appending(path: name).path(percentEncoded: false)
     }
 }
