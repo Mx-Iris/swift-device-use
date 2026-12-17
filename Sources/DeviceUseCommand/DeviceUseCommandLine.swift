@@ -17,10 +17,11 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             orientation the device's display reports for the interface; pass --orientation only for a \
             screenshot taken before the interface turned.
 
-            Each command connects to the device on its own, which takes about a second. To send several \
-            steps over one connection, put them in a script for `run`.
+            Commands run in a background process that keeps the connection to each device between \
+            them; see `device-use daemon --help`. To check several steps before sending any and stop at \
+            the first that fails, put them in a script for `run`.
             """,
-        version: "0.10.1",
+        version: "0.11.0",
         subcommands: [
             DevicesCommand.self,
             TapCommand.self,

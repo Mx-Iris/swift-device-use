@@ -370,11 +370,11 @@ C1. **检查点：真机上几百条单独命令不再恶化**（已完成） �
    - 验收：经用户同意，在主屏幕第二页空白处连续单独执行 300 次 `device-use tap 414 1200`，再点 Dock 上的 Safari → Safari 打开；同期设备日志里 `dtuhidd` 的新会话不超过 3 个；单条 `tap` 的耗时比 0.10.1 的 1.34 秒低（记录中位数）
    - 证据：release 版在 iPhone 11（iOS 27.2.1）上 300 条单独的 `tap` 退出码全为 0、标准错误为空，耗时中位数 0.543 秒（最小 0.49、最大 1.45，超过 1 秒的 4 次；前 50 次与后 50 次的中位数都是 0.523）；之后 `tap 318 1660` 截图是 Safari 打开 apple.com.cn；设备日志里同期 `dtuhidd`（pid 784 不变）的 “Began session” 共 2 条
 
-8. **skill、文档与版本** —— skill、troubleshooting、两份 `plugin.json`、使用指南、实现说明、术语表、README、索引；版本 0.11.0
+8. **skill、文档与版本**（已完成） —— skill、troubleshooting、两份 `plugin.json`、使用指南、实现说明、术语表、README、索引；版本 0.11.0
    - 依赖：C1
    - 行为：`skillErrorTableListsEveryErrorCode`（含 `resultUnknown`）；`skillAndReadmeListEverySubcommand`（含 `daemon`）；`everyDocumentNamesTheSameMinimumCommandLineVersion`
    - 验收：`swift test` 全部通过；`claude-isolated plugin validate AgentPlugins/device-use` 与 `… .claude-plugin/marketplace.json --strict` → 都通过
-   - 证据：（实现时填）
+   - 证据：版本断言先改成 0.11.0 看它失败（`Expectation failed: … == "0.11.0"`），升版后全部测试 `261 tests in 25 suites passed`；两条 `claude-isolated plugin validate` 退出码 0、`✔ Validation passed`（只有以前就有的缺图标提醒）
 
 ## 实测结果
 

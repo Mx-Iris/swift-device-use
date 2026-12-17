@@ -1,7 +1,7 @@
 # device-use 与 DeviceUse 的使用
 
 > 给有线连接的 iPhone / iPad 发触摸、键盘与硬件按键输入：命令行 `device-use` 与库 `DeviceUse`。
-> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)、[真机走查反馈：等画面静止、截图截一块、脚本逐步截图](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)。
+> 所在 target：`DeviceUse`、`DeviceUseCommand`。配套提案：[经 CoreDevice 远程 HID 控制真机输入的库与命令行](../Evolutions/0001-physical-device-input.md)、[`device-input run`：一次连接连续执行多步输入](../Evolutions/0003-run-script.md)、[device-input 补齐截图、转方向、更多手势与 App 控制](../Evolutions/0004-self-contained-device-control.md)、[横屏截图上读的坐标由 device-use 自己换算](../Evolutions/0006-landscape-coordinates.md)、[发完输入顺手截图](../Evolutions/0007-screenshot-after-input.md)、[打开 URL 与卸载 App](../Evolutions/0008-open-url-and-uninstall.md)、[截图找字](../Evolutions/0009-screen-text-recognition.md)、[自动判断界面方向](../Evolutions/0010-automatic-orientation.md)、[真机走查反馈：等画面静止、截图截一块、脚本逐步截图](../Evolutions/0011-stable-screen-regions-and-step-screenshots.md)、[各条命令共用每台设备一条连接的常驻进程](../Evolutions/draft-shared-connection-daemon.md)。
 
 面向调用方，包括驱动设备的 agent。内部怎么实现的见[实现说明](../Internal/CoreDeviceBinding.md)。
 
@@ -81,7 +81,7 @@ try screenshot.pngRepresentation.write(to: URL(filePath: "/tmp/screen.png"))
 ```
 
 **路径必填，所在文件夹必须已经存在。**
-已有的文件会被覆盖；文件夹不存在，或路径为空、本身是文件夹、以 `/` 结尾，都是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（加上建会话约 1 秒）。
+已有的文件会被覆盖；文件夹不存在，或路径为空、本身是文件夹、以 `/` 结尾，都是用法错误（退出码 64），在连接设备之前就报出，脚本里也一样。截图不发任何输入，经 `devicectl device capture screenshot` 完成，在 iPhone 11 上约 0.8 秒（命令自己建会话时再加约 1 秒，见下文“常驻进程”）。
 
 **截图的像素就是默认坐标。**
 竖屏下，PNG 里的点 (x, y) 直接交给 `tap x y`。
@@ -212,7 +212,7 @@ let lines = try await session.screenshot().recognizedText()   // [RecognizedText
 主屏幕图标下面的名字只是标签，不是可点的控件：`tap --text 设置` 点中了“设置”二字，设置却没有打开。主屏幕上用 `launch <bundle-id>` 打开 App，或用 `find-text` 读出名字的位置后点它上方的图标。App 里的按钮、列表行、标签页、链接上的文字都能点。
 
 **通常半秒一次，但识别模型冷启动时要半分钟左右。**
-iPhone 11（828 × 1792）的一张截图识别约 0.5 秒，加上截图约 0.8 秒；单条命令再加建会话约 1 秒。系统要重新加载识别模型时，一次识别要 27–30 秒（实验里最长约一分钟）：不只是开机后的第一次，**闲置一阵之后也会再来一次**。命令并没有卡死，给足时间等它结束。`wait-for-text` 的“至少读一次”保证超时不会被冷启动吃掉，但这一条命令会突然变慢。
+iPhone 11（828 × 1792）的一张截图识别约 0.5 秒，加上截图约 0.8 秒；命令自己建会话时再加约 1 秒。系统要重新加载识别模型时，一次识别要 27–30 秒（实验里最长约一分钟）：不只是开机后的第一次，**闲置一阵之后也会再来一次**。命令并没有卡死，给足时间等它结束。`wait-for-text` 的“至少读一次”保证超时不会被冷启动吃掉，但这一条命令会突然变慢。
 
 **截图短边小于 1000 像素时先放大 2 倍再识别。**
 @2x 机型（iPhone 11 这类）的截图上，Vision 会认错或不太确定一些短的中文标签，放大后都认对了；位置照样按原图像素给出，调用方看不出区别。@3x 机型还没有实测过是否也需要放大。
@@ -348,7 +348,7 @@ try await session.touch(through: [
 ```
 
 **双击是两次各按住 50 ms 的触摸，两次按下相隔 150 ms。**
-时间与 Xcode 的设备交互相同。用两条 `tap` 代替不可靠：分成两条命令时各要约 1 秒建连接，写进 `run` 时两步之间隔着 barrier 和稳定时间。
+时间与 Xcode 的设备交互相同。用两条 `tap` 代替不可靠：分成两条命令时两次点按之间隔着一整条命令（常驻进程里约 0.5 秒，自己建会话时约 1.5 秒），写进 `run` 时两步之间隔着 barrier 和稳定时间。
 
 **`drag` 先按住不动，再不抬手地移到终点。**
 按住期间（`--hold`，默认 0.5 秒）手指不动，让 App 先把它识别为长按、拿起列表行或图标；按住结束时在起点报告一次位置，然后在 `--duration`（默认 1 秒）内逐帧移到终点再抬起。默认值与 Xcode 相同。只想滚动就用 `swipe`，它一落下就开始移动。
@@ -358,7 +358,7 @@ try await session.touch(through: [
 
 ## 一次连接执行多步：`run`
 
-每条命令单独建会话，约 1 秒花在连接上。事先知道的固定几步（点输入框 → 打字 → 回车 → 等跳转 → 翻页）写成一份[输入脚本](../Glossary.md)交给 `device-use run`，整份脚本只连一次：
+事先知道的固定几步（点输入框 → 打字 → 回车 → 等跳转 → 翻页）写成一份[输入脚本](../Glossary.md)交给 `device-use run`：整份脚本先检查再发送，在一个会话上连着执行，哪一步失败就停在哪一步。单独执行的命令经常驻进程也共用连接（见“常驻进程”），`run` 省下的是每步一次经 shell 的往返：
 
 ```sh
 device-use run --device "Lab iPhone" <<'EOF'
@@ -442,6 +442,35 @@ EOF
 **只在某个界面上才对的坐标点击，前面加一行检查。**
 坐标点在哪里就点哪里，界面变了也照点，脚本还会接着走。在这类点击前加一行 `wait-for-text "<能证明界面没变的字>" --timeout 0`（截图上看到的标题或标签）：它只读一次屏幕，字不在就以 `textNotFound` 停下脚本。能用 `tap --text` 的地方本身就有这个效果。
 
+## 常驻进程
+
+0.11.0 起，除 `devices`、`daemon` 以外的命令都交给一个[常驻进程](../Glossary.md)执行：第一条这样的命令把它拉起来，它为每台设备保持一条连接，后面的命令不再各自建会话。
+
+**为什么**：建会话约 1 秒（查设备列表、读屏幕尺寸、连 CoreDevice），每种输入第一次用时还要先等 0.5 秒；设备上的 `dtuhidd` 又每个会话漏一条连接，命令一多触控就失效（见下文“触控报成功却没反应”）。共用连接后，单条 `tap` 的耗时中位数从 1.34 秒降到 0.54 秒，300 条单独的命令只开了 2 个会话（2026-12-17，iPhone 11，iOS 27.2.1）。
+
+**调用方看到的**：
+
+- 输出、退出码和写出的文件与命令自己执行时一样。相对路径按执行命令的 shell 的当前目录解析；`--stdin` 与 `run -` 读的是这条命令的标准输入，客户端读完后一并发过去。
+- 第一条命令约 2 秒（拉起、连接、第一种输入前的 0.5 秒）。之后不读屏幕的命令约 0.25 秒（`button home` 实测 0.26 秒）；坐标命令不写 `--orientation` 时每次读一次界面方向（约 0.3 秒；会话跨命令保留，建立时读到的方向可能已经过时），所以 `tap` 约 0.5 秒。发输入的命令最多每 30 秒多花约 0.4 秒核对 `dtuhidd`。
+- 同一台设备上的命令按到达顺序一条一条执行，不同设备上的可以同时执行。
+- 拉不起来或连不上时，命令在自己的进程里照旧执行，并在标准错误上写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`。环境变量 `DEVICE_USE_NO_DAEMON` 设为非空且不是 `0` 时，每条命令都自己执行。
+- 常驻进程在执行中途退出（崩溃、被 `daemon stop` 或 `kill`）时，命令报 `resultUnknown`、退出码 1：不知道输入有没有送到，先截图再决定，不要盲目重发。命令自己执行时不会有这个错误。
+
+**生命周期**：
+
+- 每个 `device-use` 可执行文件（按版本、解析符号链接后的路径与修改时间区分）各有一个。重新编译或安装后，下一条命令拉起新的，旧的空闲 10 分钟后自己退出。
+- 最后一条命令结束 10 分钟后退出；正在执行的命令和打开着的连接都算活动。
+- 连接失效时退出：命令因丢连接失败（`coreDeviceFailed`、`deviceNotConnected`、`inputUnavailable`）时，照常答完这一条再退出；发输入之前发现 `dtuhidd` 的进程号变了（最多每 30 秒核对一次），这一条拒收、由客户端自己执行，常驻进程退出。之后同一台设备的请求也拒收，下一条命令拉起新的常驻进程。CoreDevice 把每种能力的连接缓存到进程结束，失效的连接在进程里换不掉，见实现说明。
+- 拔插数据线不用处理：隧道迁到网络上，连接照常可用（实测拔线 13 秒）。
+- 文件放在 `/tmp/device-use-<uid>/`（权限 0700）：`<摘要>.sock`、`.pid`、`.lock`、`.log`。这个目录是符号链接或属于别的用户时拒绝使用，命令自己执行。
+
+**管理命令**：
+
+- `device-use daemon status [--json]` 列出本用户正在运行的常驻进程，每个一行：进程号、版本、可执行文件、运行多久、空闲多久或正在执行几条命令、持有连接的设备。没有时输出 `No background process is running.`。`--json` 给 `processes` 数组，日期是 ISO 8601。
+- `device-use daemon stop [--all] [--json]` 停掉这个可执行文件的常驻进程（`--all`：全部），正在执行的命令被取消，3 秒后仍在应答的再发 SIGTERM。输出 `Stopped the background process <pid>.`，没有时同样是 `No background process is running.`。
+
+自己结束过 `dtuhidd` 或重启过设备，下一条命令之前先 `device-use daemon stop`：常驻进程要到下一次核对（最多 30 秒后）才发现，在那之前发的触摸会被丢掉、不报错。
+
 ## 深入
 
 - `InputSession.Configuration`：`settleDuration`（送达后的等待）、`frameInterval`（移动中的手指多久报一次位置，默认 16 ms）。
@@ -449,11 +478,11 @@ EOF
 - 双指手势：捏合时两指在过中心的水平线上；旋转时两指在中心两侧、按正角度在屏幕上顺时针转。中心离屏幕边缘太近会抛 `locationOutOfBounds`。
 - 硬件按键：`home`、`lock`、`siri`、`play-pause`、`volume-up`、`volume-down`，其他按键用 `HardwareButton(consumerUsage:)` 传 HID Consumer 页用法码。
 - 键盘：`KeyboardKey` 的具名键照 `XCUIKeyboardKey` 命名；`KeyModifierFlags` 有 `command`、`shift`、`option`、`control`（没有 Caps Lock，它是切换键）。
-- 耗时：每条命令约 1 秒花在建立会话（解析设备、读屏幕尺寸、连接）上；会话里第一次用到触摸、键盘、硬件按键中的每一种时，再先等 0.5 秒（下一条），所以单条发输入的命令约 1.5 秒，只截图、找字的命令不付这 0.5 秒。`run` 与库里复用同一个 `InputSession` 时，每种输入只等一次，之后每步只有动作本身加 100 ms 稳定时间。
+- 耗时：建立会话（解析设备、读屏幕尺寸、连接）约 1 秒；会话里第一次用到触摸、键盘、硬件按键中的每一种时，再先等 0.5 秒（下一条）。常驻进程里的会话跨命令保留，这些只在第一条命令付一次，之后的耗时见“常驻进程”；命令自己执行时每条都付，单条发输入的命令约 1.5 秒。`run` 与库里复用同一个 `InputSession` 时，每种输入只等一次，之后每步只有动作本身加 100 ms 稳定时间。
 - 每种输入第一次用时先等 0.5 秒：设备上的远程 HID 服务 `dtuhidd` 每建一个能力连接就新建一组虚拟 HID 服务，要等系统接管后才把事件送出去，连接先断就丢掉排队的事件、不报错；接管还会随着连接次数变慢（见下文“触控报成功却没反应”）。0.10.0 只在第二种、第三种输入时等，第一种不等。调用方不用做任何事。
 - `--json`：成功 `{"ok": true, "data": {...}}`，失败 `{"ok": false, "error": {"code": "...", "message": "..."}}`，`code` 与 `DeviceUseError.Code` 同名。用法错误不论有没有 `--json` 都是标准错误上的一段文字，退出码 64。
 - 第一个词不是子命令时（拼错了，或 PATH 上是缺这个子命令的旧版），报 `Unknown subcommand '<词>'; the subcommands are …`，退出码 64。没有这条检查时 ArgumentParser 只报后面第一个不认识的选项（`Unknown option '--device'`），容易误以为是参数写错了。`device-use --version` 看装的是哪一版。
-- 读界面方向的耗时：每次 `devicectl device info displays` 约 0.3 秒。单条坐标命令用会话建立时读到的值，不多花；`run` 里每个自动方向的坐标步骤、`tap --text` 与 `find-text`（不写方向时）各读一次，转屏中重试时再加 1 秒等待和一次截图、一次读取；`paste --allow-prompt` 只在看到确认框、要点“允许”时读一次（竖的截图也读，这样 iPad 倒置也能点对），没有确认框时不读。
+- 读界面方向的耗时：每次 `devicectl device info displays` 约 0.3 秒。单条坐标命令在常驻进程里每次读一次（会话跨命令保留，建立时的值可能已经过时），自己执行时用会话建立时读到的值、不多花；`run` 里每个自动方向的坐标步骤、`tap --text` 与 `find-text`（不写方向时）各读一次，转屏中重试时再加 1 秒等待和一次截图、一次读取；`paste --allow-prompt` 只在看到确认框、要点“允许”时读一次（竖的截图也读，这样 iPad 倒置也能点对），没有确认框时不读。
 - 截图找字的耗时：每读一次屏约 0.5 秒识别加约 0.8 秒截图，冷启动时 27–30 秒，见上文“截图找字”。`paste --allow-prompt` 多读一次屏，带 `--restore-pasteboard` 时没看到确认框还要隔 0.5 秒再读一次；`--restore-pasteboard` 另调两次 `devicectl`（存档与写回）。
 - 耗时：`install`、`launch`、`open-url` 各调一次 `devicectl`；`terminate` 调两次查询（App 列表约 0.7 秒、进程列表约 0.4 秒）再逐个结束进程；`uninstall` 先查一次 App 列表再卸载。
 
@@ -463,7 +492,7 @@ EOF
 
 **原因**：设备上的远程 HID 服务 `dtuhidd` 每建一次会话，就向系统的事件服务 `backboardd` 开一条管理连接，会话结束时不关（设备日志里重启后新增 113 条、移除 0 条）。`backboardd` 每加一个服务都要通知所有这些连接，所以新会话的虚拟触控屏被接管得越来越慢：`dtuhidd` 刚启动时约 36 ms，约 110 次会话后约 152 ms，每多一条约 1 ms。接管之前发的事件在 `dtuhidd` 里排队，会话先结束就被丢弃。单条点按命令的会话约 145 ms，延迟一超过它，每次点按都丢。每次会话按固定顺序建五个服务（按键、`avpCustom`、键盘、触控屏、手势），触控屏排第四，所以触摸先失效、键盘随后、按键最晚。
 
-**device-use 的做法**：0.10.1 起，每种输入第一次用时先等 0.5 秒再发，延迟在约 450 次会话之内不影响送达和手势的节奏；超过之后事件仍会排队，等接管后一次送出，手势会走样，再往后又会丢。泄漏本身改不了，命令越多越慢；让所有命令共用一条连接的常驻进程另写提案。
+**device-use 的做法**：0.10.1 起，每种输入第一次用时先等 0.5 秒再发，延迟在约 450 次会话之内不影响送达和手势的节奏；超过之后事件仍会排队，等接管后一次送出，手势会走样，再往后又会丢。泄漏本身改不了，会话越多越慢。0.11.0 起各条命令经[常驻进程](#常驻进程)共用每台设备一条连接，整个工作过程只开两三个会话（300 条单独的 `tap` 开了 2 个），泄漏不再随命令数累积；命令自己执行（`DEVICE_USE_NO_DAEMON=1`）和库里每次新建 `InputSession` 时仍各开一个。
 
 **恢复**：不用重启设备。结束 `dtuhidd`，设备在下一次连接时自动重新拉起它，泄漏随之清零（2026-12-17 实测：结束后第一次点按就打开了 Safari）。它也会结束 Xcode Device Hub 与这台设备的会话：
 
@@ -473,12 +502,13 @@ devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Version
 "$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
 ```
 
-重启设备同样有效。
+之后先执行 `device-use daemon stop`：常驻进程的连接随旧的 `dtuhidd` 一起失效，它最多 30 秒才核对一次。重启设备同样有效，之后同样先 `daemon stop`。
 
 ## 已知限制
 
 - 只支持真机，模拟器不在范围内（模拟器继续用 sim-use）。
-- 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。
+- 只验证了有线连接；经 Wi‑Fi 连接的设备没有测过。常驻进程里拔线 13 秒后连接迁到网络上照常可用，更久的断开没测过。
+- 常驻进程最多每 30 秒核对一次 `dtuhidd`：两次核对之间 `dtuhidd` 重启（被结束、设备重启）后发的触摸会被丢掉、不报错。
 - 命令行按显示器报告的界面方向换算坐标；坐标来自界面转向之前的旧截图时，要调用方自己写那张图的方向，写错不报错。库的 `ScreenLocation` 不自动判断。`portrait-upside-down` 的换算与 `rot180` 的对应都没有在 iPad 上核实。
 - 转屏后约 1 秒内，截图可能还没跟上显示器的方向：`tap --text`、`find-text`、`paste --allow-prompt` 会等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`；坐标命令不截图、不对照，界面刚转完就用旧截图上的坐标会按新方向换算。
 - `install` 还没有在真机上装过 App 来核实；`uninstall` 也还没有在真机上卸载过 App，删除这一步是按 `devicectl` 的帮助写的（没装时报 `applicationNotFound` 已在真机上核实）；对已在运行的 App 再 `launch`（不带 `--terminate-existing`）的表现也没核实，是按 `devicectl` 的帮助写的。

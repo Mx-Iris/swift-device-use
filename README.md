@@ -32,7 +32,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.10.1 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.11.0 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -82,9 +82,15 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 - **`--screenshot <path>` looks at the result in the same command.** After the input was delivered, the command waits `--screenshot-delay` seconds (0.5 by default; raise it for screens that load) and saves a full-resolution screenshot under the rules of `screenshot <path>`: the folder must exist, checked before connecting, and an existing file is replaced. If only the screenshot fails, the command exits with status 1 and says the input was delivered (`"inputDelivered": true` with `--json`), so do not send it again. `run` script lines take the option too.
 - With `--json`, output is `{"ok": true, "data": {...}}` or `{"ok": false, "error": {"code": "...", "message": "..."}}`. Exit status is 0 on success, 64 for usage errors and 1 for every other failure.
 
+### The background process
+
+Every command but `devices` and `daemon` runs in a background process that the first of them starts, and that keeps one connection to each device open between commands. Connecting takes about a second and the device's remote input service keeps a little state from every connection it served, so sharing one keeps commands fast (a `tap` takes about half a second) and the device from slowing down over a long session. The process exits ten minutes after its last command, and when a device connection goes bad; the next command starts a new one. Each `device-use` executable has its own, so a rebuilt binary does not talk to an old process.
+
+Output, exit status, relative paths and standard input are the same as when a command runs on its own. When no background process can be used, the command runs in its own process and says so on standard error; `DEVICE_USE_NO_DAEMON=1` makes every command do that. `device-use daemon status` lists the running ones and `device-use daemon stop` stops this executable's one (`--all`: every one). If a background process ends in the middle of a command, the command fails with `resultUnknown`: whether its input arrived is not known.
+
 ### Several steps over one connection
 
-Each command connects to the device on its own, which takes about a second, and waits half a second before the first input of each kind (touch, keys, hardware buttons) while the device sets up its input service. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait-for-text` waits for a screen to show up; `wait <seconds>` pauses for a fixed time.
+`run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection, back to back. `wait-for-text` waits for a screen to show up; `wait <seconds>` pauses for a fixed time.
 
 ```sh
 device-use run --device "My iPhone" <<'EOF'

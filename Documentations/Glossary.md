@@ -6,6 +6,12 @@
 
 ## 术语
 
+### background process（常驻进程）
+
+`device-use` 的第一条要连设备的命令拉起的后台进程（`device-use daemon serve`）。每个可执行文件一个，为每台设备保持一条连接，之后的命令把整条命令行交给它执行；空闲 10 分钟或连接失效时退出，下一条命令再拉起。`device-use daemon status`、`daemon stop` 管理它，`DEVICE_USE_NO_DAEMON=1` 不用它。
+
+- **主要出现在**：`Sources/DeviceUseCommand/Daemon/`、`Sources/DeviceUseCommand/CommandRouting.swift`、`Documentations/Guides/CommandLineUsage.md`
+
 ### barrier
 
 发给设备的一个“先处理完之前所有事件”的请求，对应 CoreDevice 各 HID 协议的 `sendBarrier()`。本库每个动作都以 barrier 加 `settleDuration` 等待结束，保证调用返回时事件已送达。

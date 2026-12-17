@@ -8,7 +8,7 @@ The tool is not installed under this name. Up to 0.3.0 it was called `device-inp
 
 ## A subcommand or option from the skill is rejected
 
-`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.10.1 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.9.0 build answers `wait-for-stable-screen` with `Unknown subcommand 'wait-for-stable-screen'`, and rejects `screenshot --region` and `run --screenshot-each` or `--screenshot-on-failure`, because they arrived in 0.10.0. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
+`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.11.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.10.x build answers `daemon status` with `Unknown subcommand 'daemon'`, because the background process arrived in 0.11.0. A 0.9.0 build answers `wait-for-stable-screen` with `Unknown subcommand 'wait-for-stable-screen'`, and rejects `screenshot --region` and `run --screenshot-each` or `--screenshot-on-failure`, because they arrived in 0.10.0. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
 
 ## The skill describes an older version than `device-use --version` prints
 
@@ -57,7 +57,7 @@ Hardware buttons (`button home`) and screenshots still work, and unplugging the 
 
 The device's remote input service, `dtuhidd`, keeps one connection to the system's event server from every session and never closes it. Each new session's virtual touch screen is then taken over more slowly: on an iPhone 11 with iOS 27.2.1, 36 ms after a restart and 152 ms after about 110 sessions, and a tap command stays connected about 145 ms. Touches sent before the takeover wait in a queue, and when the command disconnects first they are dropped without an error. The touch screen is set up after the keyboard and the buttons, so touch fails first, keys later.
 
-Builds since 0.10.1 wait half a second before the first input of each kind, which holds until several hundred sessions since `dtuhidd` started; a 0.10.0 build failed after about a hundred. To clear it, with the user's agreement (it also ends a Device Hub session with that device), restart `dtuhidd`; the device starts it again on the next connection:
+Since 0.11.0 commands run in a background process that keeps one connection per device, so a whole working session opens only a couple of sessions on the device (300 separate taps opened two). Before that every command opened its own: 0.10.1 waits half a second before the first input of each kind, which holds until several hundred sessions since `dtuhidd` started, and a 0.10.0 build failed after about a hundred. Commands run with `DEVICE_USE_NO_DAEMON=1` still open one each. To clear it, with the user's agreement (it also ends a Device Hub session with that device), restart `dtuhidd`; the device starts it again on the next connection:
 
 ```bash
 devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl
@@ -65,7 +65,24 @@ devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Version
 "$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
 ```
 
-Restarting the device clears it too. A `run` script pays the half second once per kind of input, so long scripts slow it down the least.
+Then run `device-use daemon stop`, so the next command connects anew (see the next section). Restarting the device clears it too.
+
+## Touches report success but change nothing right after `dtuhidd` or the device restarted
+
+The background process's connection went with the old `dtuhidd`: CoreDevice keeps sending into it without an error, and a new session in the same process gets the same connection back. Before a command that sends input, the background process compares `dtuhidd`'s process identifier with the one it connected to, at most every 30 seconds; when it changed, it runs that command on its own (with the notice in the next section) and exits, and the next command starts a new background process. Input sent between the restart and that check is dropped. After restarting `dtuhidd` or the device, run `device-use daemon stop` before the next command.
+
+## A command prints `device-use: the background process is unavailable (…); running this command on its own.`
+
+The command ran in its own process instead, with the same result, only about a second slower. The reason in brackets says why:
+
+- `The remote input service on <device> restarted (dtuhidd <old> → <new>); …` or `The connection to <device> was lost; …`: the background process found its connection to that device stale and exits; the next command starts a new one. Nothing to do.
+- `The background process is stopping.`: it was exiting (ten minutes idle, or `daemon stop`) as the command came; the next command starts a new one.
+- `The background process did not start within …; its log is /tmp/device-use-<uid>/<digest>.log.`: read that log. If every command says this, tell the user; `DEVICE_USE_NO_DAEMON=1` runs every command on its own meanwhile.
+- `/tmp/device-use-<uid> is not a folder …` or `… belongs to user …`: something else owns the folder where background processes keep their sockets. Tell the user; do not delete it yourself.
+
+## A command fails with `resultUnknown`
+
+The background process ended while running the command (it crashed, or someone ran `daemon stop` or killed it), so whether the input reached the device is not known. Take a screenshot and decide from it; do not resend the input blindly. `device-use daemon status` shows whether a background process runs now; the next command starts one when none does.
 
 ## Typed letters turned into Chinese or Japanese candidates
 
@@ -98,7 +115,13 @@ Messages such as "The tunnel connection failed while the system tried to connect
 
 ## Every command takes a second or more
 
-Each command starts a new session: it lists devices, reads the screen size and opens the CoreDevice connection, about a second. Before the first input of each kind (touch, keys, hardware buttons) it waits half a second more while the device sets up its input service; see “Taps, swipes and drags report success but change nothing”. The input itself takes milliseconds plus the gesture's duration. For a sequence of steps whose outcome you already know, put them in one script for `device-use run`, which connects once; the Swift library can also reuse one session.
+Normally only the first command after the background process starts takes that long (about two seconds); later ones take about a quarter of a second plus what they do, half a second for a `tap`. When every command is slow:
+
+- It runs in its own process: `DEVICE_USE_NO_DAEMON` is set, or each command prints `the background process is unavailable` (see that section). Such a command lists devices, reads the screen size and opens the CoreDevice connection, about a second, and waits half a second more before the first input of each kind (touch, keys, hardware buttons) while the device sets up its input service.
+- Each command is a different `device-use` executable or build, so each starts its own background process: check `device-use daemon status`.
+- It reads the screen: a reading of text takes about half a second, and sometimes half a minute (see “A text command took half a minute”).
+
+The input itself takes milliseconds plus the gesture's duration. For a sequence of steps whose outcome you already know, a script for `device-use run` also saves the round trip through the shell between steps; the Swift library can reuse one session.
 
 ## A binary built from the package fails at launch with a dyld "Symbol not found" error
 

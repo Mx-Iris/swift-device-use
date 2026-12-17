@@ -120,6 +120,24 @@ ArgumentParser 默认把以 `-` 开头的词当选项，`rotate --radians -0.5` 
 **逐步截图复用那一行自己的截图。**
 `ScriptRunner` 在每步之后存 `line-<N>.png`：那一行自己存了整张截图（`--screenshot`，或经 `performAsScriptLine(on:)` 交回的 `screenshot`、`find-text --screenshot`、`wait-for-stable-screen --screenshot` 存的图）就复制那个文件，否则发输入的步骤（`screenshotAfterInput` 不为 `nil` 的那些）等 0.5 秒再截，只读屏幕的步骤立刻截。逐步截图失败包成 `ScreenshotAfterInputFailure`，沿用“这一步已经做了、不要重发”的说法；`inputWasSent` 只对发输入的步骤为真，只读屏幕的步骤不报 `inputDelivered`。失败截图在 `run(_:)` 捕获到步骤错误之后立刻截，失败了只记下原因、附进说明，不改原错误码；会话没建起来时根本走不到这里，所以连接失败不截图。
 
+**命令交给常驻进程执行，整条命令行转过去。**
+客户端在自己的进程里解析参数（用法错误照旧在本地报出，不拉起常驻进程），再把参数、当前目录与要读的标准输入经 Unix socket 发过去，一行一个 JSON；常驻进程按同一个根命令重新解析（相对路径按客户端的目录检查），在设备的会话上执行，把输出逐行、最后是退出码传回。只转发输入事件也能避开泄漏，但每条命令仍要约 0.5 秒查设备和屏幕，所以转整条命令。走常驻进程的是 `run` 与所有 `InputStep`；`devices`、`daemon`、帮助与版本留在本地。`DEVICE_USE_NO_DAEMON` 非空且不是 `0` 时全部留在本地。
+
+**连接失效就换进程，不在进程里重建会话。**
+CoreDevice 的 `RemoteDevice` 把每种能力的实现缓存到进程结束：`dtuhidd` 重启后，在同一进程里新建 `InputSession`，Mac 侧日志是 “Returning cached implementation (CoreDevice.IndigoHIDDigitizer)”，拿回的还是那条死连接，触摸照样被丢（2026-12-17 真机验收）。所以 `DeviceSessionPool` 发现失效只把那台设备标成失效，`DaemonRunResult` 告诉服务端答完（`finishedNeedingRestart`）或拒收（`declinedNeedingRestart`，客户端自己执行）之后退出，下一条命令拉起新进程。这与 sim-use 处理失效模拟器的办法相同。
+
+**`dtuhidd` 退出要自己发现：发输入前核对它的进程号。**
+`dtuhidd` 退出后，持有的连接照样接受事件、不报错（逆向：`HIDXPCService` 只有 `_connection` 和 `_featureIdentifier`，`Mercury.RemoteXPCPeerConnection` 的错误只经 `setEventHandler` 报出，CoreDevice 没有转给调用方）。所以会话建立时经 `devicectl device info processes` 记下 `dtuhidd` 的进程号（约 0.43 秒），之后发输入的请求距上次核对满 30 秒就再读一次，变了或读不出都按失效处理。只读屏幕的命令不核对。拔插数据线不算失效：隧道迁到网络上，连接照常可用。
+
+**每个可执行文件一个常驻进程，文件放 `/tmp/device-use-<uid>/`。**
+身份是版本、解析符号链接后的路径、修改时间三者的 SHA-256 前 16 位，重新编译后自然换新进程，旧的空闲 10 分钟后退出；请求里带着身份，对不上就拒收。目录不放 `$TMPDIR`：路径太长会超过 Unix socket 地址的 104 字节。目录权限 0700，是符号链接或属于别的用户就拒绝使用。
+
+**拉起用 `posix_spawn`，加锁防并发拉起。**
+连不上时在 `<摘要>.lock` 上非阻塞地反复试 `flock`，拿到后再连一次，仍连不上才清掉残留的 socket 与 pid 文件、拉起自己的 `daemon serve`，每 50 ms 试连一次，最多 5 秒。`POSIX_SPAWN_SETSID` 让它脱离终端；`POSIX_SPAWN_SETSIGDEF` 与 `SETSIGMASK` 把信号恢复成默认，否则从忽略 SIGTERM 的环境（agent 的 shell）拉起的进程连 `daemon stop` 之后的 SIGTERM 都收不到。
+
+**空闲计时把打开着的连接也算作活动。**
+只看正在执行的请求时，客户端恰在到期那一刻连上，请求会落进正在退出的进程，报 `resultUnknown`。空闲或换进程退出时，已打开的连接照常作答（新请求一律拒收、客户端自己执行），最多等 5 秒；`daemon stop` 与 SIGTERM 才取消正在执行的命令。时间源可注入，测试手动推进时间，不依赖真实的十分钟。
+
 **日志不记屏幕上的文字与粘贴的内容。**
 识别与找字的日志只记行数、截图尺寸、耗时与位置，粘贴只记字符数与确认框、恢复的结果，不写识别出的文字和要粘贴的文字：屏幕与剪贴板上可能有用户的私人内容。
 
@@ -151,7 +169,10 @@ Sources/DeviceUseCommand/                # device-use 命令行
 ├── CommandOutput.swift                  # --json 信封、ScriptResult、OutputStreams
 ├── Options.swift                        # --device / --json / --space / --orientation / --language 等共用选项，TargetArguments（<x> <y> 或 --text）
 ├── Commands/                            # 各子命令；TextCommands 是 find-text 与 wait-for-text；WaitForStableScreenCommand 等画面静止；RunCommand 读脚本、解析、建一个会话执行
-└── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
+├── Script/                              # ScriptTokenizer 拆词，InputScript 解析校验，ScriptRunner 按序执行
+├── CommandRouting.swift / CommandEnvironment.swift   # 命令在哪执行；请求的当前目录、标准输入、失败记录（TaskLocal）
+└── Daemon/                              # 常驻进程：DaemonFiles 身份与文件、DaemonProtocol 一行一个 JSON、DaemonSocket、DaemonServer、
+                                         # DaemonRequestRunner 执行请求、DeviceSessionPool 每台设备一个会话与排队、DaemonClient 连接与拉起、DaemonManagement
 Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransport、RecordingDevicectl、RecordingTextRecognizer、devicectl 样本
 ```
 
