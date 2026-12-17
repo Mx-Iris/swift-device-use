@@ -307,7 +307,9 @@ final class DaemonListener: Sendable {
             }
         }
         var status = stat()
-        guard bindResult == 0, chmod(path, 0o600) == 0, listen(fileDescriptor, 16) == 0, stat(path, &status) == 0 else {
+        // A full queue refuses connections as a dead process does, and a client then starts a second one; with
+        // SOMAXCONN that takes more clients at once than ever drive one Mac's devices.
+        guard bindResult == 0, chmod(path, 0o600) == 0, listen(fileDescriptor, SOMAXCONN) == 0, stat(path, &status) == 0 else {
             let error = DaemonError.systemCall("Listening at \(path)")
             Darwin.close(fileDescriptor)
             throw error

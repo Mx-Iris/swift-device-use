@@ -53,6 +53,8 @@ enum DaemonEvent: Codable, Sendable, Equatable {
 /// What `device-use daemon status` shows about one background process.
 struct DaemonStatus: Codable, Sendable, Equatable {
     var processIdentifier: Int32
+    /// It is exiting and only finishes the commands it is running.
+    var stopping: Bool = false
     var version: String
     var executablePath: String
     var startDate: Date

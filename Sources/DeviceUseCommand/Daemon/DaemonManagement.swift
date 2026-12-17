@@ -10,13 +10,14 @@ struct StoppedDaemon: Encodable, Equatable, Sendable {
 
 /// Finds, describes and stops the background processes whose files are in a folder.
 enum DaemonManagement {
-    /// The sockets in `folder`, each named `<digest>.sock`, with their digests.
+    /// The sockets in `folder` with their digests: `<digest>.sock`, and `<digest>.<pid>.draining.sock` of a
+    /// process finishing its commands before it exits.
     static func sockets(in folder: URL) -> [(digest: String, url: URL)] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         return names
             .filter { name in name.hasSuffix(".sock") }
             .sorted()
-            .map { name in (String(name.dropLast(".sock".count)), folder.appending(path: name)) }
+            .map { name in (String(name.prefix { $0 != "." }), folder.appending(path: name)) }
     }
 
     /// The status of every background process in `folder` that answers, oldest first. A socket nothing
@@ -114,7 +115,8 @@ enum DaemonManagement {
             ? "running \(status.runningRequestCount == 1 ? "a command" : "\(status.runningRequestCount) commands")"
             : "idle \(spokenDuration(now.timeIntervalSince(status.lastRequestEndDate ?? status.startDate)))"
         let sessions = status.devices.isEmpty ? "no sessions" : "sessions: \(status.devices.joined(separator: ", "))"
-        return "pid \(status.processIdentifier), device-use \(status.version) at \(status.executablePath), running \(running), \(activity); \(sessions)"
+        let stopping = status.stopping ? ", exiting once its commands end" : ""
+        return "pid \(status.processIdentifier), device-use \(status.version) at \(status.executablePath), running \(running), \(activity)\(stopping); \(sessions)"
     }
 
     /// `seconds` in whole seconds, minutes or hours, such as `40 seconds` or `1 minute`.

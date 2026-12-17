@@ -60,6 +60,12 @@ struct DaemonFiles: Sendable {
     var lockURL: URL { folder.appending(path: "\(identity.digest).lock") }
     var logURL: URL { folder.appending(path: "\(identity.digest).log") }
 
+    /// Where a process that is finishing its commands before exiting answers `status` and `stop`, once its
+    /// main socket is gone for a successor: `<digest>.<pid>.draining.sock`.
+    func drainingSocketURL(processIdentifier: Int32) -> URL {
+        folder.appending(path: "\(identity.digest).\(processIdentifier).draining.sock")
+    }
+
     /// `/tmp/device-use-<uid>`. Not under `$TMPDIR`: its length would push a socket path past the 104 bytes
     /// a Unix socket address holds.
     static var defaultFolderPath: String {

@@ -7,4 +7,17 @@ struct CapabilityLookupSettlingTests {
     func everyLookupWaitsBeforeItsFirstEvent() {
         #expect(CapabilityLookupSettling.settleDuration == .milliseconds(500))
     }
+
+    @Test("a request cancelled during the wait after a lookup throws CancellationError instead of sending")
+    func aRequestCancelledDuringTheWaitSendsNothing() async {
+        let task = Task {
+            try await CapabilityLookupSettling.waitAfterLookup(sleeping: { _ in
+                withUnsafeCurrentTask { task in task?.cancel() }
+            })
+        }
+
+        await #expect(throws: CancellationError.self) {
+            try await task.value
+        }
+    }
 }

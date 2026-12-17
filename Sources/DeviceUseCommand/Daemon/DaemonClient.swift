@@ -120,8 +120,9 @@ struct DaemonClient: Sendable {
         throw DaemonError("The background process did not start within \(startTimeout); its log is \(files.logURL.path(percentEncoded: false)).")
     }
 
-    /// Spawns `device-use daemon serve` detached from the caller: its own session, standard input from
-    /// `/dev/null`, output appended to the log, and no other file descriptor of the caller's. An inherited
+    /// Spawns `device-use daemon serve` detached from the caller: its own session, in the root folder,
+    /// standard input from `/dev/null`, output appended to the log, and no other file descriptor of the
+    /// caller's. An inherited
     /// pipe would keep whoever reads the client's output waiting until the background process exits.
     static func spawnDaemon(executablePath: String, files: DaemonFiles) throws {
         var attributes: posix_spawnattr_t? = nil
@@ -144,6 +145,8 @@ struct DaemonClient: Sendable {
         posix_spawn_file_actions_addopen(&fileActions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&fileActions, 1, files.logURL.path(percentEncoded: false), O_WRONLY | O_CREAT | O_APPEND, 0o600)
         posix_spawn_file_actions_adddup2(&fileActions, 1, 2)
+        // Paths come with each request; staying in the client's folder would only keep its volume busy.
+        posix_spawn_file_actions_addchdir_np(&fileActions, "/")
         let argumentStrings = [executablePath, "daemon", "serve"]
         var arguments: [UnsafeMutablePointer<CChar>?] = argumentStrings.map { strdup($0) } + [nil]
         defer {

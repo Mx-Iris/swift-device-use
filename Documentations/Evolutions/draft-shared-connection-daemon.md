@@ -59,11 +59,11 @@
 - `dtuhidd` 退出这类静默失效，CoreDevice 不告诉调用方（见前期调研的逆向）：发输入的请求先核对 `dtuhidd` 的进程号（`devicectl device info processes`，约 0.43 秒，距上次核对不到 30 秒时跳过），与会话建立时记下的不同、或核对本身失败，就拒收这条请求（客户端写一行提示后自己执行），常驻进程退出；
 - 设备标为失效后，排在后面的同一设备的请求也直接拒收，不再走旧连接；
 - 拔插数据线不用处理：隧道迁到网络上，连接照常（见前期调研）。
-退出时等别的设备上正在执行的命令做完（最多 10 分钟，`daemon stop` 或 SIGTERM 会提前取消），其余打开的连接照常作答，新请求一律拒收、客户端自己执行。30 秒的核对间隔内 `dtuhidd` 重启察觉不到，那期间的触摸会丢，记作已知限制。
+退出时等别的设备上正在执行的命令做完（最多 10 分钟，`daemon stop` 或 SIGTERM 会提前取消），其余打开的连接照常作答，新请求一律拒收、客户端自己执行。主 socket 一开始就删掉，好让下一条命令拉起新进程；这期间旧进程在 `<摘要>.<进程号>.draining.sock` 上只应答 `status`（标出“正在退出”）与 `stop`。30 秒的核对间隔内 `dtuhidd` 重启察觉不到，那期间的触摸会丢，记作已知限制。
 
 **绝不重复执行。** 常驻进程开始执行一条请求之前先回 `accepted`。客户端在收到它之前失败（连不上、拉不起、写一半断开、常驻进程正在退出而关掉连接、拒收），就退回本进程执行这条命令，并往标准错误写一行 `device-use: the background process is unavailable (<原因>); running this command on its own.`；收到之后常驻进程断开，就报新错误码 `resultUnknown`（退出码 1），说明输入可能已经发出、先截图再决定，绝不自动重发。正在执行的命令被 `daemon stop` 或 SIGTERM 取消时同样报 `resultUnknown`。客户端断开（被杀、Ctrl-C）时，常驻进程取消这条请求的 `Task`，`InputSession` 的失败收尾抬起已按下的手指与按键；已取消的任务再开始一个手势、按键或硬件按钮时，库直接抛 `CancellationError`、什么都不发。
 
-**自动拉起与退出。** 找不到能用的常驻进程时，客户端在 `.lock` 上加 `flock`，再次确认，仍没有就用 `posix_spawn`（`POSIX_SPAWN_SETSID`，标准输入接 `/dev/null`，输出追加到 `.log`）执行自己的 `daemon serve`，最多等 5 秒 socket 出现。常驻进程在最后一条请求结束 10 分钟后退出，执行中的请求不计入空闲；收到 SIGTERM 或 `daemon stop` 时取消正在执行的请求、等收尾后退出。连接上的写有 10 秒发送超时，挂起的客户端（Ctrl-Z）卡不住常驻进程；描述符只在连接关闭、读源结束两件事都发生后才关，写不会落到复用了这个号的文件或连接上。残留的 socket、pid 文件在拉起前清掉；退出时只删 pid 文件仍指向自己的那些。
+**自动拉起与退出。** 找不到能用的常驻进程时，客户端在 `.lock` 上加 `flock`，再次确认，仍没有就用 `posix_spawn`（`POSIX_SPAWN_SETSID`，标准输入接 `/dev/null`，输出追加到 `.log`）执行自己的 `daemon serve`，最多等 5 秒 socket 出现。拉起的进程工作目录是 `/`（路径都随请求带来），不占住客户端所在的卷。常驻进程在最后一条请求结束 10 分钟后退出，执行中的请求不计入空闲；收到 SIGTERM 或 `daemon stop` 时取消正在执行的请求、等收尾后退出。连接上的写有 10 秒发送超时，挂起的客户端（Ctrl-Z）卡不住常驻进程；描述符只在连接关闭、读源结束两件事都发生后才关，写不会落到复用了这个号的文件或连接上。残留的 socket、pid 文件在拉起前清掉；退出时只删 pid 文件仍指向自己的那些。
 
 **两个管理命令。** `device-use daemon status` 列出本用户正在运行的常驻进程：进程号、版本、可执行文件、运行多久、空闲多久、各设备的会话；`--json` 给结构化结果。`device-use daemon stop` 停掉这个可执行文件的常驻进程，`--all` 停掉全部；停止请求发出 5 秒后进程仍在（命令不响应取消，例如 `devicectl` 安装）就强行结束（SIGKILL），输出里注明。问状态最多等 2 秒，不应答的（被 SIGSTOP、卡死）不列出。`daemon serve` 是隐藏的子命令，只供拉起用。
 
@@ -92,16 +92,17 @@
 | `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionPool`、`DeviceSessionSlot`、`PooledCommandOutcome`、`InputServiceCheck` | 新增 | 每台设备一个 actor：按会话设置缓存 `InputSession`、所有请求排一个队；轮到时已取消的不执行；丢连接或 `dtuhidd` 变了就把设备标成失效、要求进程重启 | 共用连接的核心；同设备串行 | 3、6 |
 | `Sources/DeviceUseCommand/InputStep.swift` · `performInput`、`Commands/RunCommand.swift` · `execute` | 修改 | 失败时经 `CommandEnvironment.recordFailure(_:)` 记下错误（`run` 记步骤底层的错误）；会话照旧经 `startSession` 取 | 会话池据此判断连接是否丢了 | 3 |
 | `Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift` | 修改 | `readsScreenOrientationFreshly` 为真时 `--json` 的 `orientation` 重读 | 同上 | 3 |
-| `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient`、`FileLock` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起（新会话、信号恢复默认、只留 0/1/2 三个描述符）、等 socket、发请求、转写事件、`resultUnknown` | 命令行这一端 | 4 |
+| `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient`、`FileLock` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起（新会话、工作目录 `/`、信号恢复默认、只留 0/1/2 三个描述符）、等 socket、发请求、转写事件、`accepted` 之后断开才报 `resultUnknown` | 命令行这一端 | 4 |
 | `Sources/DeviceUseCommand/CommandRouting.swift` · `CommandRouting`、`DeviceUseCommandLine.runInDaemon`、`runInProcess` | 新增 | 哪些命令走常驻进程、`DEVICE_USE_NO_DAEMON`、要不要先读标准输入、退回本进程时的提示行 | 入口分流 | 4 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` · `DeviceUseCommandLine` | 修改 | `main()` 解析后分流：走常驻进程或本进程；子命令加 `DaemonCommand`；说明里的“每条命令自己连接”改写；版本 0.11.0 | 入口 | 4、7、8 |
 | `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | 隐藏的 `daemon serve`（步骤 4），`--idle-timeout`（步骤 5）；`daemon status [--json]`、`daemon stop [--all] [--json]`（步骤 7，`daemon` 组从此在帮助里显示） | 管理与拉起 | 4、5、7 |
 | `Sources/DeviceUseCommand/Daemon/DaemonManagement.swift` · `DaemonManagement` | 新增 | 列出文件夹里的套接字、逐个问状态（2 秒内不应答的跳过）；`stop` 先发停止请求，按进程号等它退出，5 秒后仍在就 SIGKILL；状态行的人话格式 | `daemon status` / `stop` 的实现，可在临时文件夹里测 | 7 |
 | `Sources/DeviceUseCommand/CommandOutput.swift` | 修改 | JSON 输出的日期用 ISO 8601；被取消的命令报 `resultUnknown` | `daemon status --json` 是第一个带日期的输出，默认编码是 2001 年起算的秒数；只有常驻进程会取消命令，取消时输入可能已发出一部分 | 7 |
+| `Sources/DeviceUse/Transport/CapabilityLookupSettling.swift` · `waitAfterLookup`；`CoreDeviceInputTransport.swift` · `lookUpImplementation` | 修改 | 取能力后的 0.5 秒等待结束时查取消；取能力因取消失败不报成 `inputUnavailable` | 等待期间被取消的请求否则照样发出第一个事件 | 审查 |
 | `Sources/DeviceUse/InputSession.swift` · 触摸、按键、硬件按钮的发送入口 | 修改 | 已取消的任务开始发送前就抛 `CancellationError` | 否则先落下第一个事件、收尾再抬起，等于真按了一下（排队中、脚本两步之间、粘贴的子步骤之间被取消时） | 审查 |
 | `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | “skill 与 README 列全子命令”只要求帮助里显示的子命令 | 隐藏的 `daemon serve` 不该写进文档 | 4 |
 | `Sources/DeviceUse/DeviceUseError.swift` · `DeviceUseError.Code.resultUnknown` | 修改 | 新增错误码 | 请求写出后常驻进程断开；错误表测试从这里读码 | 4 |
-| `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `processIdentifier(ofExecutableNamed:ofDevice:)`；`DevicectlModels.swift` · `DevicectlProcessList` | 新增、修改 | 读 `device info processes` 里 `dtuhidd` 的进程号 | CoreDevice 不报告连接失效 | 6 |
+| `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `processIdentifier(ofExecutableNamed:ofDevice:)` | 新增 | 读 `device info processes` 里 `dtuhidd` 的进程号 | CoreDevice 不报告连接失效 | 6 |
 | `Tests/DeviceUseCommandTests/Daemon*Tests.swift` | 新增 | `/tmp` 下临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、`resultUnknown`、退回本进程、身份；替身 `TemporaryDaemonFolder`、`ScriptedRunHandler`、`RunningDaemonServer` 也在这里 | 不连设备地覆盖常驻进程；`TestingSupport` 不能依赖可执行目标 | 2–7 |
 | `AgentPlugins/device-use/skills/device-use-cli/SKILL.md`、`references/troubleshooting.md`、两份 `plugin.json` | 修改 | 常驻进程一节、耗时、错误表 `resultUnknown`、最低版本 0.11.0；排障加“常驻进程”几条 | skill 与命令行同批 | 8 |
 | `Documentations/Guides/CommandLineUsage.md`、`Documentations/Internal/CoreDeviceBinding.md`、`Documentations/Glossary.md`、`README.md`、`Documentations/README.md` | 修改 | 使用、实现取舍、术语“常驻进程”、耗时 | 文档与代码同批 | 8 |
@@ -217,18 +218,21 @@ protocol DaemonRunHandling: Sendable {
 ```swift
 struct DaemonIdentity: Hashable, Sendable {
     /// The first 16 hexadecimal digits of the SHA-256 of "<version>|<executable path>|<modification time>".
-    let digest: String
-    static func current() throws -> DaemonIdentity
+    var digest: String { get }
+    /// The running executable, its symbolic links resolved.
+    static func current(version: String) throws -> DaemonIdentity
 }
 
 struct DaemonFiles: Sendable {
     /// `/tmp/device-use-<uid>`, created 0700; refuses a symbolic link or another owner.
-    static func directory() throws -> URL
-    init(identity: DaemonIdentity, directory: URL)
+    static func preparedFolder(atPath path: String = defaultFolderPath, owner: uid_t = getuid()) throws -> URL
+    init(folder: URL, identity: DaemonIdentity)
     var socketURL: URL { get }   // <digest>.sock
     var processIdentifierURL: URL { get }   // <digest>.pid
     var lockURL: URL { get }   // <digest>.lock
     var logURL: URL { get }   // <digest>.log
+    /// A process finishing its commands before it exits answers status and stop here.
+    func drainingSocketURL(processIdentifier: Int32) -> URL   // <digest>.<pid>.draining.sock
 }
 ```
 
@@ -306,7 +310,7 @@ struct InputServiceCheck: Sendable {
 
 1. `DEVICE_USE_NO_DAEMON=1`，或命令不在“走常驻进程”的那几类里 → 本进程执行。
 2. 连 `<digest>.sock`：连上就发请求。
-3. 连不上：`flock(<digest>.lock)`，再连一次；仍连不上就清掉残留文件、`posix_spawn` 自己的 `daemon serve --socket <path>`，每 50 ms 试连一次，最多 5 秒；解锁。
+3. 连不上：`flock(<digest>.lock)`，再连一次；仍连不上就清掉残留文件、`posix_spawn` 自己的 `daemon serve`（socket 路径由身份推出），每 50 ms 试连一次，最多 5 秒；解锁。
 4. 第 2、3 步失败，或请求没写完就断开 → 标准错误写一行提示，本进程执行。
 5. 请求写完后读事件：`accepted` 记下常驻进程已接手；`output` 原样写到对应的流；`finished` 以它的退出码退出；`rejected`（身份不符、正在退出、连接失效）→ 本进程执行；连接在 `accepted` 之前断开或回了读不懂的内容 → 本进程执行；在 `accepted` 之后、`finished` 之前断开 → `resultUnknown`。
 
@@ -414,6 +418,9 @@ C1. **检查点：真机上几百条单独命令不再恶化**（已完成） �
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 2 轮审查：收尾期间经 `.draining.sock` 应答 `status` 与 `stop` | 换进程时主 socket 一开始就删了（让位给新进程），等别的设备上的命令做完的那最多 10 分钟里，`daemon status`、`stop` 都找不到旧进程；保留主 socket 又会让新命令被拒收、全退回本进程执行，所以另开一个只管状态与停止的 socket |
+| 2026-12-17 | 第 2 轮审查：取能力后的等待结束时查取消 | 等 0.5 秒期间被取消的请求，原先 `try?` 吞掉取消、照样发出第一个事件再抬起；现在抛 `CancellationError`、不缓存这个能力，下一条请求重新等。取能力本身因取消失败时也不再报成 `inputUnavailable`（那会被当成丢连接、换进程） |
+| 2026-12-17 | 第 2 轮审查：拉起前就收到 SIGTERM 时立即退出；拉起的进程在 `/`；监听队列 `SOMAXCONN` | 前者原先会让进程一直开着、拒收一切；工作目录原先继承客户端的，占住外接卷；队列满时连接被拒与进程已死看起来一样，客户端会删掉活进程的 socket 另起一个，16 太小 |
 | 2026-12-17 | 审查：执行前先回 `accepted` | 监听端关闭的瞬间，内核队列里的连接被重置，客户端写出了请求却读到断开，原先一律报 `resultUnknown`，可命令根本没执行；有了 `accepted`，在它之前断开就退回本进程执行 |
 | 2026-12-17 | 审查：换进程退出时等别的设备上的命令做完 | 原先只等 5 秒就取消，长脚本或冷启动的识别会被打断在半途；改为最多等 10 分钟，`daemon stop` 与 SIGTERM 照旧立即取消 |
 | 2026-12-17 | 审查：`daemon stop` 按进程号等退出，5 秒后 SIGKILL | 原设计“3 秒后还在应答就发 SIGTERM”走不到（停止请求一到 socket 就删了），发了也只是再请求一次停止；不响应取消的命令（`devicectl` 安装）会让进程一直在。问状态加 2 秒超时，被 SIGSTOP 的进程不再让 `status`、`stop` 卡住 |

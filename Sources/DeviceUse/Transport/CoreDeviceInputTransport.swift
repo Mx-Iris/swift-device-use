@@ -117,16 +117,22 @@ actor CoreDeviceInputTransport: InputTransport {
         named inputKind: String,
         _ lookUp: (RemoteDevice) async throws -> Implementation
     ) async throws -> Implementation {
+        let implementation: Implementation
         do {
-            let implementation = try await lookUp(remoteDevice)
-            #log(.info, "Using \(String(describing: type(of: implementation)), privacy: .public) for \(inputKind, privacy: .public) input")
-            try? await Task.sleep(for: CapabilityLookupSettling.settleDuration)
-            return implementation
+            implementation = try await lookUp(remoteDevice)
+        } catch is CancellationError {
+            // Not a sign the device lacks the input: the connection is fine, the request went away.
+            throw CancellationError()
         } catch {
             throw DeviceUseError(
                 .inputUnavailable,
                 "The device does not offer remote \(inputKind) input (\(error)). Turn on Developer Mode and let Xcode mount the developer disk image.")
         }
+        #log(.info, "Using \(String(describing: type(of: implementation)), privacy: .public) for \(inputKind, privacy: .public) input")
+        // Throws when the request was cancelled during the wait; the caller then does not keep the
+        // capability, so the next request waits again before its first event.
+        try await CapabilityLookupSettling.waitAfterLookup()
+        return implementation
     }
 
     private func forwardingCoreDeviceErrors(_ action: String, _ body: () throws -> Void) throws {

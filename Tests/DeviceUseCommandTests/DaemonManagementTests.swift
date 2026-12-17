@@ -77,6 +77,10 @@ struct DaemonManagementTests {
             pid 7, device-use 0.11.0 at /a/device-use, running 40 seconds, running a command; no sessions
             """)
         #expect(DaemonStatusCommand.report(for: []) == "No background process is running.")
+        var exiting = busy
+        exiting.stopping = true
+        #expect(DaemonManagement.humanReadable(exiting, now: now)
+            == "pid 7, device-use 0.11.0 at /a/device-use, running 40 seconds, running a command, exiting once its commands end; no sessions")
     }
 
     @Test("stop stops this executable's background process and leaves another executable's running")

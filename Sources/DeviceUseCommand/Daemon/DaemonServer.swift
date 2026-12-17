@@ -93,10 +93,16 @@ actor DaemonServer {
     /// has been idle for its idle timeout or a command found a device connection stale. After ``stop()``,
     /// running commands are cancelled and awaited. Otherwise commands still running, on other devices, are
     /// let finish (for up to ten minutes), and connections still open are answered for up to five seconds;
-    /// a request that arrives meanwhile is rejected, so its client runs the command itself.
+    /// a request that arrives meanwhile is rejected, so its client runs the command itself. The main socket
+    /// goes at once, for a successor; meanwhile `status` and `stop` reach this process at its draining
+    /// socket (see ``DaemonFiles/drainingSocketURL(processIdentifier:)``).
     func serve() async throws {
         let listener = try DaemonListener(socketURL: files.socketURL)
         self.listener = listener
+        if stopReason != nil {
+            // Stopped (SIGTERM) before it listened: there was nothing to close then.
+            listener.close()
+        }
         lastActivity = timeSource.now()
         try Data("\(getpid())\n".utf8).write(to: files.processIdentifierURL, options: .atomic)
         #log(.info, "Serving at \(self.files.socketURL.path(percentEncoded: false), privacy: .public)")
@@ -112,8 +118,10 @@ actor DaemonServer {
                 }
             }
             if stopReason != .requested {
-                await waitForRunningRequests(upTo: Self.longestWaitForRunningCommands)
-                await waitForOpenConnections(upTo: .seconds(5))
+                await whileDraining {
+                    await waitForRunningRequests(upTo: Self.longestWaitForRunningCommands)
+                    await waitForOpenConnections(upTo: .seconds(5))
+                }
             }
             group.cancelAll()
         }
@@ -145,6 +153,28 @@ actor DaemonServer {
             } catch {
                 return
             }
+        }
+    }
+
+    /// Runs `body` while answering at the draining socket: `status` shows the process as stopping, `stop`
+    /// cancels what still runs, and a command is rejected.
+    private func whileDraining(_ body: () async -> Void) async {
+        let drainingListener: DaemonListener
+        do {
+            drainingListener = try DaemonListener(socketURL: files.drainingSocketURL(processIdentifier: getpid()))
+        } catch {
+            #log(.error, "Could not listen at the draining socket: \(String(describing: error), privacy: .public)")
+            await body()
+            return
+        }
+        await withDiscardingTaskGroup { drainingGroup in
+            drainingGroup.addTask {
+                for await channel in drainingListener.connections {
+                    await self.handle(channel)
+                }
+            }
+            await body()
+            drainingListener.close()
         }
     }
 
@@ -184,6 +214,7 @@ actor DaemonServer {
     func status() async -> DaemonStatus {
         DaemonStatus(
             processIdentifier: getpid(),
+            stopping: stopReason != nil,
             version: files.identity.version,
             executablePath: files.identity.executablePath,
             startDate: startDate,

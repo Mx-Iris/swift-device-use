@@ -19,4 +19,14 @@
 package enum CapabilityLookupSettling {
     /// The wait after every lookup, the first on a connection included.
     package static let settleDuration = Duration.milliseconds(500)
+
+    /// Waits ``settleDuration`` with `sleep` after a lookup, then throws `CancellationError` when the task was
+    /// cancelled meanwhile: the caller must not send through the capability then, or the first event of a
+    /// gesture would go out after all and only be lifted again in its cleanup.
+    package static func waitAfterLookup(
+        sleeping sleep: (Duration) async throws -> Void = { duration in try await Task.sleep(for: duration) }
+    ) async throws {
+        try? await sleep(settleDuration)
+        try Task.checkCancellation()
+    }
 }

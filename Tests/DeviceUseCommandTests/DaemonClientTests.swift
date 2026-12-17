@@ -103,6 +103,26 @@ struct DaemonClientTests {
         await answering.value
     }
 
+    @Test("the background process starts in the root folder, so it holds no volume the client was in")
+    func theBackgroundProcessStartsInTheRootFolder() async throws {
+        let folder = try TemporaryDaemonFolder()
+        // Stands in for device-use: writes the folder it started in, whatever its arguments.
+        let scriptURL = folder.files.folder.appending(path: "print-folder")
+        let outputPath = folder.files.folder.appending(path: "started-in").path(percentEncoded: false)
+        try Data("#!/bin/sh\npwd > '\(outputPath)'\n".utf8).write(to: scriptURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path(percentEncoded: false))
+
+        try DaemonClient.spawnDaemon(executablePath: scriptURL.path(percentEncoded: false), files: folder.files)
+
+        let deadline = ContinuousClock.now + RunningDaemonServer.patience
+        while !FileManager.default.fileExists(atPath: outputPath), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        let startedIn = try String(contentsOfFile: outputPath, encoding: .utf8)
+        #expect(startedIn == "/\n")
+    }
+
     @Test("the first command starts the background process and the second reuses it")
     func theFirstCommandStartsTheDaemonAndTheSecondReusesIt() async throws {
         let folder = try TemporaryDaemonFolder()

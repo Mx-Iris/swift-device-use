@@ -436,6 +436,70 @@ struct DaemonServerTests {
         try await running.waitUntilItStops(within: RunningDaemonServer.patience)
     }
 
+    @Test("a server that waits for a command on another device before exiting still answers status and stop")
+    func aServerFinishingCommandsStillAnswersStatusAndStop() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let handler = LongCommandBesideALostConnection()
+        let running = try await RunningDaemonServer.start(in: folder, handler: handler, idleTimeout: nil)
+        let longCommand = Task {
+            try await running.events(answering: runRequest(arguments: ["run", "--device", "Lab iPad"]))
+        }
+        await handler.waitUntilTheLongCommandStarts()
+        _ = try await running.events(answering: runRequest(arguments: ["tap", "1", "2", "--device", "Lab iPhone"]))
+
+        // Its main socket goes, for a successor; it must stay reachable for status and stop.
+        let deadline = ContinuousClock.now + RunningDaemonServer.patience
+        var statuses = await DaemonManagement.statuses(in: folder.files.folder)
+        while statuses.isEmpty || FileManager.default.fileExists(atPath: folder.files.socketURL.path(percentEncoded: false)),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            statuses = await DaemonManagement.statuses(in: folder.files.folder)
+        }
+        #expect(statuses.map(\.stopping) == [true])
+
+        let stopped = await DaemonManagement.stop(
+            in: folder.files.folder, digest: TemporaryDaemonFolder.testIdentity.digest, processIsRunning: { _ in false })
+        #expect(stopped.count == 1)
+        if stopped.isEmpty {
+            // Unreachable: let the long command end, so the server does not wait ten minutes for it.
+            handler.openGate()
+        }
+        let longEvents = try await longCommand.value
+        #expect(longEvents.last == .finished(exitCode: 1))
+        #expect(handler.cancellationCount == 1)
+        try await running.waitUntilItStops(within: RunningDaemonServer.patience)
+    }
+
+    @Test("a server asked to stop before it listens returns at once instead of rejecting every request")
+    func aServerStoppedBeforeItListensReturns() async throws {
+        let folder = try TemporaryDaemonFolder()
+        let server = DaemonServer(files: folder.files, runHandler: ScriptedRunHandler(), idleTimeout: .seconds(600))
+        await server.stop()
+        let (served, servedSignal) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            try? await server.serve()
+            servedSignal.yield()
+        }
+
+        let returned = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await _ in served {
+                    return true
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+
+        #expect(returned)
+    }
+
     @Test("a command that lost its connection restarts the server even when its client left before the answer")
     func aLostConnectionRestartsEvenWhenTheClientLeftFirst() async throws {
         let folder = try TemporaryDaemonFolder()
