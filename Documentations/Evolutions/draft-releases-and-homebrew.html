@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - 每个版本发 GitHub release，并能用 Homebrew 安装</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+<!-- Page-specific rules (only for elements ProposalPage.css lacks, e.g. UI mockups) go in a separate <style> block here. -->
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-device-use</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> 每个版本发 GitHub release，并能用 Homebrew 安装</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-draft">Draft</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-17</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-releases-and-homebrew.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#decide">要你定</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+  <h2>摘要</h2>
+<p>命令行的版本号每变一次，就发一个 GitHub release，附上编好的 Apple Silicon 二进制，并更新新建的 tap 仓库 <code>Mx-Iris/homebrew-tap</code> 里的 formula。用户用 <code>brew install mx-iris/tap/device-use</code> 安装、<code>brew upgrade device-use</code> 升级，不再需要克隆仓库、自己编译；每个 release 的说明末尾都推荐用 brew 安装。发版由一个本地脚本完成，第一次发 0.11.0。</p>
+</section>
+
+<section id="decide">
+  <h2>要你定</h2>
+  <div class="callout"><p>批准这份提案后开始实现：建 tap 仓库、写发版脚本与文档，合进 <code>main</code> 后发 0.11.0。</p></div>
+</section>
+
+<section id="architecture">
+  <h2>架构图</h2>
+  <ul class="legend">
+    <li><i class="swatch swatch-added"></i>新增</li>
+    <li><i class="swatch swatch-changed"></i>修改</li>
+  </ul>
+  <div class="figure">
+  <svg viewBox="0 0 1000 300" role="img" aria-label="Repositories and what each release adds">
+    <rect class="group" x="10" y="10" width="320" height="200" rx="10"/>
+    <text class="group-label" x="22" y="30">swift-device-use (this repository)</text>
+    <rect class="box-added" x="25" y="45" width="290" height="44" rx="6"/><text x="35" y="63">Scripts/Release.sh</text><text class="caption" x="35" y="80">build, package, tag, release, formula</text>
+    <rect class="box-changed" x="25" y="100" width="290" height="44" rx="6"/><text x="35" y="118">README, SKILL.md, guide</text><text class="caption" x="35" y="135">brew first, building from source second</text>
+    <rect class="box-changed" x="25" y="155" width="290" height="44" rx="6"/><text x="35" y="173">CLAUDE.md, AGENTS.md</text><text class="caption" x="35" y="190">+ Releases: every version change</text>
+    <rect class="group" x="360" y="10" width="340" height="200" rx="10"/>
+    <text class="group-label" x="372" y="30">GitHub</text>
+    <rect class="box-added" x="375" y="45" width="310" height="44" rx="6"/><text x="385" y="63">swift-device-use releases</text><text class="caption" x="385" y="80">device-use-&lt;version&gt;-macos-arm64.tar.gz</text>
+    <rect class="box-added" x="375" y="130" width="310" height="44" rx="6"/><text x="385" y="148">Mx-Iris/homebrew-tap</text><text class="caption" x="385" y="165">Formula/device-use.rb -&gt; release asset</text>
+    <rect class="group" x="730" y="10" width="260" height="200" rx="10"/>
+    <text class="group-label" x="742" y="30">user's Mac</text>
+    <rect class="box-added" x="745" y="130" width="230" height="44" rx="6"/><text x="755" y="148">brew install</text><text class="caption" x="755" y="165">mx-iris/tap/device-use</text>
+    <rect class="box-added" x="745" y="45" width="230" height="44" rx="6"/><text x="755" y="63">/opt/homebrew/bin</text><text class="caption" x="755" y="80">device-use (arm64, Xcode 27)</text>
+    <path class="arrow" d="M 315 67 L 375 67"/>
+    <path class="arrow" d="M 315 75 C 345 75 345 152 375 152"/>
+    <path class="arrow arrow-weak" d="M 530 130 L 530 89"/>
+    <path class="arrow" d="M 745 152 L 685 152"/>
+    <path class="arrow" d="M 860 130 L 860 89"/>
+    <text class="caption" x="380" y="250">formula points at the release asset; brew installs the binary from it</text>
+  </svg>
+  </div>
+  <p class="figure-caption">改了什么：本仓库多一个发版脚本，文档把 brew 放在第一位；GitHub 上多了 release 与 tap 仓库；用户用 brew 装预编译的二进制。</p>
+
+  <div class="figure figure-narrow">
+  <svg viewBox="0 0 640 560" role="img" aria-label="Steps of one release">
+    <rect class="group" x="10" y="10" width="620" height="540" rx="10"/>
+    <text class="group-label" x="22" y="30">Scripts/Release.sh 0.12.0 --notes notes.md</text>
+    <rect class="box-added" x="25" y="42" width="590" height="44" rx="6"/><text x="35" y="60">preflight</text><text class="caption" x="35" y="77">main, clean, == origin/main, version matches, tag free, gh, tap clean</text>
+    <rect class="box-added" x="25" y="98" width="590" height="44" rx="6"/><text x="35" y="116">build</text><text class="caption" x="35" y="133">swift build -c release --arch arm64 (queued-build when present)</text>
+    <rect class="box-added" x="25" y="154" width="590" height="44" rx="6"/><text x="35" y="172">check</text><text class="caption" x="35" y="189">--version == 0.12.0, lipo: arm64, links CoreDevice</text>
+    <rect class="box-added" x="25" y="210" width="590" height="44" rx="6"/><text x="35" y="228">package</text><text class="caption" x="35" y="245">device-use-0.12.0-macos-arm64.tar.gz (device-use, LICENSE) + sha256</text>
+    <text class="caption" x="35" y="278">--dry-run stops here and prints the formula</text>
+    <rect class="box-added" x="25" y="290" width="590" height="44" rx="6"/><text x="35" y="308">tag</text><text class="caption" x="35" y="325">git tag -a 0.12.0; git push origin 0.12.0 (skipped when already on HEAD)</text>
+    <rect class="box-added" x="25" y="346" width="590" height="44" rx="6"/><text x="35" y="364">release</text><text class="caption" x="35" y="381">gh release create with the asset; notes + Install (exists: reuse its sha256)</text>
+    <rect class="box-added" x="25" y="402" width="590" height="44" rx="6"/><text x="35" y="420">formula</text><text class="caption" x="35" y="437">homebrew-tap/Formula/device-use.rb rewritten, committed, pushed</text>
+    <rect class="box-added" x="25" y="458" width="590" height="44" rx="6"/><text x="35" y="476">verify</text><text class="caption" x="35" y="493">download the asset; its sha256 equals the formula&#x27;s</text>
+    <path class="arrow" d="M 320 86 L 320 98"/>
+    <path class="arrow" d="M 320 142 L 320 154"/>
+    <path class="arrow" d="M 320 198 L 320 210"/>
+    <path class="arrow arrow-weak" d="M 320 254 L 320 290"/>
+    <path class="arrow" d="M 320 334 L 320 346"/>
+    <path class="arrow" d="M 320 390 L 320 402"/>
+    <path class="arrow" d="M 320 446 L 320 458"/>
+  </svg>
+  </div>
+  <p class="figure-caption">发一个版本：前四步没有副作用，<code>--dry-run</code> 到此为止；后四步发布，失败后重跑会跳过已做的。</p>
+</section>
+
+<section id="interface">
+  <h2>界面原型图</h2>
+<p>无：命令行与发布流程，没有界面。</p>
+</section>
+
+<section id="map">
+  <h2>改动地图</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+  <tbody>
+    <tr><td><code>Scripts/Release.sh</code></td><td><span class="tag tag-added">新增</span></td><td>检查、编译、核对、打包、打 tag、建 release、重写 formula、核对 SHA-256；<code>--dry-run</code>、<code>--tap</code>、<code>--scratch-path</code>；可重跑</td><td>每个版本都用同一套步骤发</td><td class="numeric">1</td></tr>
+    <tr><td><code>Mx-Iris/homebrew-tap</code>（新仓库）· <code>README.md</code></td><td><span class="tag tag-added">新增</span></td><td>tap 的用法与收录的工具</td><td>brew 安装的来源</td><td class="numeric">2</td></tr>
+    <tr><td><code>Mx-Iris/homebrew-tap</code> · <code>Formula/device-use.rb</code></td><td><span class="tag tag-added">新增</span></td><td>预编译二进制的 formula，由发版脚本整份写出</td><td>同上</td><td class="numeric">4</td></tr>
+    <tr><td><code>CLAUDE.md</code>、<code>AGENTS.md</code></td><td><span class="tag tag-changed">修改</span></td><td>加「Releases」一节：版本号变了就在收尾时发版，怎么跑脚本</td><td>让以后每次收尾的 agent 都发</td><td class="numeric">3</td></tr>
+    <tr><td><code>Documentations/Internal/Releasing.md</code></td><td><span class="tag tag-added">新增</span></td><td>发版步骤、脚本参数与出错后怎么重跑、tap 的位置</td><td>维护者文档</td><td class="numeric">3</td></tr>
+    <tr><td><code>Documentations/README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>登记发版说明与本提案</td><td>文档索引</td><td class="numeric">3</td></tr>
+    <tr><td><code>README.md</code></td><td><span class="tag tag-changed">修改</span></td><td>「Install」先写 brew，再写源码编</td><td>用户首选的安装方式</td><td class="numeric">3</td></tr>
+    <tr><td><code>AgentPlugins/device-use/skills/device-use-cli/SKILL.md</code>、<code>references/troubleshooting.md</code></td><td><span class="tag tag-changed">修改</span></td><td>安装与升级指引加 brew 命令</td><td>agent 能告诉用户最省事的装法</td><td class="numeric">3</td></tr>
+    <tr><td><code>AgentPlugins/device-use/.claude-plugin/plugin.json</code>、<code>.codex-plugin/plugin.json</code></td><td><span class="tag tag-changed">修改</span></td><td>版本 0.11.1</td><td>skill 改了就升插件版本</td><td class="numeric">3</td></tr>
+    <tr><td><code>Documentations/Guides/CommandLineUsage.md</code></td><td><span class="tag tag-changed">修改</span></td><td>开头加「安装」</td><td>使用指南从安装讲起</td><td class="numeric">3</td></tr>
+    <tr><td><code>Tests/DeviceUseCommandTests/AgentPluginTests.swift</code></td><td><span class="tag tag-changed">修改</span></td><td>新测试：README 与 skill 都写了 brew 的安装与升级命令</td><td>文档改动有测试守着</td><td class="numeric">3</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<section id="proposal">
+  <h2>提议方案</h2>
+<p><strong>什么时候发版。</strong> 命令行的 <code>version</code>（<code>Sources/DeviceUseCommand/DeviceUseCommandLine.swift</code>）变了的改动，合进 <code>main</code> 并推送之后，紧接着发版，版本号就是这个 <code>version</code>。只改 skill 文字、只升插件版本的不发：插件经 marketplace 直接从 git 取，不走 release。这条规则写进 <code>CLAUDE.md</code> 与 <code>AGENTS.md</code>，收尾的 agent 照做。</p>
+<p><strong>tag。</strong> 写成 <code>&lt;version&gt;</code>，不带 v（与 <code>swift-section</code> 一致），带注释，指向发版时已推送的 <code>main</code> 提交。</p>
+<p><strong>发版脚本。</strong> <code>Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt;</code>，在装了 Xcode 27 的 Apple Silicon Mac 上跑，依次：</p>
+<ul>
+  <li>检查：在 <code>main</code> 上、工作区干净、与 <code>origin/main</code> 一致；参数与 <code>version</code> 相同；tag 没被别的提交占用；<code>gh</code> 已登录；tap 检出干净且与远端一致；说明文件存在且不空。</li>
+  <li>编译：<code>swift build -c release --arch arm64</code>，有 <code>queued-build</code> 就经它排队；<code>--scratch-path</code> 可以指定，agent 照规矩用自己的目录。</li>
+  <li>核对：编出的 <code>device-use --version</code> 等于版本号，<code>lipo -archs</code> 是 <code>arm64</code>，链接着 CoreDevice。</li>
+  <li>打包：<code>device-use-&lt;version&gt;-macos-arm64.tar.gz</code>，内含 <code>device-use</code> 与 <code>LICENSE</code>，算 SHA-256。</li>
+  <li>发布：打 tag 并推送；<code>gh release create</code> 上传压缩包，说明用 <code>--notes</code> 的文件，末尾由脚本接上固定的「Install」一段；整份重写 tap 里的 <code>Formula/device-use.rb</code>，提交并推送；最后下载 release 上的压缩包，核对 SHA-256 与 formula 一致。</li>
+  <li><code>--dry-run</code> 只做检查（不查分支与推送状态）、编译、核对、打包，并打印 formula 的预览，什么都不发布。</li>
+  <li>中途失败可以原样重跑：tag 已在当前提交上就跳过；release 已存在就不重新上传，改用它已有压缩包的 SHA-256 写 formula。这样 release 上的文件与 formula 永远对得上。</li>
+</ul>
+<p><strong>release 说明。</strong> 收尾的 agent 照 <code>write-release-notes</code> skill 写用户看得到的变化。脚本在末尾接上固定的「Install」：推荐 <code>brew install mx-iris/tap/device-use</code>，已装的 <code>brew upgrade device-use</code>；写明要 Apple Silicon 与 Xcode 27；从源码编的办法放在后面。</p>
+<p><strong>tap 仓库。</strong> 新建公开仓库 <code>Mx-Iris/homebrew-tap</code>，本地检出放在 <code>/Volumes/Repositories/Private/Personal/Other/homebrew-tap</code>（脚本默认找这里，<code>--tap &lt;path&gt;</code> 可改）。里面是 <code>Formula/device-use.rb</code> 与一份英文 README；以后别的工具也可以放进来。formula 安装预编译二进制，要求 arm64 与 Xcode 27，<code>brew test</code> 跑 <code>device-use --version</code>。</p>
+<p><strong>文档里的安装方式。</strong> README 的「Install」把 brew 放在第一位，源码编与 <code>Install device-use.command</code> 留作第二种；skill 第 1 节的安装、升级指引加上 brew 命令（插件版本升到 0.11.1，命令行仍是 0.11.0）；使用指南开头加一段安装。维护者的发版步骤写进 <code>Documentations/Internal/Releasing.md</code>。</p>
+<h3>非目标</h3>
+<ul>
+  <li><strong>进 homebrew-core</strong>：依赖 Xcode 27 的私有框架，不符合它的收录要求。</li>
+  <li><strong>Intel 与通用二进制</strong>：CoreDevice 桩只有 arm64，macOS 27 也只支持 Apple Silicon。</li>
+  <li><strong>GitHub Actions 自动发版</strong>：用户选了本地脚本；runner 上未必有 Xcode 27，CoreDevice 也没法在 CI 里实测。</li>
+  <li><strong>签名与公证</strong>：brew 装的不带隔离属性（验收时核实），用不上；只有以后要让人直接下载压缩包时才考虑。</li>
+  <li><strong>给库（<code>DeviceUse</code>）单独发包</strong>：SwiftPM 直接按 tag 取源码，有了 tag 就够了。</li>
+</ul>
+</section>
+
+<section id="design">
+  <h2>详细设计</h2>
+<details open>
+  <summary>脚本用法、formula、Install 一段与 CLAUDE.md 新增的一节</summary>
+  <div class="details-body">
+<p>脚本用法与退出码：</p>
+<pre><code>Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt; [--tap &lt;path&gt;] [--scratch-path &lt;path&gt;] [--dry-run]
+
+  &lt;version&gt;          must equal `version` in Sources/DeviceUseCommand/DeviceUseCommandLine.swift
+  --notes &lt;file&gt;     release notes written for this version; the Install section is appended
+  --tap &lt;path&gt;       the homebrew-tap checkout (default /Volumes/Repositories/Private/Personal/Other/homebrew-tap)
+  --scratch-path     SwiftPM build folder (default &lt;repository&gt;/.build)
+  --dry-run          check, build, verify and package only; print the formula
+
+Exit status: 0 published (or dry run passed), 1 a step failed (rerun to continue), 2 usage or preflight error.</code></pre>
+<p>formula（版本与 SHA-256 由脚本填）：</p>
+<pre><code>class DeviceUse &lt; Formula
+  desc "Drive a physical iPhone or iPad from the Mac: touches, keys, buttons, screenshots"
+  homepage "https://github.com/Mx-Iris/swift-device-use"
+  url "https://github.com/Mx-Iris/swift-device-use/releases/download/0.11.0/device-use-0.11.0-macos-arm64.tar.gz"
+  sha256 "&lt;sha256&gt;"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on xcode: "27.0"
+
+  def install
+    bin.install "device-use"
+  end
+
+  test do
+    assert_equal version.to_s, shell_output("#{bin}/device-use --version").strip
+  end
+end</code></pre>
+<p>release 说明末尾接上的「Install」：</p>
+<pre><code>## Install
+
+    brew install mx-iris/tap/device-use
+
+Already installed with Homebrew: `brew upgrade device-use`. Needs an Apple silicon Mac with Xcode 27 installed and opened once. To build from source instead, see the README.</code></pre>
+<p><code>CLAUDE.md</code> 与 <code>AGENTS.md</code> 新增的一节：</p>
+<pre><code>## Releases
+
+Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh &lt;version&gt; --notes &lt;file&gt;` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap`. If a step fails, run it again: it skips what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.</code></pre>
+  </div>
+</details>
+</section>
+
+<section id="motivation">
+  <h2>动机</h2>
+<ul>
+  <li><strong>只能从源码编</strong>：README 与 skill 的安装办法都是克隆仓库后双击 <code>Install device-use.command</code> 或 <code>swift build -c release</code>。依赖 FrameworkToolbox 的宏会连带编 swift-syntax，第一次要几分钟；升级要先拉取再重编。agent 遇到旧版本只能停下请用户去编（skill 第 1 节）。</li>
+  <li><strong>没有版本记录</strong>：仓库公开（<code>Mx-Iris/swift-device-use</code>），但 2026-12-17 查到没有一个 tag、没有一个 release（<code>git tag</code>、<code>gh release list</code> 都为空）。用户和协作的会话（如 FormMaster 的验收会话）看不到哪一版改了什么，也没有可以指名的版本可装。</li>
+  <li><strong>0.11.0 刚落地</strong>：常驻进程（提案 0012）明显改变了耗时与恢复步骤，是第一个值得正式发布的版本。</li>
+</ul>
+</section>
+
+<section id="research">
+  <h2>调研</h2>
+<details open>
+  <summary>查到的事实</summary>
+  <div class="details-body">
+<ul>
+  <li><strong>桩只有 arm64</strong>：<code>Frameworks/CoreDevice.xcframework</code> 只有 <code>macos-arm64</code> 一个切片，<code>.tbd</code> 的 targets 是 <code>arm64-macos</code>、<code>arm64e-macos</code>，所以编出来的二进制只能是 arm64。macOS 27 只支持 Apple Silicon，不损失用户。</li>
+  <li><strong>运行时要 Xcode 27</strong>：二进制按绝对 install name 加载 <code>/Library/Developer/PrivateFrameworks/CoreDevice.framework</code>（README「How it works」），这个框架由 Xcode 27 首次启动时装上；没有它进程一启动就因 dyld 找不到库而退出。</li>
+  <li><strong>源码编很慢</strong>：<code>Package.swift</code> 是 <code>swift-tools-version: 6.2</code>、<code>platforms: [.macOS(.v15)]</code>，依赖 FrameworkToolbox（宏要编 swift-syntax）与 swift-argument-parser。</li>
+  <li><strong>前人怎么做的</strong>：同一作者的 <code>swift-section</code> 在 homebrew-core 里，tag 写成 <code>0.28.0</code>（不带 v），formula 从 tag 的源码包编。device-use 依赖私有框架、离不开 Xcode 27，进不了 homebrew-core，只能放自己的 tap。</li>
+  <li><strong>账号与工具</strong>：本机 <code>gh</code> 已登录 <code>Mx-Iris</code>，权限含 <code>repo</code>；<code>Mx-Iris/homebrew-tap</code> 还不存在；本机 Homebrew 7.0.21；仓库许可证是 MIT。</li>
+  <li><strong>现有安装脚本</strong>：<code>Install device-use.command</code> 用 <code>swift build -c release</code> 编，在有 <code>queued-build</code> 的机器上经它排队，再把 <code>.build/release/device-use</code> 链接到 <code>~/.local/bin</code>。发版脚本沿用这个排队写法。</li>
+  <li><strong>常驻进程与升级</strong>：常驻进程的身份含解析后的可执行文件路径与修改时间（提案 0012），brew 升级后 Cellar 里的路径变了，下一条命令自然拉起新的常驻进程，旧的空闲 10 分钟后退出，不用额外处理。</li>
+  <li><strong>推测（验收时核实）</strong>：Homebrew 下载 formula 资源时不加 <code>com.apple.quarantine</code>，没公证的二进制装好就能运行。</li>
+</ul>
+  </div>
+</details>
+</section>
+
+<section id="impact">
+  <h2>影响</h2>
+
+<h3>下游影响</h3>
+<ul>
+  <li>用户与 agent：多了 brew 这种安装方式，升级只要 <code>brew upgrade device-use</code>；源码编照旧可用。</li>
+  <li>协作的会话（如 FormMaster 的验收会话）：可以按版本号指名要装哪一版。</li>
+  <li>已经用 <code>~/.local/bin/device-use</code> 链接的：链接还在，PATH 里排在 <code>/opt/homebrew/bin</code> 前面的那个生效；README 写明两种只留一种。</li>
+</ul>
+<h3>文档与示例</h3>
+<p>README、skill（插件 0.11.1）、使用指南、<code>CLAUDE.md</code> 与 <code>AGENTS.md</code>、新的发版说明，见改动地图。</p>
+</section>
+
+<section id="steps">
+  <h2>落地步骤</h2>
+<ol>
+  <li><strong>发版脚本</strong> —— <code>Scripts/Release.sh</code>
+    <ul>
+      <li>依赖：无</li>
+      <li>行为：版本号对不上就报用法错误（退出码 2）；<code>--dry-run</code> 编出 arm64 的 <code>device-use</code>、版本正确、打出含 <code>device-use</code> 与 <code>LICENSE</code> 的压缩包，并打印 formula；正式发布中途失败后重跑会跳过已做的步骤</li>
+      <li>验收：在功能分支上跑 <code>Scripts/Release.sh 0.11.0 --notes &lt;file&gt; --dry-run --scratch-path &lt;agent 目录&gt;</code> → 退出码 0，压缩包里两个文件，<code>device-use --version</code> 是 0.11.0，<code>lipo -archs</code> 是 arm64，formula 预览里的 SHA-256 与 <code>shasum -a 256</code> 一致；再跑 <code>Scripts/Release.sh 0.10.9 --notes &lt;file&gt; --dry-run</code> → 退出码 2，说明版本对不上</li>
+      <li>证据：（实现时填）</li>
+    </ul>
+  </li>
+  <li><strong>tap 仓库</strong> —— 新建 <code>Mx-Iris/homebrew-tap</code>，写 README，检出到默认位置
+    <ul>
+      <li>依赖：无</li>
+      <li>行为：公开仓库，<code>brew tap mx-iris/tap</code> 能加上</li>
+      <li>验收：<code>gh repo view Mx-Iris/homebrew-tap --json visibility</code> → <code>PUBLIC</code>；<code>brew tap mx-iris/tap</code> 退出码 0，之后 <code>brew untap mx-iris/tap</code></li>
+      <li>证据：（实现时填）</li>
+    </ul>
+  </li>
+  <li><strong>文档与规则</strong> —— <code>CLAUDE.md</code>、<code>AGENTS.md</code>、<code>Releasing.md</code>、README、skill、troubleshooting、两份 <code>plugin.json</code>、使用指南、索引、插件测试
+    <ul>
+      <li>依赖：步骤 1</li>
+      <li>行为：<code>readmeAndSkillNameTheHomebrewInstall</code>（README 与 skill 都写了 <code>brew install mx-iris/tap/device-use</code> 与 <code>brew upgrade device-use</code>）；插件两份版本相同</li>
+      <li>验收：<code>swift test</code> 全部通过；<code>claude-isolated plugin validate AgentPlugins/device-use</code> 与 <code>… .claude-plugin/marketplace.json --strict</code> 都通过</li>
+      <li>证据：（实现时填）</li>
+    </ul>
+  </li>
+  <li><strong>发 0.11.0</strong> —— 本功能合进 <code>main</code> 并推送后，照 <code>write-release-notes</code> 写 0.11.0 的说明，跑 <code>Scripts/Release.sh 0.11.0 --notes &lt;file&gt;</code>
+    <ul>
+      <li>依赖：步骤 1、2、3</li>
+      <li>行为：tag <code>0.11.0</code>、release 带压缩包与「Install」一段、tap 里的 formula 指向它</li>
+      <li>验收：<code>gh release view 0.11.0</code> → 有 <code>device-use-0.11.0-macos-arm64.tar.gz</code>，说明末尾是「Install」；本机 <code>brew install mx-iris/tap/device-use</code> → <code>$(brew --prefix)/bin/device-use --version</code> 是 0.11.0，<code>xattr</code> 没有 <code>com.apple.quarantine</code>，<code>brew test device-use</code> 通过；验收后 <code>brew uninstall device-use</code> 与 <code>brew untap mx-iris/tap</code>，不动用户现有的 <code>~/.local/bin</code> 链接</li>
+      <li>证据：（实现时填）</li>
+    </ul>
+  </li>
+</ol>
+</section>
+
+<section id="results">
+  <h2>实测结果</h2>
+<p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+  <h2>后续项</h2>
+<ul>
+  <li><strong>用 GitHub Actions 在推 tag 时自动编</strong>：runner 有了 Xcode 27 时再考虑。</li>
+  <li><strong>签名与公证</strong>：要让人不经 brew 直接下载压缩包时再做。</li>
+</ul>
+</section>
+
+<section id="log">
+  <h2>决策日志</h2>
+<details>
+  <summary>6 条</summary>
+  <div class="details-body">
+<div class="table-wrap">
+<table>
+  <thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td class="numeric">2026-12-17</td><td>Created as Draft</td><td>用户要求以后每个版本都发 release，并加 Homebrew 安装方式；轻量档</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>可选工序</td><td>用了带验收；独立方案对比与做小实验没有问（轻量档，技术事实已查清：桩只有 arm64、运行时要 Xcode 27）</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>formula 放新建的 <code>Mx-Iris/homebrew-tap</code></td><td>用户选定；安装命令短，以后别的工具也能放。否了放在本仓库的 <code>Formula/</code>：用户要先带 URL 手动 tap，命令长</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>brew 装预编译的 arm64 二进制</td><td>用户选定；几秒装好。否了装时从源码编：要编 swift-syntax，一次几分钟</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>本地脚本发版</td><td>用户选定；在有 Xcode 27 的 Mac 上编最可靠。否了 GitHub Actions：runner 未必有 Xcode 27，出问题难查</td></tr>
+    <tr><td class="numeric">2026-12-17</td><td>release 说明推荐用 brew 安装</td><td>用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写</td></tr>
+  </tbody>
+</table>
+</div>
+  </div>
+</details>
+</section>
+
+</main>
+</div>
+</body>
+</html>

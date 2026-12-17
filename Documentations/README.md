@@ -21,3 +21,4 @@
 | [Evolutions/0010-automatic-orientation.md](Evolutions/0010-automatic-orientation.md) | 提案：`--orientation` 默认 `auto`，按显示器报告的界面方向自动换算横屏坐标 |
 | [Evolutions/0011-stable-screen-regions-and-step-screenshots.md](Evolutions/0011-stable-screen-regions-and-step-screenshots.md) | 提案：`wait-for-stable-screen` 等画面静止，`screenshot --region` 只截一块，`run --screenshot-each` / `--screenshot-on-failure` 逐步与失败截图，并补粘贴确认框、Control-空格切输入法与插件更新的文档 |
 | [Evolutions/0012-shared-connection-daemon.md](Evolutions/0012-shared-connection-daemon.md) | 提案：第一条命令自动拉起常驻进程，各条命令共用到设备的连接，根治 `dtuhidd` 随命令数恶化，并省掉每条命令的连接开销 |
+| [Evolutions/draft-releases-and-homebrew.md](Evolutions/draft-releases-and-homebrew.md) | 提案（草案）：每次命令行版本号变了就发 GitHub release（附 Apple Silicon 二进制），并经 `Mx-Iris/homebrew-tap` 用 brew 安装与升级 |

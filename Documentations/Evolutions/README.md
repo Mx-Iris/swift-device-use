@@ -18,3 +18,4 @@
 | 0010 | [自动判断界面方向：坐标命令默认按屏幕当前方向换算](0010-automatic-orientation.md) | Implemented |
 | 0011 | [真机走查反馈：等画面静止、截图截一块、脚本逐步截图](0011-stable-screen-regions-and-step-screenshots.md) | Implemented |
 | 0012 | [常驻进程：各条命令共用到设备的连接](0012-shared-connection-daemon.md) | Implemented |
+| draft | [每个版本发 GitHub release，并能用 Homebrew 安装](draft-releases-and-homebrew.md) | Accepted |
