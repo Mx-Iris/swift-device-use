@@ -86,9 +86,11 @@
 | `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionPool`、`DeviceSessionSlot` | 新增 | 每台设备一个 actor：缓存 `InputSession`、请求排队、失败后丢弃、失效检查 | 共用连接的核心；同设备串行 | 3、6 |
 | `Sources/DeviceUseCommand/InputStep.swift` · `performInput`、`Commands/RunCommand.swift` · `execute` | 修改 | 失败时经 `CommandEnvironment.recordFailure(_:)` 记下错误（`run` 记步骤底层的错误）；会话照旧经 `startSession` 取 | 会话池据此判断连接是否丢了 | 3 |
 | `Sources/DeviceUseCommand/Commands/ScreenshotCommand.swift` | 修改 | `readsScreenOrientationFreshly` 为真时 `--json` 的 `orientation` 重读 | 同上 | 3 |
-| `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起、等 socket、发请求、转写事件、`resultUnknown`、退回本进程 | 命令行这一端 | 4 |
+| `Sources/DeviceUseCommand/Daemon/DaemonClient.swift` · `DaemonClient`、`FileLock` | 新增 | 找常驻进程、`flock`、`posix_spawn` 拉起（新会话、信号恢复默认、只留 0/1/2 三个描述符）、等 socket、发请求、转写事件、`resultUnknown` | 命令行这一端 | 4 |
+| `Sources/DeviceUseCommand/CommandRouting.swift` · `CommandRouting`、`DeviceUseCommandLine.runInDaemon`、`runInProcess` | 新增 | 哪些命令走常驻进程、`DEVICE_USE_NO_DAEMON`、要不要先读标准输入、退回本进程时的提示行 | 入口分流 | 4 |
 | `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` · `DeviceUseCommandLine` | 修改 | `main()` 解析后分流：走常驻进程或本进程；子命令加 `DaemonCommand`；说明里的“每条命令自己连接”改写；版本 0.11.0 | 入口 | 4、7、8 |
-| `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | `daemon status [--json]`、`daemon stop [--all]`、隐藏的 `daemon serve [--idle-timeout]` | 管理与拉起 | 5、7 |
+| `Sources/DeviceUseCommand/Commands/DaemonCommand.swift` · `DaemonCommand`、`DaemonStatusCommand`、`DaemonStopCommand`、`DaemonServeCommand` | 新增 | 隐藏的 `daemon serve`（步骤 4），`--idle-timeout`（步骤 5）；`daemon status [--json]`、`daemon stop [--all]`（步骤 7，`daemon` 组从此在帮助里显示） | 管理与拉起 | 4、5、7 |
+| `Tests/DeviceUseCommandTests/AgentPluginTests.swift` | 修改 | “skill 与 README 列全子命令”只要求帮助里显示的子命令 | 隐藏的 `daemon serve` 不该写进文档 | 4 |
 | `Sources/DeviceUse/DeviceUseError.swift` · `DeviceUseError.Code.resultUnknown` | 修改 | 新增错误码 | 请求写出后常驻进程断开；错误表测试从这里读码 | 4 |
 | `Sources/DeviceUse/Devicectl/DevicectlClient.swift` · `processIdentifier(ofExecutableNamed:ofDevice:)`；`DevicectlModels.swift` · `DevicectlProcessList` | 新增、修改 | 读 `device info processes` 里 `dtuhidd` 的进程号 | CoreDevice 不报告连接失效 | 6 |
 | `Tests/DeviceUseCommandTests/Daemon*Tests.swift` | 新增 | `/tmp` 下临时目录里的真 socket：协议、执行、输出转写、退出码、路径与标准输入、排队、失效重建、断开取消、空闲退出、`resultUnknown`、退回本进程、身份；替身 `TemporaryDaemonFolder`、`ScriptedRunHandler`、`RunningDaemonServer` 也在这里 | 不连设备地覆盖常驻进程；`TestingSupport` 不能依赖可执行目标 | 2–7 |
@@ -319,11 +321,11 @@ release note 一句：device-use now keeps one connection per device in a backgr
    - 行为：`relativePathsResolveAgainstTheRequestsWorkingDirectory`；`standardInputComesFromTheRequest`；`outputLinesArriveInOrderAndTheExitCodeLast`；`runReportsEachStepAsItFinishes`；`twoRequestsForOneDeviceRunOneAfterTheOther`；`requestsForTwoDevicesRunTogether`；`aCachedSessionReadsTheOrientationFresh`；`aFailedConnectionDropsTheSessionAndTheNextRequestStartsANewOne`
    - 验收：同上，测试用 `InputSession.recording` 与记录的 devicectl → 全部通过，本进程执行的既有测试不变
    - 证据：`queued-build swift test --scratch-path …` 退出码 0：`Test run with 231 tests in 20 suites passed`、`172 tests in 20 suites passed`（含新增的 8 个与第 2 步的 11 个）
-4. **客户端：拉起、转发、退回本进程、结果未知** —— `DaemonClient`、`DeviceUseCommandLine.main()` 分流、`resultUnknown`
+4. **客户端：拉起、转发、退回本进程、结果未知**（已完成） —— `DaemonClient`、`CommandRouting`、`DeviceUseCommandLine.main()` 分流、`resultUnknown`、隐藏的 `daemon serve`
    - 依赖：步骤 3
-   - 行为：`usageErrorsStayLocalWithExitStatus64`；`theFirstCommandStartsTheDaemonAndTheSecondReusesIt`；`twoClientsStartingAtOnceStartOneDaemon`；`anUnreachableDaemonFallsBackInProcessWithOneLineOnStandardError`；`aConnectionLostAfterTheRequestReportsResultUnknownAndIsNotRetried`；`noDaemonEnvironmentVariableRunsInProcess`；`aDifferentExecutableGetsItsOwnDaemon`
-   - 验收：编出的 `device-use` 在没有设备时跑 `screenshot /tmp/x.png --device 不存在的名字` 两次 → 两次都 `deviceNotFound`、退出码 1，`daemon status` 显示一个常驻进程；`DEVICE_USE_NO_DAEMON=1` 时 `daemon status` 不变
-   - 证据：（实现时填）
+   - 行为：`usageErrorsStayLocalWithExitStatus64`；`theFirstCommandStartsTheDaemonAndTheSecondReusesIt`；`twoClientsStartingAtOnceStartOneDaemon`；`anUnreachableDaemonIsReportedUnavailable`；`aConnectionLostAfterTheRequestReportsResultUnknownAndIsNotRetried`；`noDaemonEnvironmentVariableRunsInProcess`；`aDifferentExecutableGetsItsOwnDaemon`；`inputAndScreenCommandsUseTheDaemon`；`standardInputIsReadOnlyWhenTheCommandTakesIt`；`clientFailuresFollowJSON`
+   - 验收：编出的 `device-use` 在没有设备时跑 `screenshot /tmp/x.png --device 不存在的名字` 两次 → 两次都 `deviceNotFound`、退出码 1，`/tmp/device-use-<uid>/` 里有一个常驻进程的 socket 与 pid 文件、pid 对应的进程在跑（`daemon status` 第 7 步才有）；`DEVICE_USE_NO_DAEMON=1` 时照样报错、常驻进程不变
+   - 证据：两次退出码 1、`Error: No physical device matches "不存在的名字".`，耗时 0.29 秒（含拉起）与 0.22 秒；目录里一组 `.sock/.pid/.lock/.log`，`ps` 显示 `device-use daemon serve`；`DEVICE_USE_NO_DAEMON=1 … --json` 输出 `{"error":{"code":"deviceNotFound",…},"ok":false}`、退出码 1；全部测试 `241 tests in 22 suites passed`
 5. **生命周期：空闲退出、SIGTERM、残留文件** —— `DaemonServer` 的计时与信号、`DaemonServeCommand`
    - 依赖：步骤 4
    - 行为：`theDaemonExitsTenMinutesAfterTheLastRequestEnds`；`aRunningRequestKeepsTheDaemonAlive`；`sigtermCancelsTheRunningRequestAndExits`；`staleSocketAndProcessFilesAreClearedBeforeStarting`；`anExitingDaemonLeavesItsSuccessorsFilesAlone`
@@ -376,5 +378,7 @@ C1. **检查点：真机上几百条单独命令不再恶化** —— 依赖：�
 | 2026-12-17 | 拔线实测 | 用户同意在第 1 步拔插一次数据线 |
 | 2026-12-17 | Accepted | 用户批准，开始实现；可选工序：在当前会话里实现（没交给 subagent），照提案跑验收、写证据 |
 | 2026-12-17 | 第 1 步：失效检查只用 `dtuhidd` 进程号，拔线不处理 | 逆向确认 CoreDevice 不暴露连接失效，库与桩接口因此不改；拔插数据线时隧道迁到网络、连接照常，不加重连逻辑 |
+| 2026-12-17 | 第 4 步：拉起时把信号恢复成默认 | 验收时发现：从忽略 SIGTERM 的环境（agent 的 shell）拉起的常驻进程继承了“忽略”，`kill -TERM` 结束不了它；`posix_spawn` 加 `POSIX_SPAWN_SETSIGDEF` 与空的信号屏蔽后正常 |
+| 2026-12-17 | 第 4 步：`daemon` 组先隐藏，插件测试只核对显示的子命令 | `daemon serve` 是拉起用的，不该进文档；`daemon status`、`stop` 在第 7 步加上时 `daemon` 组才显示、才写进 skill 与 README。`resultUnknown` 的错误表行随错误码在这一步加上 |
 | 2026-12-17 | 第 3 步：会话以闭包交给命令，失败码经 `CommandEnvironment` 记下 | 找不到设备、连不上这类失败照旧由命令自己写出；命令写出失败后会话池仍要知道错误码。坐标越界这类普通失败不丢会话；不带 `--device` 的请求每次重新挑设备 |
 | 2026-12-17 | 第 2 步：socket 用 POSIX 接口自封装，不用 `NWListener` | 只要整行收发、可取消的等待与 `SO_NOSIGPIPE`，几十行就够，也省掉 Network.framework 对 Unix 端点支持程度的不确定；客户端断开时取消请求在这一步就做了 |

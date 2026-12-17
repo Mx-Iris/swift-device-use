@@ -1,5 +1,6 @@
 import ArgumentParser
 import DeviceUse
+import Foundation
 
 @main
 struct DeviceUseCommandLine: AsyncParsableCommand {
@@ -44,17 +45,33 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
             UninstallCommand.self,
             OpenURLCommand.self,
             OrientationCommand.self,
+            DaemonCommand.self,
             RunCommand.self,
         ]
     )
 
-    /// Runs the command line, first reporting a first word that names no subcommand as exactly that.
+    /// Runs the command line: reports a first word that names no subcommand as exactly that, parses and
+    /// checks the arguments here, so usage errors never reach the background process, then runs the
+    /// command there when it sends input or reads the screen (see ``CommandRouting``), and here otherwise
+    /// or when no background process takes it.
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
         if let error = unknownSubcommandError(in: arguments) {
             exit(withError: error)
         }
-        await main(arguments)
+        let command: any ParsableCommand
+        do {
+            command = try parseAsRoot(arguments)
+        } catch {
+            exit(withError: error)
+        }
+        let standardInput = CommandRouting.readsStandardInput(command)
+            ? FileHandle.standardInput.readDataToEndOfFile()
+            : nil
+        if CommandRouting.usesDaemon(command, environment: ProcessInfo.processInfo.environment) {
+            await runInDaemon(command, arguments: arguments, standardInput: standardInput)
+        }
+        await runInProcess(command, standardInput: standardInput)
     }
 
     /// The usage error for arguments whose first word is not a subcommand, or `nil` when the parser should
@@ -68,7 +85,10 @@ struct DeviceUseCommandLine: AsyncParsableCommand {
         let subcommandNames = configuration.subcommands.compactMap { $0.configuration.commandName }
         // `help` is ArgumentParser's own subcommand: `device-use help tap`.
         guard !subcommandNames.contains(firstWord), firstWord != "help" else { return nil }
+        let shownNames = configuration.subcommands
+            .filter { $0.configuration.shouldDisplay }
+            .compactMap { $0.configuration.commandName }
         return ValidationError(
-            "Unknown subcommand '\(firstWord)'; the subcommands are \(subcommandNames.joined(separator: ", ")).")
+            "Unknown subcommand '\(firstWord)'; the subcommands are \(shownNames.joined(separator: ", ")).")
     }
 }

@@ -75,8 +75,12 @@ struct AgentPluginTests {
     private static let skillPath = "AgentPlugins/device-use/skills/device-use-cli/SKILL.md"
 
     /// The names of the command line's subcommands, such as `tap` and `open-url`.
+    /// The names of the subcommands help shows; hidden ones, such as `daemon serve`'s group while nothing
+    /// in it is for people to type, are left out of the documentation on purpose.
     private var subcommandNames: [String] {
-        DeviceUseCommandLine.configuration.subcommands.compactMap { subcommand in subcommand.configuration.commandName }
+        DeviceUseCommandLine.configuration.subcommands
+            .filter { subcommand in subcommand.configuration.shouldDisplay }
+            .compactMap { subcommand in subcommand.configuration.commandName }
     }
 
     @Test func skillAndReadmeListEverySubcommand() throws {

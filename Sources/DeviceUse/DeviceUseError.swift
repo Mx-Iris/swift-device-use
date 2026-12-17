@@ -47,6 +47,9 @@ public struct DeviceUseError: Error, Sendable, CustomStringConvertible {
         public static let textRecognitionFailed = Code("textRecognitionFailed")
         /// The screen kept changing until the timeout, so it never held still long enough.
         public static let screenNotStable = Code("screenNotStable")
+        /// The command line's background process went away while it ran a command, so whether the input was
+        /// sent is not known. Look at the screen before sending it again.
+        public static let resultUnknown = Code("resultUnknown")
 
         /// Lets `catch DeviceUseError.Code.someCode` match a thrown `DeviceUseError`.
         public static func ~= (code: Code, error: any Error) -> Bool {
