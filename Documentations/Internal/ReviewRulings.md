@@ -49,3 +49,8 @@
 | 2026-12-17 | 会话建立时 `dtuhidd` 没在跑或读取失败，基准为空，下一次核对把读到的当基准，那之前的重启永远查不出 | `Sources/DeviceUseCommand/Daemon/DeviceSessionPool.swift` · `DeviceSessionSlot` | 已修（第 3 轮，未复审） | 发输入的请求结束后基准仍不明就立即读一次（读失败标失效）。回归测试：`InputServiceCheckTests.anUnknownStartingProcessIsReadAfterTheFirstInput`（不在跑、读失败两种参数） |
 | 2026-12-17 | 收尾 socket 上的连接串行处理，一条不说话的连接让收尾中的进程退不掉 | `Sources/DeviceUseCommand/Daemon/DaemonServer.swift` · `whileDraining` | 已修（第 3 轮，未复审） | 并行处理、收尾结束时取消，且不计入空闲与收尾等待。回归测试：`DaemonServerTests.aSilentConnectionAtTheDrainingSocketDoesNotKeepTheServerAlive` |
 | 2026-12-17 | 别的版本的状态少一个后加的字段就解码失败，`daemon status` 不列、`stop --all` 漏停 | `Sources/DeviceUseCommand/Daemon/DaemonProtocol.swift` · `DaemonStatus` | 已修（第 3 轮，未复审） | 进程号、版本、可执行文件、启动时间之外的字段缺失时取默认值。回归测试：`DaemonProtocolTests.aStatusWithoutLaterFieldsIsRead` |
+| 2026-12-17 | 推 formula 失败后原样重跑会被“tap 与远端一致”的预检拦下（退出码 2，提示 pull） | `Scripts/Release.sh` · 预检 | 已修 | tap 只许领先本版本的 formula 提交，重跑时接着推送；dry run 也查 tap。复现：领先一个 `device-use 0.11.0` 提交的临时 tap，修前 dry run 退出码 2，修后 0；领先别的提交仍是 2 |
+| 2026-12-17 | 残留的草稿 release 让 formula 指向下载不了的地址 | `Scripts/Release.sh` · 发布 | 已修（推测，未复现） | 已存在的 release 是草稿就先发布；先从公开地址下载、用下载到的文件算校验和，再写 formula。没能构造出 `gh` 在发布一步失败时留下草稿的场景 |
+| 2026-12-17 | 预检里的命令失败（`git fetch`、detached HEAD）时退出码是 1，还提示重跑会保留已做的 | `Scripts/Release.sh` · `finish` | 已修 | 按阶段区分退出码与提示：预检 2，编译打包 1（什么都没发布），发布 1（重跑接着做）。复现：tap 的远端不存在时 dry run 退出码 2、提示“Nothing was built or published.” |
+| 2026-12-17 | `pipefail` 下 `otool -L … | grep -q` 可能被 SIGPIPE 误判为没链接 CoreDevice | `Scripts/Release.sh` · 核对 | 已修（推测，未复现） | 先取 `otool` 的输出再匹配 |
+| 2026-12-17 | 发版说明把“brew 下载不带隔离属性”写成已确认、提案详细设计里的 `AGENTS.md` 原文与实际不符、配套文档仍写待定 | `Documentations/Internal/Releasing.md`、提案 | 已修（文字） | 隔离属性标为发 0.11.0 时核实；提案按实际更正 |

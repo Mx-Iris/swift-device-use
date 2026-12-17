@@ -7,7 +7,7 @@
 - **所属愿景**: 无
 - **关联提案**: [0012 常驻进程](0012-shared-connection-daemon.md)（0.11.0，第一个要发的版本；brew 升级后常驻进程自然换新）；[0002 随库发布的 agent 插件](0002-agent-plugin.md)（skill 的前置检查教 agent 怎么安装与升级）
 - **实现分支 / PR**: `feature/releases-and-homebrew`
-- **配套文档**: 待定 —— 落地时登记发版说明的链接
+- **配套文档**: [发版说明](../Internal/Releasing.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -38,13 +38,13 @@
 **tag。** 写成 `<version>`，不带 v（与 `swift-section` 一致），带注释，指向发版时已推送的 `main` 提交。
 
 **发版脚本。** `Scripts/Release.sh <version> --notes <file>`，在装了 Xcode 27 的 Apple Silicon Mac 上跑，依次：
-- 检查：在 `main` 上、工作区干净、与 `origin/main` 一致；参数与 `version` 相同；tag 没被别的提交占用；`gh` 已登录；tap 检出干净且与远端一致；说明文件存在且不空。
+- 检查：参数与 `version` 相同；说明文件存在且不空；tap 检出在分支上、干净、不落后于远端，领先的只能是本版本的 formula 提交（上次推送失败留下的）；正式发布时另查在 `main` 上、工作区干净、与 `origin/main` 一致、tag 没被别的提交占用、`gh` 已登录。检查里的任何失败（包括 `git fetch`）都是退出码 2，什么都没编、没发布。
 - 编译：`swift build -c release`（预检已要求在 Apple Silicon 上跑，原生编出来就是 arm64），有 `queued-build` 就经它排队；`--scratch-path` 可以指定，agent 照规矩用自己的目录。
 - 核对：编出的 `device-use --version` 等于版本号，`lipo -archs` 是 `arm64`，链接着 CoreDevice。
 - 打包：`device-use-<version>-macos-arm64.tar.gz`，内含 `device-use` 与 `LICENSE`，算 SHA-256。
-- 发布：打 tag 并推送；`gh release create` 上传压缩包，说明用 `--notes` 的文件，末尾由脚本接上固定的「Install」一段；整份重写 tap 里的 `Formula/device-use.rb`，提交并推送；最后下载 release 上的压缩包，核对 SHA-256 与 formula 一致。
-- `--dry-run` 只做检查（不查分支与推送状态）、编译、核对、打包，并打印 formula 的预览，什么都不发布。
-- 中途失败可以原样重跑：tag 已在当前提交上就跳过；release 已存在就不重新上传，改用它已有压缩包的 SHA-256 写 formula。这样 release 上的文件与 formula 永远对得上。
+- 发布：打 tag 并推送；`gh release create` 上传压缩包，说明用 `--notes` 的文件，末尾由脚本接上固定的「Install」一段；从公开地址下载这个压缩包，用下载到的文件的 SHA-256 整份重写 tap 里的 `Formula/device-use.rb`，提交并推送。先确认能公开下载再写 formula，formula 不会指向下载不了的地址。
+- `--dry-run` 做检查（不查本仓库的分支与推送状态，tap 照查）、编译、核对、打包，并打印 formula 的预览，什么都不发布。
+- 中途失败可以原样重跑：tag 已在当前提交上就跳过；release 已存在就不重新上传，缺文件时补传、还是草稿就发布；formula 提交了却没推上去的，预检放行、接着推送。formula 一律取公开下载到的文件的校验和，与用户下载到的永远对得上。编译、核对、打包失败时退出码 1、什么都没发布；发布阶段失败时退出码 1、重跑接着做。
 
 **release 说明。** 收尾的 agent 照 `write-release-notes` skill 写用户看得到的变化。脚本在末尾接上固定的「Install」：推荐 `brew install mx-iris/tap/device-use`，已装的 `brew upgrade device-use`；写明要 Apple Silicon 与 Xcode 27；从源码编的办法放在后面。
 
@@ -105,9 +105,9 @@ Scripts/Release.sh 0.12.0 --notes notes.md
                  (--dry-run stops here and prints the formula)
   -> tag         git tag -a 0.12.0; git push origin 0.12.0          (skipped when already on HEAD)
   -> release     gh release create 0.12.0 <asset> --notes notes + Install section
-                                                                    (exists: reuse its asset's sha256)
-  -> formula     homebrew-tap/Formula/device-use.rb rewritten, committed, pushed
-  -> verify      download the asset; its sha256 equals the formula's
+                                                                    (exists: upload if missing, publish a draft)
+  -> download    the public asset URL (up to 5 tries); its sha256 goes into the formula
+  -> formula     homebrew-tap/Formula/device-use.rb rewritten, committed, pushed (unpushed commit: pushed)
 ```
 
 ## 界面原型图
@@ -127,7 +127,8 @@ Scripts/Release.sh <version> --notes <file> [--tap <path>] [--scratch-path <path
   --scratch-path     SwiftPM build folder (default <repository>/.build)
   --dry-run          check, build, verify and package only; print the formula
 
-Exit status: 0 published (or dry run passed), 1 a step failed (rerun to continue), 2 usage or preflight error.
+Exit status: 0 published (or dry run passed), 1 a step failed (rerun to continue), 2 usage or preflight error
+(nothing built or published).
 ```
 
 formula（版本与 SHA-256 由脚本填）：
@@ -168,7 +169,7 @@ Already installed with Homebrew: `brew upgrade device-use`. Needs an Apple silic
 ```markdown
 ## Releases
 
-Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh <version> --notes <file>` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap`. If a step fails, run it again: it skips what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.
+Every change of `version` in `Sources/DeviceUseCommand/DeviceUseCommandLine.swift` is released once it is in `main` and pushed: write the notes for that version (user-visible changes only), then run `Scripts/Release.sh <version> --notes <file>` with your own `--scratch-path`. It tags the commit, publishes the GitHub release with the Apple silicon binary and an Install section that recommends Homebrew, and updates `Formula/device-use.rb` in `Mx-Iris/homebrew-tap` (checked out at `/Volumes/Repositories/Private/Personal/Other/homebrew-tap`; `--tap` picks another checkout). If a step fails, run the same command again: it keeps what is done. Changes that bump only the plugin version are not released. See `Documentations/Internal/Releasing.md`.
 ```
 
 ## 影响
@@ -227,4 +228,6 @@ README、skill（插件 0.11.1）、使用指南、`CLAUDE.md` 与 `AGENTS.md`�
 | 2026-12-17 | release 说明推荐用 brew 安装 | 用户要求；由脚本在说明末尾接上固定的「Install」一段，不靠每次手写 |
 | 2026-12-17 | 用户批准，开始实现 | 状态改 Accepted |
 | 2026-12-17 | 第 1 步：不加 `--arch arm64` | 预检已要求在 Apple Silicon 上跑，原生编译就是 arm64，并由 `lipo -archs` 核对；`--arch` 会让 SwiftPM 改走 XCBuild、产物换位置 |
+| 2026-12-17 | 审查：formula 取公开下载到的文件的校验和，草稿先发布 | 原先 formula 先推送、最后才核对公开下载；残留的草稿 release 会让 formula 指向下载不了的地址。现在先下载再写 formula |
+| 2026-12-17 | 审查：tap 只许领先本版本的 formula 提交；预检失败一律退出码 2；dry run 也查 tap | 推 formula 失败后原样重跑会被“与远端一致”的检查拦下；预检里 `git fetch` 失败原先退出码是 1，还提示重跑会保留已做的；dry run 查 tap 才能在发布前发现 tap 的问题，也让这条能复现 |
 | 2026-12-17 | 第 1 步：每次打的压缩包校验和不同 | tar 里带文件时间，重编一次校验和就变；所以 formula 一律取 release 上那份文件的校验和，重跑时不重新上传 |

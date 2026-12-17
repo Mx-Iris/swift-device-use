@@ -11,10 +11,11 @@
 #   --dry-run              check, build, verify and package only, and print the formula; publishes nothing
 #
 # Run it on main, clean and pushed, on an Apple silicon Mac with Xcode 27. When a step fails, run the
-# same command again: a tag already on this commit, a release already published and a formula already up
-# to date are kept, and the formula always takes the checksum of the file the release holds.
+# same command again: a tag already on this commit, a release already published and a formula commit not
+# yet pushed are kept, and the formula always takes the checksum of the file the release serves.
 #
-# Exit status: 0 released (or the dry run passed), 1 a step failed, 2 a usage or preflight error.
+# Exit status: 0 released (or the dry run passed), 1 a step failed (rerun), 2 a usage or preflight error
+# (nothing was built or published).
 set -euo pipefail
 
 repositoryRoot=${0:A:h:h}
@@ -43,13 +44,17 @@ step() {
 }
 
 workDirectory=""
+# preflight, then build (nothing published yet), then publish.
+phase=preflight
 finish() {
   local exitStatus=$?
   [[ -n $workDirectory ]] && rm -rf "$workDirectory"
-  if (( exitStatus != 0 && exitStatus != 2 )); then
-    print -u2 "The release stopped. Fix the cause and run the same command again: it keeps what is already done."
-    exit 1
-  fi
+  (( exitStatus == 0 )) && return
+  case $phase in
+    preflight) print -u2 "Nothing was built or published."; exit 2 ;;
+    build) print -u2 "Nothing was published. Fix the cause and run the same command again."; exit 1 ;;
+    *) print -u2 "The release stopped. Fix the cause and run the same command again: it keeps what is already done."; exit 1 ;;
+  esac
 }
 trap finish EXIT
 
@@ -86,20 +91,30 @@ if ! $dryRun; then
   gh auth status >/dev/null 2>&1 || preflightFailure "gh is not logged in to GitHub."
   [[ $(git -C "$repositoryRoot" branch --show-current) == main ]] || preflightFailure "Release from main."
   [[ -z $(git -C "$repositoryRoot" status --porcelain) ]] || preflightFailure "The working tree has uncommitted changes."
-  git -C "$repositoryRoot" fetch --quiet origin main --tags
+  git -C "$repositoryRoot" fetch --quiet origin main --tags || preflightFailure "Fetching origin main and its tags failed."
   head=$(git -C "$repositoryRoot" rev-parse HEAD)
   [[ $head == $(git -C "$repositoryRoot" rev-parse origin/main) ]] \
     || preflightFailure "main is not the same as origin/main; push or pull first."
   if taggedCommit=$(git -C "$repositoryRoot" rev-parse --verify --quiet "refs/tags/$version^{commit}"); then
     [[ $taggedCommit == "$head" ]] || preflightFailure "The tag $version already marks another commit, $taggedCommit."
   fi
-  [[ -d $tapPath/.git ]] || preflightFailure "No checkout of $tapSlug at $tapPath; clone it there or pass --tap."
-  [[ -z $(git -C "$tapPath" status --porcelain) ]] || preflightFailure "The tap checkout $tapPath has uncommitted changes."
-  tapBranch=$(git -C "$tapPath" branch --show-current)
-  git -C "$tapPath" fetch --quiet origin "$tapBranch"
-  [[ $(git -C "$tapPath" rev-parse HEAD) == $(git -C "$tapPath" rev-parse "origin/$tapBranch") ]] \
-    || preflightFailure "The tap checkout is not the same as origin/$tapBranch; pull first."
 fi
+
+# The tap is checked in a dry run too: it is where the formula goes.
+[[ -d $tapPath/.git ]] || preflightFailure "No checkout of $tapSlug at $tapPath; clone it there or pass --tap."
+[[ -z $(git -C "$tapPath" status --porcelain) ]] || preflightFailure "The tap checkout $tapPath has uncommitted changes."
+tapBranch=$(git -C "$tapPath" branch --show-current)
+[[ -n $tapBranch ]] || preflightFailure "The tap checkout $tapPath is not on a branch."
+git -C "$tapPath" fetch --quiet origin "$tapBranch" || preflightFailure "Fetching origin/$tapBranch into $tapPath failed."
+git -C "$tapPath" merge-base --is-ancestor "origin/$tapBranch" HEAD \
+  || preflightFailure "The tap checkout is behind or apart from origin/$tapBranch; pull first."
+# Ahead only by this version's formula commit, which an earlier run committed but could not push.
+for unpushedSubject in ${(f)"$(git -C "$tapPath" log --format=%s "origin/$tapBranch..HEAD")"}; do
+  [[ $unpushedSubject == "device-use $version" ]] \
+    || preflightFailure "The tap checkout has an unpushed commit other than this version's formula: $unpushedSubject"
+done
+
+phase=build
 
 # --- Build, check and package.
 
@@ -116,7 +131,8 @@ step "Checking the binary"
 builtVersion=$("$binaryPath" --version)
 [[ $builtVersion == "$version" ]] || stepFailure "The binary says it is $builtVersion, not $version."
 [[ $(lipo -archs "$binaryPath") == arm64 ]] || stepFailure "The binary is not arm64 only: $(lipo -archs "$binaryPath")."
-otool -L "$binaryPath" | grep -q "$coreDeviceBinary" || stepFailure "The binary does not link $coreDeviceBinary."
+linkedLibraries=$(otool -L "$binaryPath")
+[[ $linkedLibraries == *"$coreDeviceBinary"* ]] || stepFailure "The binary does not link $coreDeviceBinary."
 
 assetName=device-use-$version-macos-arm64.tar.gz
 artifactsDirectory=$scratchPath/release-artifacts/$version
@@ -164,6 +180,7 @@ fi
 
 # --- Publish. Each step keeps what an earlier run already did.
 
+phase=publish
 workDirectory=$(mktemp -d)
 
 step "Tagging $head as $version"
@@ -176,12 +193,15 @@ fi
 
 step "Publishing the GitHub release"
 if gh release view "$version" --repo "$repositorySlug" >/dev/null 2>&1; then
-  # Already published: keep its file, so the formula matches what people download.
-  if ! gh release download "$version" --repo "$repositorySlug" --pattern "$assetName" --dir "$workDirectory" >/dev/null 2>&1; then
+  # Created by an earlier run: keep its file, so the formula matches what people download.
+  releaseAssets=$(gh release view "$version" --repo "$repositorySlug" --json assets --jq '.assets[].name')
+  if [[ ${(f)releaseAssets} != *"$assetName"* ]]; then
     gh release upload "$version" "$assetPath" --repo "$repositorySlug" || stepFailure "Uploading $assetName failed."
-    cp "$assetPath" "$workDirectory/$assetName"
   fi
-  assetChecksum=$(shasum -a 256 "$workDirectory/$assetName" | cut -d ' ' -f 1)
+  # A run that stopped while publishing can leave a draft, which nobody else can download.
+  if [[ $(gh release view "$version" --repo "$repositorySlug" --json isDraft --jq .isDraft) == true ]]; then
+    gh release edit "$version" --repo "$repositorySlug" --draft=false >/dev/null || stepFailure "Publishing the draft release failed."
+  fi
 else
   notesWithInstall=$workDirectory/notes.md
   {
@@ -201,6 +221,16 @@ EOF
     --title "device-use $version" --notes-file "$notesWithInstall" || stepFailure "Creating the release failed."
 fi
 
+# The formula takes the checksum of the file anyone downloads: a rebuilt package would differ.
+step "Downloading the published file"
+publishedPath=$workDirectory/published.tar.gz
+for attempt in 1 2 3 4 5; do
+  curl --fail --silent --show-error --location --output "$publishedPath" "$assetURL" && break
+  (( attempt < 5 )) || stepFailure "Downloading $assetURL failed."
+  sleep 3
+done
+assetChecksum=$(shasum -a 256 "$publishedPath" | cut -d ' ' -f 1)
+
 step "Updating Formula/device-use.rb in $tapSlug"
 mkdir -p "$tapPath/Formula"
 formulaText "$assetChecksum" > "$tapPath/Formula/device-use.rb"
@@ -211,13 +241,6 @@ fi
 if [[ -n $(git -C "$tapPath" log --oneline "origin/$tapBranch..HEAD") ]]; then
   git -C "$tapPath" push --quiet origin "$tapBranch" || stepFailure "Pushing the formula failed."
 fi
-
-step "Checking the published file"
-curl --fail --silent --show-error --location --output "$workDirectory/published.tar.gz" "$assetURL" \
-  || stepFailure "Downloading $assetURL failed."
-publishedChecksum=$(shasum -a 256 "$workDirectory/published.tar.gz" | cut -d ' ' -f 1)
-[[ $publishedChecksum == "$assetChecksum" ]] \
-  || stepFailure "The published file's sha256 is $publishedChecksum, the formula's $assetChecksum."
 
 print "Released device-use $version: https://github.com/$repositorySlug/releases/tag/$version"
 print "Install: brew install mx-iris/tap/device-use"
