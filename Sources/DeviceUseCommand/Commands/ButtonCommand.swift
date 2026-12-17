@@ -28,7 +28,7 @@ struct ButtonCommand: AsyncParsableCommand, InputStep {
     @Argument(help: "The button: \(ButtonName.allCases.map(\.rawValue).joined(separator: ", ")).")
     var name: ButtonName
 
-    @Option(help: "How long to hold the button, in seconds.")
+    @Option(parsing: .unconditional, help: "How long to hold the button, in seconds.")
     var duration: Double = 0.1
 
     @OptionGroup var options: SessionOptions

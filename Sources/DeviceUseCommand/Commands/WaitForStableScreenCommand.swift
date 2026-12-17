@@ -19,10 +19,11 @@ struct WaitForStableScreenCommand: AsyncParsableCommand, InputStep {
 
     @Option(
         name: .customLong("for"),
+        parsing: .unconditional,
         help: ArgumentHelp("How long the screen has to hold still, in seconds.", valueName: "seconds"))
     var stableSeconds: Double = 1
 
-    @Option(help: ArgumentHelp(
+    @Option(parsing: .unconditional, help: ArgumentHelp(
         "How long to keep watching, in seconds from the start; at least --for.",
         valueName: "seconds"))
     var timeout: Double = 10

@@ -156,7 +156,7 @@ struct WaitForTextCommand: AsyncParsableCommand, InputStep {
     @Argument(help: "The text to wait for.")
     var text: String
 
-    @Option(help: ArgumentHelp(
+    @Option(parsing: .unconditional, help: ArgumentHelp(
         "How long to keep looking, in seconds; 0 reads the screen once.",
         valueName: "seconds"))
     var timeout: Double = 10

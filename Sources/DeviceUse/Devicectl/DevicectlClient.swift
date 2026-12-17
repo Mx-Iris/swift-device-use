@@ -78,12 +78,25 @@ package struct DevicectlClient: Sendable {
     }
 
     /// Writes the device's general pasteboard, every item with every type and all of their data, to the Mac
-    /// pasteboard `hostPasteboardName`.
-    package func transferPasteboardToHost(named hostPasteboardName: String, ofDevice coreDeviceIdentifier: String) async throws {
-        try await runCheckingOutcome([
-            "device", "pasteboard", "transfer", "from", "--device", coreDeviceIdentifier,
-            "--data-policy", "all-resolved", "--host-pasteboard", hostPasteboardName,
-        ])
+    /// pasteboard `hostPasteboardName`, and returns how many items devicectl says it wrote: `0` when the
+    /// device pasteboard was empty, which leaves the Mac pasteboard untouched, and `nil` when devicectl does
+    /// not say.
+    @discardableResult
+    package func transferPasteboardToHost(named hostPasteboardName: String, ofDevice coreDeviceIdentifier: String) async throws -> Int? {
+        let transfer = try await outcomeCheckedResult(
+            of: DevicectlPasteboardTransfer.self,
+            arguments: [
+                "device", "pasteboard", "transfer", "from", "--device", coreDeviceIdentifier,
+                "--data-policy", "all-resolved", "--host-pasteboard", hostPasteboardName,
+            ])
+        return transfer?.itemCount
+    }
+
+    /// Leaves the device's general pasteboard as close to empty as devicectl can: one plain-text item with
+    /// no characters. devicectl cannot remove every item, and `transfer to` from an empty Mac pasteboard
+    /// only prints “Host pasteboard is empty.” and changes nothing.
+    package func emptyPasteboard(ofDevice coreDeviceIdentifier: String) async throws {
+        try await copyToPasteboard("", ofDevice: coreDeviceIdentifier)
     }
 
     /// Replaces the device's general pasteboard with every item and type of the Mac pasteboard
@@ -168,11 +181,22 @@ package struct DevicectlClient: Sendable {
     /// Runs a command whose result this package does not read, and fails when devicectl reports an outcome
     /// other than success.
     private func runCheckingOutcome(_ arguments: [String], standardInput: Data? = nil) async throws {
+        _ = try await outcomeCheckedResult(of: IgnoredResult.self, arguments: arguments, standardInput: standardInput)
+    }
+
+    /// Runs devicectl, fails when it reports an outcome other than success, and returns its result when the
+    /// result reads as `Result`; `nil` when it does not, since these commands are judged by their outcome.
+    private func outcomeCheckedResult<Result: Decodable>(
+        of resultType: Result.Type,
+        arguments: [String],
+        standardInput: Data? = nil
+    ) async throws -> Result? {
         let output = try await runJSONCommand(arguments, standardInput)
-        let document = try? JSONDecoder().decode(DevicectlDocument<IgnoredResult>.self, from: output)
+        let document = try? JSONDecoder().decode(DevicectlDocument<Result>.self, from: output)
         if let outcome = document?.info?.outcome, outcome != "success" {
             throw DeviceUseError(.devicectlFailed, "devicectl \(arguments.joined(separator: " ")) finished with outcome \(outcome).")
         }
+        return document?.result
     }
 
     private struct IgnoredResult: Decodable {

@@ -1088,9 +1088,14 @@ struct PasteRestorePasteboardCommandTests {
         string: "允许粘贴", confidence: 1, frame: CGRect(x: 350, y: 900, width: 128, height: 36))
 
     /// A devicectl that saves, writes and restores the pasteboard, captures iPhone 11 screenshots, and records
-    /// the pasteboard commands it ran.
+    /// the pasteboard commands it ran. With `deviceHoldsNothing`, saving reports an empty device pasteboard.
     private final class PasteboardDevicectl: Sendable {
         private let recordedPasteboardCommands = Mutex<[[String]]>([])
+        private let deviceHoldsNothing: Bool
+
+        init(deviceHoldsNothing: Bool = false) {
+            self.deviceHoldsNothing = deviceHoldsNothing
+        }
 
         /// The first four words of each pasteboard command, oldest first.
         var pasteboardCommands: [[String]] {
@@ -1104,6 +1109,9 @@ struct PasteRestorePasteboardCommandTests {
                     return try await screenshots.runJSONCommand(arguments, standardInput)
                 }
                 recordedPasteboardCommands.withLock { $0.append(Array(arguments.prefix(4))) }
+                if deviceHoldsNothing, arguments.starts(with: ["device", "pasteboard", "transfer", "from"]) {
+                    return Data(#"{"info": {"outcome": "success"}, "result": {"itemCount": 0, "types": []}}"#.utf8)
+                }
                 return Data(#"{"info": {"outcome": "success"}, "result": {}}"#.utf8)
             }
         }
@@ -1150,6 +1158,30 @@ struct PasteRestorePasteboardCommandTests {
             ["device", "pasteboard", "transfer", "to"],
         ])
         #expect(recorded.standardOutput == ["Pasted 2 characters without a paste prompt and restored the pasteboard on Test iPhone."])
+    }
+
+    @Test("paste --restore-pasteboard says it emptied a pasteboard that was empty, in words and in JSON")
+    func restorePasteboardSaysItEmptiedAnEmptyPasteboard() async throws {
+        let recorded = RecordedStreams()
+        let jsonRecorded = RecordedStreams()
+        let devicectl = PasteboardDevicectl(deviceHoldsNothing: true)
+
+        let run = try await runPaste(["你好", "--restore-pasteboard"], lines: [], devicectl: devicectl, recorded: recorded)
+        try await runPaste(
+            ["你好", "--restore-pasteboard", "--json"], lines: [], devicectl: PasteboardDevicectl(deviceHoldsNothing: true), recorded: jsonRecorded)
+
+        #expect(run.error == nil)
+        #expect(devicectl.pasteboardCommands == [
+            ["device", "pasteboard", "transfer", "from"],
+            ["device", "pasteboard", "copy", "--device"],
+            ["device", "pasteboard", "copy", "--device"],
+        ])
+        #expect(recorded.standardOutput == [
+            "Pasted 2 characters without a paste prompt and emptied the pasteboard again on Test iPhone. It was empty before; it now holds one empty text item, the closest to empty devicectl can leave it.",
+        ])
+        let data = try decodedData(in: try #require(jsonRecorded.standardOutput.first))
+        let outcome = try #require(data["pasteOutcome"] as? [String: Bool])
+        #expect(outcome == ["promptAppeared": false, "promptAllowed": false, "pasteboardRestored": true, "pasteboardWasEmpty": true])
     }
 
     @Test("with --allow-prompt too, paste allows the prompt, restores the pasteboard and says both")

@@ -127,13 +127,18 @@ struct PasteCommand: AsyncParsableCommand, InputStep {
                 note: "The device pasteboard holds the pasted text until it is restored or replaced.",
                 pasteOutcome: record)
         }
+        let restored = outcome.pasteboardWasEmpty ? "emptied the pasteboard again" : "restored the pasteboard"
         let detail = switch (outcome.promptAllowed, outcome.pasteboardRestored) {
-        case (true, true): "\(pasted), allowed the paste prompt and restored the pasteboard"
+        case (true, true): "\(pasted), allowed the paste prompt and \(restored)"
         case (true, false): "\(pasted) and allowed the paste prompt"
-        case (false, true): "\(pasted) without a paste prompt and restored the pasteboard"
+        case (false, true): "\(pasted) without a paste prompt and \(restored)"
         case (false, false): "\(pasted) without a paste prompt"
         }
-        return InputReport(detail: detail, pasteOutcome: record)
+        // devicectl cannot remove every item, so "emptied" needs saying what is left.
+        let note = outcome.pasteboardWasEmpty
+            ? "It was empty before; it now holds one empty text item, the closest to empty devicectl can leave it."
+            : nil
+        return InputReport(detail: detail, note: note, pasteOutcome: record)
     }
 
     func run() async throws {
@@ -151,11 +156,15 @@ struct PasteOutcomeRecord: Encodable, Equatable {
     /// The device pasteboard holds what it held before the paste again. `nil`, leaving the key out,
     /// without `--restore-pasteboard`.
     var pasteboardRestored: Bool?
+    /// `true` when the device pasteboard was empty before the paste, so restoring it left one empty text
+    /// item; `nil`, leaving the key out, otherwise.
+    var pasteboardWasEmpty: Bool?
 
     init(_ outcome: PasteOutcome, restoringPasteboard: Bool) {
         promptAppeared = outcome.promptAppeared
         promptAllowed = outcome.promptAllowed
         pasteboardRestored = restoringPasteboard ? outcome.pasteboardRestored : nil
+        pasteboardWasEmpty = restoringPasteboard && outcome.pasteboardWasEmpty ? true : nil
     }
 }
 
@@ -188,11 +197,24 @@ struct KeyArgument: ExpressibleByArgument {
 
 /// Modifier keys named on the command line, separated by commas.
 struct ModifierList: ExpressibleByArgument {
-    static let namedModifiers: [String: KeyModifierFlags] = [
-        "command": .command, "shift": .shift, "option": .option, "control": .control,
+    /// Every modifier's name, in the order `--modifiers` lists them in its help.
+    static let orderedModifiers: [(name: String, flag: KeyModifierFlags)] = [
+        ("command", .command), ("shift", .shift), ("option", .option), ("control", .control),
     ]
 
+    static let namedModifiers = Dictionary(uniqueKeysWithValues: orderedModifiers.map { modifier in (modifier.name, modifier.flag) })
+
     var flags: KeyModifierFlags
+
+    /// The names of the modifiers held, in the order of ``orderedModifiers`` whatever order they were given in,
+    /// such as `command and shift` or `command, option and control`.
+    var spokenNames: String {
+        let names = Self.orderedModifiers.filter { modifier in flags.contains(modifier.flag) }.map(\.name)
+        guard let lastName = names.last, names.count > 1 else {
+            return names.first ?? ""
+        }
+        return names.dropLast().joined(separator: ", ") + " and " + lastName
+    }
 
     init?(argument: String) {
         var flags: KeyModifierFlags = []
@@ -227,7 +249,10 @@ struct KeyCommand: AsyncParsableCommand, InputStep {
 
     func perform(on session: InputSession) async throws -> String {
         try await session.typeKey(key.key, modifierFlags: modifiers?.flags ?? [])
-        return "Pressed key \(key.name)"
+        guard let modifiers, !modifiers.flags.isEmpty else {
+            return "Pressed key \(key.name)"
+        }
+        return "Pressed key \(key.name) with \(modifiers.spokenNames)"
     }
 
     func run() async throws {

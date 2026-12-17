@@ -12,6 +12,7 @@ struct SessionOptions: ParsableArguments {
 
     @Option(
         name: .customLong("settle-duration"),
+        parsing: .unconditional,
         help: ArgumentHelp("Seconds to wait after the final barrier before exiting (default 0.1). For measuring delivery.", visibility: .hidden))
     var settleDuration: Double?
 
@@ -40,6 +41,7 @@ struct ScreenshotAfterInputOptions: ParsableArguments {
 
     @Option(
         name: .customLong("screenshot-delay"),
+        parsing: .unconditional,
         help: ArgumentHelp("Seconds to wait between the input and the screenshot (default 0.5).", valueName: "seconds"))
     var screenshotDelay: Double?
 

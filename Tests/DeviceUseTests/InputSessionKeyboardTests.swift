@@ -68,6 +68,20 @@ struct InputSessionKeyboardTests {
         #expect(transport.takeEvents().isEmpty)
     }
 
+    @Test("the refusal points to pasting, by the command and by the library call, since either may have asked to type")
+    func unsupportedCharacterMessagePointsToPaste() async throws {
+        let clock = ImmediateClock()
+        let session = InputSession.recording(transport: RecordingInputTransport(clock: clock), clock: clock)
+
+        let error = try await #require(throws: DeviceUseError.self) {
+            try await session.typeText("中文")
+        }
+
+        #expect(error.code == .unsupportedCharacter)
+        #expect(error.description.contains("device-use paste"))
+        #expect(error.description.contains("InputSession.paste(_:options:)"))
+    }
+
     @Test("a shortcut holds its modifiers before the key goes down and releases them after it comes up")
     func typeKeyPressesModifiersAroundTheKey() async throws {
         let clock = ImmediateClock()

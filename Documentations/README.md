@@ -4,10 +4,10 @@
 
 | 文档 | 说明 |
 |------|------|
-| [Guides/CommandLineUsage.md](Guides/CommandLineUsage.md) | 使用指南：命令行与库怎么用、坐标空间、截图找字、截一块与等画面静止、`type` 与 `paste` 的取舍（含 Control-空格切输入法）、粘贴确认框与恢复剪贴板、脚本逐步截图、送达保证与设备前提 |
-| [Internal/CoreDeviceBinding.md](Internal/CoreDeviceBinding.md) | 实现说明：桩 XCFramework、手写 CoreDevice 接口、devicectl 调用方式、Vision 识别与剪贴板恢复的取舍、判定画面静止的门槛，与提案的差异 |
+| [Guides/CommandLineUsage.md](Guides/CommandLineUsage.md) | 使用指南：命令行与库怎么用、坐标空间、截图找字、截一块与等画面静止、`type` 与 `paste` 的取舍（含 Control-空格切输入法）、粘贴确认框与恢复剪贴板、脚本逐步截图、触控报成功却没反应（`dtuhidd` 的泄漏与免重启恢复）、送达保证与设备前提 |
+| [Internal/CoreDeviceBinding.md](Internal/CoreDeviceBinding.md) | 实现说明：桩 XCFramework、手写 CoreDevice 接口、devicectl 调用方式、Vision 识别与剪贴板恢复的取舍（含原来为空的剪贴板）、判定画面静止的门槛、取到能力后为什么要等（`dtuhidd` 泄漏的诊断），与提案的差异 |
 | [Internal/ReviewRulings.md](Internal/ReviewRulings.md) | 已裁决清单：代码审查里判为误报、不修或改了做法的发现，每次审查前先对照 |
-| [Glossary.md](Glossary.md) | 术语表：远程 HID、CoreDevice 标识、归一化坐标、barrier、稳定时间、画面静止、桩 XCFramework、截图找字 |
+| [Glossary.md](Glossary.md) | 术语表：远程 HID、dtuhidd、CoreDevice 标识、归一化坐标、barrier、稳定时间、画面静止、桩 XCFramework、截图找字 |
 | [Evolutions/README.md](Evolutions/README.md) | 提案状态表 |
 | [Evolutions/0001-physical-device-input.md](Evolutions/0001-physical-device-input.md) | 新建本库的提案：经 CoreDevice 远程 HID 给真机发触摸、键盘与硬件按键，库加命令行 |
 | [Evolutions/0002-agent-plugin.md](Evolutions/0002-agent-plugin.md) | 提案：随库发布 agent 插件 `device-use`，教 agent 用命令行操控真机 |

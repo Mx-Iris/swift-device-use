@@ -12,6 +12,16 @@ struct CommandLineParsingTests {
         return try #require(command as? Command)
     }
 
+    /// The message a failed parse of `arguments` prints, or `nil` when they parse.
+    private func messageOfParsing(_ arguments: [String]) -> String? {
+        do {
+            _ = try DeviceUseCommandLine.parseAsRoot(arguments)
+            return nil
+        } catch {
+            return DeviceUseCommandLine.message(for: error)
+        }
+    }
+
     private func exitCodeOfParsing(_ arguments: [String]) -> ExitCode? {
         do {
             _ = try DeviceUseCommandLine.parseAsRoot(arguments)
@@ -402,6 +412,33 @@ struct CommandLineParsingTests {
         #expect(exitCodeOfParsing(arguments) == .validationFailure)
     }
 
+    @Test("a negative number after a numeric option is that option's value, so rotate turns counterclockwise")
+    func negativeRadiansTurnCounterclockwise() throws {
+        let rotate = try parse(["rotate", "400", "800", "--radians", "-0.5"], as: RotateCommand.self)
+        #expect(rotate.radians == -0.5)
+    }
+
+    @Test("a negative number after a numeric option is refused for what it is, not as a missing value", arguments: [
+        (["tap", "1", "2", "--settle-duration", "-1"], "--settle-duration must be zero or a positive number"),
+        (["tap", "1", "2", "--screenshot", "/tmp/device-use-after.png", "--screenshot-delay", "-1"], "--screenshot-delay must be zero or a positive number"),
+        (["long-press", "1", "2", "--duration", "-1"], "--duration must be a positive number"),
+        (["swipe", "0", "0", "1", "1", "--duration", "-1"], "--duration must be a positive number"),
+        (["drag", "0", "0", "1", "1", "--hold", "-1"], "--hold must be a positive number"),
+        (["drag", "0", "0", "1", "1", "--duration", "-1"], "--duration must be a positive number"),
+        (["pinch", "10", "10", "--scale", "-2"], "--scale must be a positive number"),
+        (["pinch", "10", "10", "--scale", "2", "--duration", "-1"], "--duration must be a positive number"),
+        (["rotate", "10", "10", "--radians", "1", "--duration", "-1"], "--duration must be a positive number"),
+        (["button", "home", "--duration", "-1"], "--duration must be a positive number"),
+        (["wait-for-text", "OK", "--timeout", "-1"], "--timeout must be zero or a positive number"),
+        (["wait-for-stable-screen", "--for", "-1"], "--for must be a positive number"),
+        (["wait-for-stable-screen", "--timeout", "-1"], "--timeout must be a positive number"),
+    ])
+    func negativeNumbersAreRefusedForWhatTheyAre(arguments: [String], expectedMessage: String) {
+        let message = messageOfParsing(arguments)
+        #expect(message?.contains(expectedMessage) == true, "\(arguments.joined(separator: " ")) printed \(message ?? "nothing")")
+        #expect(exitCodeOfParsing(arguments) == .validationFailure)
+    }
+
     @Test("type and paste need the text either as an argument or from standard input")
     func requiresTextFromExactlyOneSource() throws {
         #expect(exitCodeOfParsing(["type"]) == .validationFailure)
@@ -582,6 +619,27 @@ struct CommandLineParsingTests {
 
         #expect(exitCodeOfParsing(["key", "V"]) == .validationFailure)
         #expect(exitCodeOfParsing(["key", "v", "--modifiers", "command,hyper"]) == .validationFailure)
+    }
+}
+
+extension CommandLineParsingTests {
+    @Test("key says which modifiers it held, in the order --modifiers lists them in its help")
+    func keyReportsItsModifiers() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let session = InputSession.recording(transport: transport, clock: clock)
+
+        let plain = try parse(["key", "return"], as: KeyCommand.self)
+        let inputMethodSwitch = try parse(["key", "space", "--modifiers", "control"], as: KeyCommand.self)
+        let shortcut = try parse(["key", "v", "--modifiers", "shift,command"], as: KeyCommand.self)
+        let threeModifiers = try parse(["key", "a", "--modifiers", "control,option,command"], as: KeyCommand.self)
+
+        #expect(try await plain.perform(on: session) == "Pressed key return")
+        #expect(try await inputMethodSwitch.perform(on: session) == "Pressed key space with control")
+        #expect(try await shortcut.perform(on: session) == "Pressed key v with command and shift")
+        #expect(try await threeModifiers.perform(on: session) == "Pressed key a with command, option and control")
+        // Four keys, each pressed and released, plus every modifier held around its key.
+        #expect(transport.takeEvents().filter { event in if case .key = event { true } else { false } }.count == 2 * (4 + 1 + 2 + 3))
     }
 }
 

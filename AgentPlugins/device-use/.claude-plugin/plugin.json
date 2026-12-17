@@ -1,6 +1,6 @@
 {
   "name": "device-use",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Teaches coding agents to drive a physical iPhone or iPad with the device-use CLI: touch, keyboard and hardware-button input over CoreDevice remote HID.",
   "author": {
     "name": "Mx-Iris",

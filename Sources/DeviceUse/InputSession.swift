@@ -779,7 +779,10 @@ public actor InputSession {
     /// prompt still waits for Allow, the app has not read the pasteboard yet, so it is left holding the
     /// pasted text and ``PasteOutcome/pasteboardRestored`` is `false`. When writing the text or sending
     /// Command-V fails, nothing was pasted, so the saved pasteboard is written back before the error is
-    /// thrown. The Mac pasteboard is removed in every case.
+    /// thrown. The Mac pasteboard is removed in every case. A device pasteboard that was empty cannot be
+    /// written back, since devicectl writes nothing from an empty Mac pasteboard; it is emptied instead, as
+    /// far as devicectl can (one plain-text item with no characters), and
+    /// ``PasteOutcome/pasteboardWasEmpty`` says so.
     ///
     /// - Throws: With ``PasteOptions/allowingPrompt``, after the text was written and Command-V sent:
     ///   ``DeviceUseError/Code/textNotFound`` when the prompt is on the screen but no line reads a known
@@ -795,9 +798,11 @@ public actor InputSession {
         let savedPasteboard = options.contains(.restoringPasteboard) ? SavedPasteboard() : nil
         // The saved copy stays on the Mac's pasteboard server until it is released, whatever happens below.
         defer { savedPasteboard?.release() }
+        var savedPasteboardWasEmpty = false
         if let savedPasteboard {
             do {
-                try await devicectl.transferPasteboardToHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+                let savedItemCount = try await devicectl.transferPasteboardToHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+                savedPasteboardWasEmpty = savedItemCount == 0
             } catch let error as DeviceUseError {
                 throw DeviceUseError(error.code, "Could not save the device pasteboard, so nothing was pasted: \(error.description)")
             }
@@ -810,7 +815,8 @@ public actor InputSession {
                 throw error
             }
             // Nothing was pasted, so the app cannot read the saved contents instead of the text: put them back.
-            throw await restoreAfterFailedPaste(savedPasteboard, failure: error, ofDevice: deviceIdentifier)
+            throw await restoreAfterFailedPaste(
+                savedPasteboard, wasEmpty: savedPasteboardWasEmpty, failure: error, ofDevice: deviceIdentifier)
         }
         var outcome = PasteOutcome()
         if options.contains(.allowingPrompt) || savedPasteboard != nil {
@@ -826,32 +832,44 @@ public actor InputSession {
         if let savedPasteboard, !outcome.promptAppeared || outcome.promptAllowed {
             do {
                 try await clock.sleep(for: Self.pasteboardRestoreDelay)
-                try await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+                try await writeBack(savedPasteboard, wasEmpty: savedPasteboardWasEmpty, ofDevice: deviceIdentifier)
             } catch let error as DeviceUseError {
                 throw DeviceUseError(
                     error.code,
                     "The text was pasted, but the device pasteboard could not be restored and may hold the pasted text: \(error.description)")
             }
             outcome.pasteboardRestored = true
+            outcome.pasteboardWasEmpty = savedPasteboardWasEmpty
         }
-        #log(.info, "Pasted \(text.count) characters; prompt appeared: \(outcome.promptAppeared), allowed: \(outcome.promptAllowed), pasteboard restored: \(outcome.pasteboardRestored)")
+        #log(.info, "Pasted \(text.count) characters; prompt appeared: \(outcome.promptAppeared), allowed: \(outcome.promptAllowed), pasteboard restored: \(outcome.pasteboardRestored), was empty: \(savedPasteboardWasEmpty)")
         return outcome
+    }
+
+    /// Puts back what the device pasteboard held before the paste: the saved Mac pasteboard, or, when the
+    /// device pasteboard `wasEmpty`, an empty one as far as devicectl can make it.
+    private func writeBack(_ savedPasteboard: SavedPasteboard, wasEmpty: Bool, ofDevice deviceIdentifier: String) async throws {
+        if wasEmpty {
+            try await devicectl.emptyPasteboard(ofDevice: deviceIdentifier)
+        } else {
+            try await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+        }
     }
 
     /// Writes `savedPasteboard` back after writing the text or sending Command-V failed with `failure`, and
     /// returns the error to throw: `failure` with its code kept, saying what the pasteboard holds now.
     private func restoreAfterFailedPaste(
         _ savedPasteboard: SavedPasteboard,
+        wasEmpty: Bool,
         failure: any Error,
         ofDevice deviceIdentifier: String
     ) async -> any Error {
         guard let failure = failure as? DeviceUseError else {
             // Cancellation and the like: put the pasteboard back as well as can be, and pass the error on.
-            try? await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+            try? await writeBack(savedPasteboard, wasEmpty: wasEmpty, ofDevice: deviceIdentifier)
             return failure
         }
         do {
-            try await devicectl.transferPasteboardFromHost(named: savedPasteboard.name, ofDevice: deviceIdentifier)
+            try await writeBack(savedPasteboard, wasEmpty: wasEmpty, ofDevice: deviceIdentifier)
         } catch {
             let restoreFailure = (error as? DeviceUseError)?.description ?? String(describing: error)
             #log(.error, "Restoring the pasteboard after a failed paste failed too")
@@ -860,7 +878,8 @@ public actor InputSession {
                 "Nothing was pasted, but the device pasteboard could not be restored and may hold the pasted text: \(failure.description) Restoring failed: \(restoreFailure)")
         }
         #log(.info, "Restored the pasteboard after a failed paste")
-        return DeviceUseError(failure.code, "Nothing was pasted, and the device pasteboard was restored: \(failure.description)")
+        let restoredState = wasEmpty ? "emptied again, as it was before" : "restored"
+        return DeviceUseError(failure.code, "Nothing was pasted, and the device pasteboard was \(restoredState): \(failure.description)")
     }
 
     /// The V key, for Command-V.
@@ -1040,10 +1059,15 @@ public struct PasteOutcome: Hashable, Sendable {
     /// The device pasteboard holds what it held before the paste again. Only with
     /// ``PasteOptions/restoringPasteboard``, and not while the prompt waits for Allow.
     public var pasteboardRestored: Bool
+    /// The device pasteboard was empty before the paste, so restoring it emptied it instead: it now holds
+    /// one plain-text item with no characters, the closest to empty devicectl can leave it. Only `true`
+    /// along with ``pasteboardRestored``.
+    public var pasteboardWasEmpty: Bool
 
-    package init(promptAppeared: Bool = false, promptAllowed: Bool = false, pasteboardRestored: Bool = false) {
+    package init(promptAppeared: Bool = false, promptAllowed: Bool = false, pasteboardRestored: Bool = false, pasteboardWasEmpty: Bool = false) {
         self.promptAppeared = promptAppeared
         self.promptAllowed = promptAllowed
         self.pasteboardRestored = pasteboardRestored
+        self.pasteboardWasEmpty = pasteboardWasEmpty
     }
 }

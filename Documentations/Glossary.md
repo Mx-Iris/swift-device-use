@@ -18,6 +18,12 @@ CoreDevice 与 `devicectl` 给每台设备分配的 UUID，例如 `638B051D-4C1F
 
 - **主要出现在**：`Sources/DeviceUse/DeviceDescription.swift`、`Sources/DeviceUse/Devicectl/DeviceResolver.swift`
 
+### dtuhidd
+
+设备上开发者磁盘映像里的远程 HID 服务进程（`/System/Developer/usr/libexec/dtuhidd`），接收 CoreDevice 经 `com.apple.coredevice.hid.indigo` 等服务发来的事件。每个能力连接是它的一个会话：会话里建五个虚拟 HID 服务，事件排队到 `backboardd` 接管后才送出。它每个会话泄漏一条到 `backboardd` 的管理连接，所以用久了触摸会被丢弃；结束它（`devicectl device process signal`）后设备按需重新拉起，泄漏清零。
+
+- **主要出现在**：`Sources/DeviceUse/Transport/CapabilityLookupSettling.swift`、`Documentations/Internal/CoreDeviceBinding.md`、`Documentations/Guides/CommandLineUsage.md`
+
 ### input script（输入脚本）
 
 `device-use run` 读入的文本：一行一步，写法是去掉 `device-use` 前缀的输入子命令（`tap 509 818`、`type "hello"`），外加只在脚本里有的 `wait <seconds>`；按 shell 规则拆词但不做展开，`#` 起注释。整份脚本先校验再连接，在同一个会话上按序执行，遇到第一个失败的步骤即停。

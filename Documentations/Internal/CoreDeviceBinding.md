@@ -33,14 +33,23 @@ CoreDevice 的类型对 Swift 6 而言不是 `Sendable`；`@preconcurrency` 压�
 **“已连接”指隧道，不指数据线；会话自己连接设备。**
 CoreDevice 报告的 `connected` 只表示它此刻有一条到设备的隧道。隧道在 devicectl 或 CoreDevice 客户端需要时建立，空闲一段时间后关闭；插着线的 iPhone 空闲时报 `disconnected`（`devicectl list devices` 的文本输出显示为 “available (paired)”）。`transportType` 是上一条隧道走的方式，不是插线状态：同一台插着线的 iPhone 实测既出现过 `wired`，也出现过 `localNetwork`。所以 `DeviceResolver` 不要求 `connected`：给了标识就按标识匹配；没给时在“已连接或上次经数据线连接”的真机里挑唯一一台，这只是线索，挑不中时提示调用方指明设备。字段因此命名为 `wasLastConnectedByCable`（最初叫 `isAttachedByCable`，夸大了含义）。`CoreDeviceInputTransport` 拿到 `RemoteDevice` 后先调 `connect()` 建立隧道。会话建立时也不再检查能力清单，因为 CoreDevice 只在隧道建立时才列出远程 HID 能力；真的不可用时，第一个动作报 `inputUnavailable`。这个问题是真机冒烟时发现的：不带 `--device` 的命令在设备空闲时报“没有已连接的真机”。
 
-**会话里第一个之后取到的能力，先等 0.5 秒再发。**
-设备会丢掉一个能力刚取到就发出的第一组事件，除非它是这条连接上第一个取到的能力；调用照样成功返回，没有任何报错。2026-11-26 在 iOS 27.2.1 的 iPhone 11 上用 `device-use run` 发现：“Home → 滑动”“Esc → 滑动”里的滑动没送达，只预取触摸能力时之后的第一次 Home 也没送达；隔开 0.5 秒就都送达。复现命令（从桌面第一页开始，修复前截图仍在第一页，修复后在第二页）：
+**每个能力取到后都先等 0.5 秒再发，第一个也不例外。**
+这条规矩分两次定下。第一次（2026-11-26）只针对第一个之后取到的能力：设备会丢掉一个能力刚取到就发出的第一组事件，除非它是这条连接上第一个取到的能力；调用照样成功返回，没有任何报错。2026-11-26 在 iOS 27.2.1 的 iPhone 11 上用 `device-use run` 发现：“Home → 滑动”“Esc → 滑动”里的滑动没送达，只预取触摸能力时之后的第一次 Home 也没送达；隔开 0.5 秒就都送达。复现命令（从桌面第一页开始，修复前截图仍在第一页，修复后在第二页）：
 
 ```sh
 printf 'button home\nwait 1\nswipe 700 900 100 900\n' | device-use run --device <udid>
 ```
 
-`CapabilityLookupSettling` 记下这是连接上第几次取能力，`CoreDeviceInputTransport` 取到能力后照它等待：第一次不等，之后每次等 0.5 秒。没有选择建会话时一次取齐：取键盘能力要约 0.5 秒，每条命令都要多付；只预取触摸能力又让后取到的按键丢事件，而且只按键的命令也慢 0.2 秒。现在只用一种输入的单条命令耗时不变，混用多种输入的会话每多一种输入多付一次 0.5 秒。键盘作为后取到的能力没有单独验证（要往设备打字），按同一规律处理。
+当时 `CapabilityLookupSettling` 记下这是连接上第几次取能力，第一次不等、之后每次等 0.5 秒；没有选择建会话时一次取齐（取键盘能力要约 0.5 秒，每条命令都要多付；只预取触摸能力又让后取到的按键丢事件）。
+
+第二次（2026-12-17）把第一个能力也算进来。FormMaster 的真机验收（iPhone 11，iOS 27.2.1，0.10.0）一天里两次遇到：几百条命令之后，触摸全部无效但照样报成功，按键与截图正常，拔插数据线无效，只有重启手机能恢复。经 pymobiledevice3 导出手机日志查明：
+
+- 每取一次能力，CoreDevice 就向设备上的 `com.apple.coredevice.hid.indigo`（或 `hid.universalhid`）建一个新 socket，设备上的 `dtuhidd` 为它开一个会话：按固定顺序建五个虚拟 HID 服务（`mainScreenButtons`、`avpCustom`、`mainKeyboard`、`mainTouchscreen`、`touchscreenGesture`），发来的事件先排队，等 `backboardd` 接管（日志 “Device opened, dispatched N pending events”）才送出；会话结束（“Resetting gesture state then canceling”）时没送出的就丢掉。
+- 每个会话还会向 `backboardd` 开一条 `type:Administrative` 的 IOHIDEventSystem 连接（“Activated admin HIDEventSystemClient matching HIDUniversalControlVirtualServiceKey”），会话结束时不关：`dtuhidd` 那次启动以来 113 次新增、0 次移除。这是 `dtuhidd` 的问题，不是本库能修的。
+- `backboardd` 每加一个服务都要通知所有这些连接，每个会话收到的通知数按每次会话 4 条线性增长，`mainTouchscreen` 被接管的延迟随之变长：`dtuhidd` 刚启动时 36 ms，第 109 次会话 152 ms，约每多一条连接 1 ms。单条 `tap` 的会话在设备上只持续约 145 ms（取能力、点按、barrier、100 ms 稳定时间），延迟一超过它，触控屏还没被接管会话就结束了（日志里 18 次会话的 `mainTouchscreen` 从没打开过），`backboardd` 只看到收尾时的抬起（“didn't see a previous touch down … skipping event”）。按键服务排第一、键盘排第三，所以触摸先失效。
+- 结束 `dtuhidd`（`devicectl device process signal --pid <pid> --signal SIGTERM`）后，设备在下一次连接时重新拉起它，泄漏清零：经用户同意实测，结束后第一次点按就打开了 Safari。
+
+所以现在 `CapabilityLookupSettling.settleDuration` 是每个能力取到后都等的 0.5 秒，`CoreDeviceInputTransport` 取到能力就等，不再计数。它让延迟在约 450 次会话之内不影响送达和手势节奏；超过之后事件仍排队、接管后一次送出，手势会走样，再往后又会丢。代价是每条发输入的单条命令多 0.5 秒（约 1.0 秒变约 1.5 秒），`run` 与复用的会话每种输入只付一次。真正的解法是让命令共用一条连接，另写常驻进程的提案。
 
 **每个动作都以 barrier 加等待结束。**
 模拟器里的 `dtuhidd` 在宿主连接断开时会丢掉尚未消费的事件（sim-use 记录过，见其仓库 `docs/ai/001-daemon-and-hid-lifecycle/001-dtuhidd-short-lived-clients.md`）。真机侧推测相同，所以每个动作最后发 barrier 并等 `settleDuration`，命令行进程才能发完就退。
@@ -93,6 +102,12 @@ Xcode 27 的设备交互经 XCUIAutomation 的远程自动化读界面、设方�
 **粘贴确认框靠 `dtpasteboardd` 认，按钮按整行匹配。**
 确认框的标题在各种语言里都含写入方的名字 `dtpasteboardd`，所以有一行含它就认为框在；允许按钮按已知的五种写法（英、简中、繁中、日、韩）整行匹配，因为每种语言的“不允许粘贴”都包含“允许粘贴”。要点“允许”时总照上文的对照与重试读一次界面方向，按它换算“允许”的位置再点：iPad 倒置时截图仍是竖的，只看截图横竖分不出竖屏与倒置。没有确认框（或不带 `--allow-prompt`）时不读方向，竖屏下没有确认框的粘贴不多花 0.3 秒。多行都是按钮文字、或转屏中 1 秒后仍对不上时报错且什么都不点。看到确认框之后的失败说明都以 “The text was written to the pasteboard and Command-V was sent” 开头，防止调用方重复粘贴。
 
+**原来为空的剪贴板写回成一个空的文字项。**
+设备剪贴板为空时，`transfer from` 只打印 “Device pasteboard is empty.”，结果的 `itemCount` 为 0，Mac 上的专用剪贴板不写；`transfer to` 遇到空的 Mac 剪贴板只打印 “Host pasteboard is empty.”、退出码 0、什么都不做。0.10.0 因此报 `restored the pasteboard`，设备上却留着粘贴的文字（2026-12-17 真机验收发现，用一个从没写过的命名设备剪贴板复现了 `itemCount: 0`）。`DevicectlClient.transferPasteboardToHost` 现在返回 `itemCount`（`devicectl` 不说时为 `nil`，按非空处理），为 0 时 `InputSession` 的三处写回（正常写回、写入或 Command-V 失败后的写回、取消时的尽力写回）都改走 `emptyPasteboard(ofDevice:)`，即 `pasteboard copy` 写入空的标准输入。devicectl 删不掉全部项目，这样留下一个 0 字节、三种文字类型的项目，粘贴出来什么都没有；`PasteOutcome.pasteboardWasEmpty` 与命令行的 `pasteboardWasEmpty`、`emptied the pasteboard again` 照实说明。写回的内容在 App 看来来自 `dtpasteboardd`：同一次验收里，恢复后在设置的搜索框手动粘贴照样弹确认框。
+
+**数值选项后面的负数按值读。**
+ArgumentParser 默认把以 `-` 开头的词当选项，`rotate --radians -0.5` 报 “Missing value for '--radians <radians>'”，逆时针只能写成 `--radians=-0.5`；`--screenshot-delay -1` 也因此报缺值，而不是“必须是零或正数”。命令行的 13 个数值选项都改为 `parsing: .unconditional`，紧跟的词一律当值读，再由各自的校验报错。
+
 **恢复剪贴板走 `devicectl device pasteboard transfer`，不加私有接口。**
 提案阶段先看了私有接口：私有的 `PasteboardSnapshot` 能做完整快照，但 `devicectl` 的 `pasteboard transfer from|to --data-policy all-resolved --host-pasteboard <name>` 已经公开了同一能力，写到一个专用名字的 Mac 剪贴板即可，不必为它再扩桩接口。`SavedPasteboard` 给出名字 `com.mxiris.device-use.saved-pasteboard.<UUID>`，从不碰 Mac 的通用剪贴板；用完调 `NSPasteboard.releaseGlobally()` 把它从 Mac 的剪贴板服务里删掉，写在 `defer` 里，正常返回、抛错与 Task 取消时都会释放；命令行进程被 Ctrl-C 直接杀掉时 `defer` 不执行，那个专用剪贴板会留在 Mac 的剪贴板服务里直到注销，设备剪贴板里留着粘贴的文字。粘贴的文字本身含 `dtpasteboardd` 时，它也会出现在屏幕上，这时还要看到“允许”按钮那一行才算有确认框。`DeviceUse` 因此直接 import AppKit。写回前等 0.3 秒，让 App 先读到粘贴的文字（没有信号能说明 App 何时读完）；确认框还在时不写回，因为 App 还没读剪贴板，这时写回会让它粘进旧内容；同样的原因，恢复时第一次读屏没看到框，就再等 0.5 秒读第二次，两次都没有才写回（只带 `.allowingPrompt` 时仍只读一次）。写入剪贴板或发 Command-V 失败时文字没有粘出去，先用存档写回再抛出原错误码，说明写明剪贴板是否已恢复。存档、读屏、写回三处失败各有说明，写明剪贴板此刻是什么。
 
@@ -129,7 +144,7 @@ Sources/DeviceUse/
 ├── Pasteboard/SavedPasteboard.swift     # 恢复剪贴板用的专用 Mac 剪贴板：名字与释放
 ├── Keyboard/TextKeystrokes.swift        # 美式布局字符映射、按键序列（纯计算）
 ├── Devicectl/                           # devicectl 客户端、JSON 模型、设备匹配；截图、方向、App 命令
-└── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（后取能力的等待）
+└── Transport/                           # InputTransport 协议、CoreDevice 实现、CapabilityLookupSettling（取到能力后的等待）
 Sources/DeviceUseCommand/                # device-use 命令行
 ├── DeviceUseCommandLine.swift           # 根命令与子命令列表
 ├── InputStep.swift                      # 输入子命令的共同协议，performInput 建会话、执行一步、输出
@@ -169,15 +184,18 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 自动判断界面方向（2026-12-15）：`swift test` 全部通过，新增角度与方向的对应、两种读取方向的方式、`--orientation auto` 的解析与默认、脚本在两步之间转屏、自己截图的命令横竖对照与重试、横屏确认框被点掉、新横屏提示与 `screenshot --json` 的 `orientation`。经用户同意，在 iOS 27.2.1 的 iPhone 11 上用 Safari：`landscape-left` 下不写方向的 `tap 896 68` 点中地址栏；一份 16 步脚本里切到 `landscape-right` 后 `tap 896 68` 与 `tap --text apple.com.cn` 都点中，切回 `portrait` 后 `tap 411 1680` 点中，整份 19.7 秒。
 - 等画面静止、截一块、逐步截图（2026-12-16）：`swift test` 全部通过，新增像素比较与裁剪、等待静止、三个命令行功能的测试。经用户同意，在 iOS 27.2.1 的 iPhone 11 上：release 版本在静止的主屏幕上拍三张后返回（当时每张截图 0.85–0.92 秒，共 2.73 秒；debug 版本逐像素比较更慢），光标闪烁时 1.96 秒；秒表走着时报 `screenNotStable`、范围框住跳动的数字，`--region` 避开后 1.87 秒；网页 4.84 秒；`screenshot --region` 与 `run --screenshot-each`、`--screenshot-on-failure` 的产物都核对过。
 
+- 触控失效与剪贴板为空（2026-12-17）：`swift test` 全部通过，新增每种输入都等、原来为空的剪贴板写回成空（正常写回与 Command-V 失败两条路，库与命令行两层，含 `pasteboardWasEmpty`）、13 个数值选项后接负数、`key` 输出修饰键、`type` 拒收时指向 `device-use paste` 的测试。真机上只做了诊断：经用户同意结束 `dtuhidd` 后点按恢复；`itemCount: 0` 与空内容写入用从没写过的命名设备剪贴板核对，没碰通用剪贴板。0.5 秒等待之后的触摸送达还没有在真机上重新核实。
+
 ## 已知降级
 
 - 横屏：命令行不写 `--orientation` 时按显示器报告的界面方向换算；坐标来自界面转向之前的旧截图时仍要调用方写那张图的方向，写错一侧会点到关于屏幕中心对称的位置，不报错。库的 `orientation:` 不自动判断、默认 `.portrait`。`portrait-upside-down` 的换算与 `rot180` 的对应没有在 iPad 上核实。`orientation` 子命令只改变设备报告的方向；跟着转的 App 转过去后，坐标才按新方向换算。
 - 方向每读一次约 0.3 秒：`run` 里每个 `auto` 坐标步骤、`tap --text` 与 `find-text`（`auto` 时）、遇到确认框要点“允许”的 `paste --allow-prompt` 各多这么多；转屏后约 1 秒内截图可能还没跟上字段，自己截图的命令等 1 秒重试一次，仍对不上就报 `locationOutOfBounds`。坐标命令不对照截图：界面刚转完就用旧截图上的坐标，会按新方向换算。
 - `install` 没有在真机上装过 App 核实；`launch` 的返回字段已在真机上核实。
 - 粘贴可能被系统的粘贴确认框拦住；默认不处理，带 `.allowingPrompt` / `--allow-prompt` 才识别并点允许。Command-V 之后 0.5 秒读一次屏，更晚弹出的框会被当作没有；带 `.restoringPasteboard` 时没看到框会再隔 0.5 秒读第二次，晚于第二次读屏才弹出的框仍会漏判，这时剪贴板已写回，点“允许”会粘进原来的内容。
-- 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，恢复后的内容来源是否变成 `dtpasteboardd`，都没有核实。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
+- 恢复剪贴板只用文字内容在真机上核实过：图片等多类型、多项目内容，机密类型（密码）是否完整传输，都没有核实。恢复后的内容来源是 `dtpasteboardd`，用户再粘贴时会再弹确认框；原来为空的剪贴板恢复后留着一个空的文字项。不带 `--allow-prompt` 而确认框还在时不恢复，设备剪贴板里留着粘贴的文字。
 - 截图找字：识别模型冷启动（开机后第一次，以及闲置一阵后）时一次要 27–30 秒；主屏幕图标下的 App 名字不响应点按，`tap --text` 点了没反应；只在 @2x 的 iPhone 11 上实测过。
 - 等画面静止：静止的画面要拍三张，release 版本约 1.7–2.7 秒，debug 版本逐像素比较慢得多；两道门槛只在 @2x 的 iPhone 11 上量过；只看“一段时间没变”，加载图标先停、内容后到时会早早返回。
+- 设备上的 `dtuhidd` 每个会话泄漏一条到 `backboardd` 的管理连接，触控屏被接管的延迟随会话数线性增长。每种输入第一次用时等 0.5 秒，只能把触摸丢失推迟到约 450 次会话之后；那之前手势节奏就会开始走样。恢复要结束 `dtuhidd` 或重启设备，库不自动做（它也会结束 Xcode Device Hub 的会话）。
 - 建立会话偶尔在 devicectl 里失败（“tunnel connection failed” / “disconnected immediately after connecting”），收尾验证时 9 次里 2 次；用原始 devicectl 间隔调用、在会话进程退出后不同时刻调用都没能复现，原因未明。库不做自动重试，按 `devicectlFailed` 报给调用方。
 - CoreDevice 某个符号被 Xcode 更新删掉时，进程启动即因 dyld 找不到符号而退出，不会静默出错；先跑 `Scripts/GenerateCoreDeviceStub.sh verify`。
 
@@ -188,7 +206,7 @@ Tests/TestingSupport/                    # ImmediateClock、RecordingInputTransp
 - 查清偶发的隧道建立失败：先造出能稳定复现的命令，再判断是否与本库主动调用 `RemoteDevice.connect()` 有关。
 - Wi‑Fi 连接的设备、模拟器（同一套 CoreDevice 能力）、iPad 指针。
 - 按文字偏移点击（如 `tap --text 设置 --offset 0,-90`），用来点主屏幕名字上方的图标；按序号挑选多处命中（`--index`）；@3x 机型上是否也要放大。
-- 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接；另写提案，复用 `InputStep`。
+- 后台常驻进程（像 sim-use 的 `daemon`），让“截图 → 操作 → 再截图”循环里的每条命令都免去约 1 秒的连接和每种输入 0.5 秒的等待，也让 `dtuhidd` 的泄漏不再随命令数增长；另写提案，复用 `InputStep`。
 
 ## 延伸阅读
 

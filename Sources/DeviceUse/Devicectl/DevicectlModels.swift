@@ -14,6 +14,12 @@ struct DevicectlDocument<Result: Decodable>: Decodable {
     var result: Result?
 }
 
+/// The result of `devicectl device pasteboard transfer from`.
+struct DevicectlPasteboardTransfer: Decodable, Sendable {
+    /// How many pasteboard items were written to the Mac pasteboard; 0 when the device pasteboard was empty.
+    var itemCount: Int?
+}
+
 /// The result of `devicectl list devices`.
 package struct DevicectlDeviceList: Decodable, Sendable {
     package var devices: [DevicectlDevice]

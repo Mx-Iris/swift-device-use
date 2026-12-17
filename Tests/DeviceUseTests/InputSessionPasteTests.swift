@@ -479,16 +479,21 @@ struct InputSessionPasteboardRestoreTests {
     private static let screenshotCommand = ["device", "capture", "screenshot"]
     private static let restoreCommand = ["device", "pasteboard", "transfer", "to"]
 
-    /// One devicectl command as the session ran it: when, and after how many input events.
+    /// One devicectl command as the session ran it: when, after how many input events, and what it read
+    /// from standard input, if anything.
     private struct DevicectlCall: Equatable {
         var arguments: [String]
         var time: Duration
         var eventsSentBefore: Int
+        var standardInput: String? = nil
     }
 
     /// A devicectl that saves the device pasteboard as the real one does, by writing it to the Mac pasteboard
     /// named with `--host-pasteboard`, accepts pasteboard writes and restores, captures iPhone 11 screenshots,
     /// and fails the commands that start with one of `failingCommands`. It records every command it runs.
+    ///
+    /// With `deviceHoldsNothing`, the device pasteboard is empty: saving writes nothing to the Mac pasteboard
+    /// and reports `itemCount` 0, as devicectl 689.2 does after printing “Device pasteboard is empty.”
     private final class PasteboardDevicectl: Sendable {
         /// What the fake puts on the Mac pasteboard as the device's saved contents.
         static let savedDeviceContents = "what the device pasteboard held before the paste"
@@ -496,12 +501,14 @@ struct InputSessionPasteboardRestoreTests {
         private let transport: RecordingInputTransport
         private let clock: ImmediateClock
         private let failingCommands: [[String]]
+        private let deviceHoldsNothing: Bool
         private let recordedCalls = Mutex<[DevicectlCall]>([])
 
-        init(transport: RecordingInputTransport, clock: ImmediateClock, failingCommands: [[String]] = []) {
+        init(transport: RecordingInputTransport, clock: ImmediateClock, failingCommands: [[String]] = [], deviceHoldsNothing: Bool = false) {
             self.transport = transport
             self.clock = clock
             self.failingCommands = failingCommands
+            self.deviceHoldsNothing = deviceHoldsNothing
         }
 
         /// The commands run so far, oldest first.
@@ -513,9 +520,13 @@ struct InputSessionPasteboardRestoreTests {
             let screenshots = DevicectlClient.capturingScreenshots()
             return DevicectlClient { [self] arguments, standardInput in
                 recordedCalls.withLock { calls in
-                    calls.append(DevicectlCall(arguments: arguments, time: clock.elapsed, eventsSentBefore: transport.pendingEventCount))
+                    calls.append(DevicectlCall(
+                        arguments: arguments,
+                        time: clock.elapsed,
+                        eventsSentBefore: transport.pendingEventCount,
+                        standardInput: standardInput.map { String(decoding: $0, as: UTF8.self) }))
                 }
-                if arguments.starts(with: InputSessionPasteboardRestoreTests.saveCommand),
+                if arguments.starts(with: InputSessionPasteboardRestoreTests.saveCommand), !deviceHoldsNothing,
                    let name = InputSessionPasteboardRestoreTests.hostPasteboardName(in: arguments) {
                     let pasteboard = NSPasteboard(name: NSPasteboard.Name(name))
                     pasteboard.clearContents()
@@ -523,6 +534,9 @@ struct InputSessionPasteboardRestoreTests {
                 }
                 if failingCommands.contains(where: { arguments.starts(with: $0) }) {
                     throw DeviceUseError(.devicectlFailed, "devicectl exited with status 1.")
+                }
+                if arguments.starts(with: InputSessionPasteboardRestoreTests.saveCommand), deviceHoldsNothing {
+                    return Data(#"{"info": {"outcome": "success"}, "result": {"itemCount": 0, "types": []}}"#.utf8)
                 }
                 if arguments.starts(with: InputSessionPasteboardRestoreTests.screenshotCommand)
                     || arguments.starts(with: DevicectlClient.displaysCommand) {
@@ -782,6 +796,57 @@ struct InputSessionPasteboardRestoreTests {
         #expect(calls.map { Array($0.arguments.prefix(4)) } == [Self.saveCommand, Self.writeCommand + ["--device"], Self.restoreCommand])
         #expect(calls.last?.arguments == Self.restoreArguments(hostPasteboard: name))
         #expect(!Self.macPasteboardHoldsTheSavedContents(name))
+    }
+
+    @Test("a device pasteboard that was empty is emptied again afterwards, since devicectl writes nothing back from an empty Mac pasteboard")
+    func emptyPasteboardIsEmptiedAgain() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock, deviceHoldsNothing: true)
+        let session = InputSession.recording(
+            transport: transport, clock: clock, devicectl: devicectl.client, textRecognizer: RecordingTextRecognizer(lines: []))
+
+        let outcome = try await session.paste("你好", options: .restoringPasteboard)
+
+        #expect(outcome == PasteOutcome(promptAppeared: false, promptAllowed: false, pasteboardRestored: true, pasteboardWasEmpty: true))
+        let calls = devicectl.calls
+        #expect(calls.map { Array($0.arguments.prefix(4)) } == [
+            Self.saveCommand,
+            Self.writeCommand + ["--device"],
+            Self.screenshotCommand + ["--device"],
+            Self.screenshotCommand + ["--device"],
+            Self.writeCommand + ["--device"],
+        ])
+        #expect(calls.last == DevicectlCall(
+            arguments: Self.writeCommand + ["--device", Self.deviceIdentifier],
+            time: .milliseconds(1430),
+            eventsSentBefore: Self.commandVEvents.count,
+            standardInput: ""))
+        #expect(transport.takeEvents() == Self.commandVEvents)
+    }
+
+    @Test("when Command-V cannot be sent after a pasteboard that was empty was written, it is emptied again rather than transferred back")
+    func failedCommandVEmptiesAnEmptyPasteboardAgain() async throws {
+        let clock = ImmediateClock()
+        let transport = RecordingInputTransport(clock: clock, failingKeyUsage: 0x19)
+        let devicectl = PasteboardDevicectl(transport: transport, clock: clock, deviceHoldsNothing: true)
+        let session = InputSession.recording(transport: transport, clock: clock, devicectl: devicectl.client)
+
+        let error = try await #require(throws: DeviceUseError.self) {
+            try await session.paste("你好", options: .restoringPasteboard)
+        }
+
+        #expect(error.description.contains("Nothing was pasted, and the device pasteboard was emptied again, as it was before"))
+        #expect(transport.takeEvents() == [
+            .key(usage: Self.command, isDown: true, at: .zero),
+            .key(usage: Self.command, isDown: false, at: .zero),
+            .barrier(at: .zero),
+        ])
+        let calls = devicectl.calls
+        #expect(calls.map { Array($0.arguments.prefix(4)) } == [
+            Self.saveCommand, Self.writeCommand + ["--device"], Self.writeCommand + ["--device"],
+        ])
+        #expect(calls.last?.standardInput == "")
     }
 
     @Test("when the text cannot be written and restoring fails too, the message says the pasteboard may hold the text")

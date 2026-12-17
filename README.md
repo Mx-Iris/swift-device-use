@@ -32,7 +32,7 @@ swift build -c release
 ln -sf "$PWD/.build/release/device-use" ~/.local/bin/device-use
 ```
 
-The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.10.0 or later.
+The link points at the build in this checkout, so pulling new code changes nothing until you build again: run the installer again after every pull. `device-use --version` shows which version is installed; the agent plugin needs 0.10.1 or later.
 
 Up to 0.3.0 the package was `swift-device-input` and the command `device-input`. After switching, delete the old link with `rm ~/.local/bin/device-input`.
 
@@ -83,7 +83,7 @@ Every input command also takes `--device <name|UDID|ECID|serial|identifier>` (op
 
 ### Several steps over one connection
 
-Each command connects to the device on its own, which takes about a second. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait-for-text` waits for a screen to show up; `wait <seconds>` pauses for a fixed time.
+Each command connects to the device on its own, which takes about a second, and waits half a second before the first input of each kind (touch, keys, hardware buttons) while the device sets up its input service. `run` reads a script, one step per line written like a subcommand without the `device-use` prefix, and sends it all over one connection. `wait-for-text` waits for a screen to show up; `wait <seconds>` pauses for a fixed time.
 
 ```sh
 device-use run --device "My iPhone" <<'EOF'

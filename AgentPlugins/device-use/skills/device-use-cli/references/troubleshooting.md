@@ -8,11 +8,11 @@ The tool is not installed under this name. Up to 0.3.0 it was called `device-inp
 
 ## A subcommand or option from the skill is rejected
 
-`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.10.0 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.9.0 build answers `wait-for-stable-screen` with `Unknown subcommand 'wait-for-stable-screen'`, and rejects `screenshot --region` and `run --screenshot-each` or `--screenshot-on-failure`, because they arrived in 0.10.0. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
+`device-use screenshot /tmp/screen.png --device <udid>` fails with `Unknown option '--device'` or `unexpected arguments`, or `device-use tap 896 66 --orientation landscape-left` fails with `Unknown option '--orientation'`, or `device-use tap 509 818 --screenshot /tmp/screen.png` fails with `Unknown option '--screenshot'`: the `device-use` on the PATH is older than the skill and does not have that subcommand or option. `device-use --version` shows which one it is; the skill needs 0.10.1 or later. Ask the user to rebuild it from their swift-device-use checkout (`Install device-use.command`, or `swift build -c release`). Current builds name the problem instead: `Unknown subcommand 'screenshotx'; the subcommands are …`. A 0.9.0 build answers `wait-for-stable-screen` with `Unknown subcommand 'wait-for-stable-screen'`, and rejects `screenshot --region` and `run --screenshot-each` or `--screenshot-on-failure`, because they arrived in 0.10.0. A 0.8.0 build accepts everything but `--orientation auto`, yet reads coordinates without `--orientation` as portrait even when the interface is in landscape, so its taps land in the wrong place: check the version before working in landscape. A 0.7.0 build answers `find-text` and `wait-for-text` that way too (`Unknown subcommand 'find-text'`), and rejects `--text`, `--allow-prompt` and `--restore-pasteboard`, because they arrived in 0.8.0; a 0.6.0 build does the same for `open-url` and `uninstall`. The fix is the same rebuild.
 
 ## The skill describes an older version than `device-use --version` prints
 
-The installed plugin is out of date: Claude Code and Codex refresh a plugin from another marketplace only when asked, so the command line can be several versions ahead of the skill that teaches it. Tell the user once how to update (Claude Code: `claude plugin marketplace update swift-device-use`, then `claude plugin update device-use@swift-device-use` and a new session; Codex: `codex plugin marketplace upgrade swift-device-use`, then `codex plugin add device-use@swift-device-use`), and go on with what the skill describes. `device-use <subcommand> --help` shows the options the skill does not know yet.
+The installed plugin is out of date: Claude Code and Codex refresh a plugin from another marketplace only when asked, so the command line can be several versions ahead of the skill that teaches it. Tell the user once how to update (Claude Code: `claude plugin marketplace update swift-device-use`, then `claude plugin update device-use@swift-device-use` and a new session; Codex: `codex plugin marketplace upgrade swift-device-use`, then `codex plugin add device-use@swift-device-use`), and go on with what the skill describes. `device-use <subcommand> --help` shows the options the skill does not know yet. Each Claude Code configuration (`CLAUDE_CONFIG_DIR`) and each project-scope installation keeps its own copy and version; in one that still loads the old skill, run `/plugin` in a session that uses it.
 
 ## The command says no device is connected, but the iPhone is plugged in
 
@@ -32,7 +32,8 @@ The transport shown is the one CoreDevice's last tunnel used. It may tunnel over
 
 - The output said `left the paste prompt waiting without restoring the pasteboard`: `--allow-prompt` was missing, and the prompt was still waiting for Allow, so the app had not read the text yet and restoring would have pasted the old content instead. Tap Allow, then put the user's content back only if you know it; next time pass both options.
 - The command failed while restoring (`The text was pasted, but the device pasteboard could not be restored`): devicectl failed on `pasteboard transfer`. The saved copy is gone; tell the user what their pasteboard holds now.
-- Restoring has been checked only with text. Images, several items and sensitive types such as passwords may not come back complete, and the restored content may count as pasted from “dtpasteboardd”, so the app could ask again the next time the user pastes it.
+- The pasteboard was empty before: devicectl cannot empty it, so restoring leaves one empty text item (the output says `emptied the pasteboard again`). Pasting it inserts nothing. A 0.10.0 build said `restored the pasteboard` here and left the pasted text, because devicectl writes nothing back from an empty Mac pasteboard.
+- Restoring has been checked only with text. Images, several items and sensitive types such as passwords may not come back complete. The restored content counts as pasted from “dtpasteboardd”: the next time the user pastes it, the app asks again.
 
 ## `tap --text` touched an app name on the home screen and nothing opened
 
@@ -50,9 +51,25 @@ App names under home screen icons are labels, not buttons: touching them does no
 
 `find-text`, `wait-for-text`, `--text` and `paste --allow-prompt` read the screen with the Mac's Vision framework. A reading takes about half a second, but when the recognition model has to load it takes up to about a minute (27 to 30 seconds measured): the first time after the Mac starts, and again after the Mac has gone a while without recognizing text. It is not a hang; let the command finish. `wait-for-text` reads the screen once in full however short its `--timeout`, so the load does not make it time out, but the command takes that long.
 
+## Taps, swipes and drags report success but change nothing
+
+Hardware buttons (`button home`) and screenshots still work, and unplugging the cable does not help; another app, a new connection and two-finger touches fail the same way. Before that, taps had needed a second try now and then.
+
+The device's remote input service, `dtuhidd`, keeps one connection to the system's event server from every session and never closes it. Each new session's virtual touch screen is then taken over more slowly: on an iPhone 11 with iOS 27.2.1, 36 ms after a restart and 152 ms after about 110 sessions, and a tap command stays connected about 145 ms. Touches sent before the takeover wait in a queue, and when the command disconnects first they are dropped without an error. The touch screen is set up after the keyboard and the buttons, so touch fails first, keys later.
+
+Builds since 0.10.1 wait half a second before the first input of each kind, which holds until several hundred sessions since `dtuhidd` started; a 0.10.0 build failed after about a hundred. To clear it, with the user's agreement (it also ends a Device Hub session with that device), restart `dtuhidd`; the device starts it again on the next connection:
+
+```bash
+devicectl_path=/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/Resources/bin/devicectl
+"$devicectl_path" device info processes --device <udid> | grep dtuhidd   # the number before the path is its pid
+"$devicectl_path" device process signal --device <udid> --pid <pid> --signal SIGTERM
+```
+
+Restarting the device clears it too. A `run` script pays the half second once per kind of input, so long scripts slow it down the least.
+
 ## Typed letters turned into Chinese or Japanese candidates
 
-The device's active keyboard is a Chinese or Japanese input method, and `type` presses keys exactly as a hardware keyboard would. Clear the candidates with `key escape`, switch to the previous input method with `key space --modifiers control` (on an iPhone 11 with iOS 27.2.1, 简体拼音 to English (US); the space bar's corner label turns from 拼 to A), type, then press it again to switch back. Switching this way changes no setting, but the active keyboard is the user's: leave it as you found it. For text a US keyboard cannot type, use `paste`.
+The device's active keyboard is a Chinese or Japanese input method, and `type` presses keys exactly as a hardware keyboard would. Clear the candidates with `key escape`, switch to the previous input method with `key space --modifiers control` (on an iPhone 11 with iOS 27.2.1, 简体拼音 to English (US); the space bar's corner label turns from 拼 to A), type, then press it again to switch back. Some apps' custom text views ignore the shortcut; tap the globe key at the bottom left of the keyboard instead. Switching this way changes no setting, but the active keyboard is the user's: leave it as you found it. For text a US keyboard cannot type, use `paste`.
 
 ## A tap landed in the wrong place
 
@@ -79,9 +96,9 @@ The device's active keyboard is a Chinese or Japanese input method, and `type` p
 
 Messages such as "The tunnel connection failed while the system tried to connect to the device" or "The device disconnected immediately after connecting" come from devicectl, before any input is sent. They are intermittent (about 2 in 9 session starts in one measurement) and the cause is not known. Run the command once more. If it keeps failing, ask the user to unplug and reconnect the device or to unlock it.
 
-## Every command takes about a second
+## Every command takes a second or more
 
-Each command starts a new session: it lists devices, reads the screen size and opens the CoreDevice connection. The input itself takes milliseconds plus the gesture's duration. For a sequence of steps whose outcome you already know, put them in one script for `device-use run`, which connects once; the Swift library can also reuse one session.
+Each command starts a new session: it lists devices, reads the screen size and opens the CoreDevice connection, about a second. Before the first input of each kind (touch, keys, hardware buttons) it waits half a second more while the device sets up its input service; see “Taps, swipes and drags report success but change nothing”. The input itself takes milliseconds plus the gesture's duration. For a sequence of steps whose outcome you already know, put them in one script for `device-use run`, which connects once; the Swift library can also reuse one session.
 
 ## A binary built from the package fails at launch with a dyld "Symbol not found" error
 

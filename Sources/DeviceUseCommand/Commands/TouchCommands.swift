@@ -50,7 +50,7 @@ struct LongPressCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var target: TargetArguments
 
-    @Option(help: "How long to hold, in seconds.")
+    @Option(parsing: .unconditional, help: "How long to hold, in seconds.")
     var duration: Double = 0.8
 
     @OptionGroup var options: SessionOptions
@@ -93,7 +93,7 @@ struct SwipeCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
-    @Option(help: "How long the movement takes, in seconds.")
+    @Option(parsing: .unconditional, help: "How long the movement takes, in seconds.")
     var duration: Double = 0.3
 
     @OptionGroup var options: SessionOptions
@@ -148,10 +148,10 @@ struct DragCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var coordinateFrame: CoordinateFrameOptions
 
-    @Option(help: "How long to hold before moving, in seconds.")
+    @Option(parsing: .unconditional, help: "How long to hold before moving, in seconds.")
     var hold: Double = 0.5
 
-    @Option(help: "How long the movement takes, in seconds.")
+    @Option(parsing: .unconditional, help: "How long the movement takes, in seconds.")
     var duration: Double = 1
 
     @OptionGroup var options: SessionOptions
@@ -198,10 +198,10 @@ struct PinchCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var center: LocationArguments
 
-    @Option(help: "How much the distance between the fingers changes, such as 2 or 0.5.")
+    @Option(parsing: .unconditional, help: "How much the distance between the fingers changes, such as 2 or 0.5.")
     var scale: Double
 
-    @Option(help: "How long the movement takes, in seconds.")
+    @Option(parsing: .unconditional, help: "How long the movement takes, in seconds.")
     var duration: Double = 0.4
 
     @OptionGroup var options: SessionOptions
@@ -237,10 +237,10 @@ struct RotateCommand: AsyncParsableCommand, InputStep {
 
     @OptionGroup var center: LocationArguments
 
-    @Option(help: "The angle to turn, in radians.")
+    @Option(parsing: .unconditional, help: "The angle to turn, in radians.")
     var radians: Double
 
-    @Option(help: "How long the movement takes, in seconds.")
+    @Option(parsing: .unconditional, help: "How long the movement takes, in seconds.")
     var duration: Double = 0.4
 
     @OptionGroup var options: SessionOptions
