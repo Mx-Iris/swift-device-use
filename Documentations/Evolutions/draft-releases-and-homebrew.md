@@ -39,7 +39,7 @@
 
 **发版脚本。** `Scripts/Release.sh <version> --notes <file>`，在装了 Xcode 27 的 Apple Silicon Mac 上跑，依次：
 - 检查：在 `main` 上、工作区干净、与 `origin/main` 一致；参数与 `version` 相同；tag 没被别的提交占用；`gh` 已登录；tap 检出干净且与远端一致；说明文件存在且不空。
-- 编译：`swift build -c release --arch arm64`，有 `queued-build` 就经它排队；`--scratch-path` 可以指定，agent 照规矩用自己的目录。
+- 编译：`swift build -c release`（预检已要求在 Apple Silicon 上跑，原生编出来就是 arm64），有 `queued-build` 就经它排队；`--scratch-path` 可以指定，agent 照规矩用自己的目录。
 - 核对：编出的 `device-use --version` 等于版本号，`lipo -archs` 是 `arm64`，链接着 CoreDevice。
 - 打包：`device-use-<version>-macos-arm64.tar.gz`，内含 `device-use` 与 `LICENSE`，算 SHA-256。
 - 发布：打 tag 并推送；`gh release create` 上传压缩包，说明用 `--notes` 的文件，末尾由脚本接上固定的「Install」一段；整份重写 tap 里的 `Formula/device-use.rb`，提交并推送；最后下载 release 上的压缩包，核对 SHA-256 与 formula 一致。
